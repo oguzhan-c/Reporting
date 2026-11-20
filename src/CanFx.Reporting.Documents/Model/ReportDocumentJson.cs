@@ -70,14 +70,33 @@ public static class ReportDocumentJson
     /// <param name="fields">Veri kaynağının alanları.</param>
     /// <param name="limits">İfade sınırları.</param>
     /// <param name="functions">Uygulamanın fonksiyonları.</param>
+    /// <param name="sourceFields">
+    /// Alt raporların veri kaynaklarının alanları (kaynak adı → alanlar). Verilirse alt raporların içi de denetlenir;
+    /// verilmezse yalnızca bağlantıları.
+    /// </param>
+    /// <param name="reports">Adıyla verilen alt raporları bulur (<see cref="SubreportItem.ReportName"/>).</param>
     public static IReadOnlyList<string> Validate(
         ReportDocument document,
         IReadOnlyList<ReportField> fields,
         ReportExpressionLimits? limits = null,
-        IReadOnlyDictionary<string, ReportFunction>? functions = null)
+        IReadOnlyDictionary<string, ReportFunction>? functions = null,
+        IReadOnlyDictionary<string, IReadOnlyList<ReportField>>? sourceFields = null,
+        Func<string, ReportDocument?>? reports = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(fields);
+        return ValidateCore(document, fields, limits, functions, sourceFields, reports, depth: 0);
+    }
+
+    private static List<string> ValidateCore(
+        ReportDocument document,
+        IReadOnlyList<ReportField> fields,
+        ReportExpressionLimits? limits,
+        IReadOnlyDictionary<string, ReportFunction>? functions,
+        IReadOnlyDictionary<string, IReadOnlyList<ReportField>>? sourceFields,
+        Func<string, ReportDocument?>? reports,
+        int depth)
+    {
         var errors = new List<string>();
         if (document.SchemaVersion > CurrentVersion)
             errors.Add(ReportText.Format("Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {0}).", document.SchemaVersion));
@@ -153,6 +172,9 @@ public static class ReportDocumentJson
                     }
                 }
 
+                if (item is SubreportItem subreport)
+                    CheckSubreport(owner, subreport);
+
                 if (item is MatrixItem matrix)
                 {
                     // Matrix raporun hesaplanmış alanlarını da kullanabilir; onların hataları yukarıda bir kez yazıldı.
@@ -190,6 +212,54 @@ public static class ReportDocumentJson
         }
 
         return errors;
+
+        void CheckSubreport(string owner, SubreportItem item)
+        {
+            bool inline = item.Report is not null;
+            bool named = !string.IsNullOrWhiteSpace(item.ReportName);
+            if (inline == named)
+            {
+                errors.Add(ReportText.Format("{0}: alt rapor için Report ya da ReportName verilmeli (ikisi birden değil).", owner));
+                return;
+            }
+
+            foreach ((string parameter, string expression) in item.Parameters)
+                Check($"{owner}.Parameters[{parameter}]", expression, scope.Aggregates);
+
+            ReportDocument? sub = item.Report ?? reports?.Invoke(item.ReportName!);
+            if (sub is null)
+            {
+                if (reports is not null)
+                    errors.Add(ReportText.Format("{0}: '{1}' raporu bulunamadı.", owner, item.ReportName));
+                return;
+            }
+
+            foreach (string parameter in item.Parameters.Keys.Where(k => !sub.Parameters.Any(p => string.Equals(p.Name, k, StringComparison.OrdinalIgnoreCase))))
+                errors.Add(ReportText.Format("{0}: '{1}' parametresi alt raporda yok.", owner, parameter));
+
+            if (sourceFields is null)
+                return; // alanlar bilinmiyor: alt raporun içi çalışırken denetlenir
+            if (depth + 1 > ReportDocumentSources.MaxDepth)
+            {
+                errors.Add(ReportText.Format("Alt raporlar çok derin iç içe (sınır {0}): rapor kendini çağırıyor olabilir.", ReportDocumentSources.MaxDepth));
+                return;
+            }
+
+            IReadOnlyList<ReportField> subFields = [];
+            if (!string.IsNullOrWhiteSpace(sub.DataSource))
+            {
+                if (!sourceFields.TryGetValue(sub.DataSource, out IReadOnlyList<ReportField>? found))
+                {
+                    errors.Add(ReportText.Format("{0}: '{1}' veri kaynağı yok.", owner, sub.DataSource));
+                    return;
+                }
+
+                subFields = found;
+            }
+
+            foreach (string error in ValidateCore(sub, subFields, limits, functions, sourceFields, reports, depth + 1))
+                errors.Add($"{owner} → {error}");
+        }
 
         bool CheckCulture(string owner, string? culture)
         {
@@ -232,9 +302,11 @@ public static class ReportDocumentJson
         ReportDocument document,
         IReadOnlyList<ReportField> fields,
         ReportExpressionLimits? limits = null,
-        IReadOnlyDictionary<string, ReportFunction>? functions = null)
+        IReadOnlyDictionary<string, ReportFunction>? functions = null,
+        IReadOnlyDictionary<string, IReadOnlyList<ReportField>>? sourceFields = null,
+        Func<string, ReportDocument?>? reports = null)
     {
-        IReadOnlyList<string> errors = Validate(document, fields, limits, functions);
+        IReadOnlyList<string> errors = Validate(document, fields, limits, functions, sourceFields, reports);
         if (errors.Count > 0)
             throw new ReportDefinitionException(string.Join(Environment.NewLine, errors)) { Errors = errors };
     }

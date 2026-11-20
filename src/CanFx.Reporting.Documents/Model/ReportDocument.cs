@@ -295,6 +295,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(RectangleItem), "rectangle")]
 [JsonDerivedType(typeof(MatrixItem), "matrix")]
 [JsonDerivedType(typeof(TableItem), "table")]
+[JsonDerivedType(typeof(SubreportItem), "subreport")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -501,4 +502,26 @@ public sealed record TableCell
     public string? Background { get; init; }
 
     public bool WordWrap { get; init; } = true;
+}
+
+/// <summary>
+/// Alt rapor (FastReport'taki Subreport): ana raporun bandında başka bir rapor basılır; ör. siparişin altında kalemleri.
+/// Alt raporun kendi veri kaynağı, filtreleri, grupları ve bantları vardır; sayfa ayarları, sayfa başlığı ve altlığı
+/// kullanılmaz (öğenin genişliğinde akar). Ana satırla bağ parametrelerle kurulur: alt raporun parametresi ana raporun
+/// ifadesinden doldurulur (<c>"siparisId": "[id]"</c>) ve alt rapordaki parametreli filtre satırları süzer.
+/// </summary>
+/// <remarks>
+/// Alt rapor sayfa sonunda bandın parçası olarak bölünür. İçinde sayfa bilgisi (<c>PageNumber()</c>) kullanılamaz.
+/// Alt raporun veri kaynağı bir kez okunur, ana satırlara göre bellekte süzülür (kaynağın satır sınırı geçerlidir).
+/// </remarks>
+public sealed record SubreportItem : ReportItem
+{
+    /// <summary>Alt raporun tanımı (dosyanın içinde). <see cref="ReportName"/> ile birlikte verilmez.</summary>
+    public ReportDocument? Report { get; init; }
+
+    /// <summary>Kayıtlı başka bir rapor (<c>Reports/SiparisKalemleri.cfxreport</c> → <c>SiparisKalemleri</c>).</summary>
+    public string? ReportName { get; init; }
+
+    /// <summary>Alt raporun parametreleri ← ana raporun ifadeleri (ana satırda hesaplanır; toplama fonksiyonları kullanılabilir).</summary>
+    public Dictionary<string, string> Parameters { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }

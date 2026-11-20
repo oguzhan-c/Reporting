@@ -30,12 +30,19 @@ public sealed class ReportDocumentEngine
     /// Basılacak dil ve kültür; boşsa raporun kültürü (<see cref="ReportDocument.Culture"/>), o da boşsa motorun kültürü.
     /// Metinler raporun çevirilerinden (<see cref="ReportDocument.Translations"/>), biçimler bu kültürden.
     /// </param>
+    /// <param name="sources">Alt raporların veri kaynakları ve adıyla verilen raporlar (alt rapor yoksa gerekmez).</param>
     /// <exception cref="ReportDefinitionException">Rapor ya da parametre değeri geçersiz.</exception>
-    public PrintedDocument Render(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null)
+    public PrintedDocument Render(
+        ReportDocument document,
+        ReportDataSet data,
+        IReadOnlyDictionary<string, object?>? parameters = null,
+        CultureInfo? culture = null,
+        ReportDocumentSources? sources = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(data);
-        ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions);
+        sources ??= new ReportDocumentSources();
+        ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions, sources.Data.ToDictionary(p => p.Key, p => p.Value.Fields, StringComparer.OrdinalIgnoreCase), sources.Reports);
 
         ReportEngineOptions options = OptionsFor(document, culture);
         ReportDocument localized = document.Localize(options.Culture);
@@ -44,14 +51,15 @@ public sealed class ReportDocumentEngine
             .ResolveAsync(definition, parameters, options, lookupMatches: null, lenient: false, CancellationToken.None)
             .GetAwaiter().GetResult();
         ReportDataSet filtered = new ReportEngine(options).Filter(definition.Bind(values), data);
-        return new Run(localized, filtered, values, options).Execute();
+        return new Run(localized, filtered, values, options, sources).Execute();
     }
 
     /// <summary>Süzülmüş satırlardan (hesaplanmış alanlar dahil) belge üretir; <see cref="IReportDocumentService"/> kullanır.</summary>
-    internal PrintedDocument RenderFiltered(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, CultureInfo? culture = null)
+    internal PrintedDocument RenderFiltered(
+        ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, CultureInfo? culture = null, ReportDocumentSources? sources = null)
     {
         ReportEngineOptions options = OptionsFor(document, culture);
-        return new Run(document.Localize(options.Culture), data, values, options).Execute();
+        return new Run(document.Localize(options.Culture), data, values, options, sources ?? new ReportDocumentSources()).Execute();
     }
 
     private ReportEngineOptions OptionsFor(ReportDocument document, CultureInfo? culture)
@@ -72,6 +80,9 @@ public sealed class ReportDocumentEngine
         private readonly DocumentScope _scope;
         private readonly Dictionary<ReportBand, CompiledBand> _bands = new(ReferenceEqualityComparer.Instance);
         private readonly object?[] _emptyRow;
+        private readonly ReportDocumentSources _sources;
+        private readonly int _depth; // alt rapor derinliği (ana rapor 0)
+        private readonly double? _contentWidth; // alt raporda öğenin genişliği
 
         // sayfa (pt)
         private readonly double _pageWidth;
@@ -80,8 +91,15 @@ public sealed class ReportDocumentEngine
         private readonly double _top;
         private readonly double _bottom;
 
-        public Run(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options)
+        public Run(
+            ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options,
+            ReportDocumentSources sources, int depth = 0, double? contentWidth = null)
         {
+            if (depth > ReportDocumentSources.MaxDepth)
+                throw new ReportDefinitionException(ReportText.Format("Alt raporlar çok derin iç içe (sınır {0}): rapor kendini çağırıyor olabilir.", ReportDocumentSources.MaxDepth));
+            _sources = sources;
+            _depth = depth;
+            _contentWidth = contentWidth;
             _document = document;
             _data = data;
             _values = values;
@@ -115,6 +133,44 @@ public sealed class ReportDocumentEngine
                 Parameters = _values,
                 RowCount = rows.Count,
             };
+        }
+
+        /// <summary>
+        /// Alt rapor olarak basar: bantlar sayfalanmadan alt alta (sayfa başlığı ve altlığı yok). Koordinatlar öğenin içinde.
+        /// Tabloların kimlikleri yeniden verilir (aynı bantta birden çok tablo olabilir).
+        /// </summary>
+        public (List<PrintedElement> Elements, double Height) Flow()
+        {
+            List<object?[]> rows = Sorted();
+            var parts = new List<PrintedElement>();
+            double y = 0;
+            int groups = 0;
+            foreach (Instance instance in Instances(rows))
+            {
+                if (instance.Band is null)
+                    continue;
+                Measured measured = Measure(instance, new ReportEvaluationContext { TimeProvider = _options.TimeProvider, Rows = instance.Rows });
+                if (measured.IsHidden)
+                    continue;
+
+                var ids = new Dictionary<int, int>();
+                foreach (PrintedElement element in measured.Elements)
+                {
+                    int? group = null;
+                    if (element.RepeatGroup is { } original)
+                    {
+                        if (!ids.TryGetValue(original, out int id))
+                            ids[original] = id = ++groups;
+                        group = id;
+                    }
+
+                    parts.Add(element with { Y = element.Y + y, RepeatGroup = group });
+                }
+
+                y += measured.Height;
+            }
+
+            return (parts, y);
         }
 
         // ------------------------------------------------------------ sıralama ve bant örnekleri
@@ -266,7 +322,7 @@ public sealed class ReportDocumentEngine
                     foreach (PrintedElement part in parts)
                     {
                         if (part.Y + part.Height <= height + 0.01)
-                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y, RepeatGroup = part.RepeatGroup is null ? null : j });
+                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y, RepeatGroup = part.RepeatGroup is null ? null : (j * 1000) + part.RepeatGroup.Value });
                     }
 
                     continue;
@@ -298,7 +354,7 @@ public sealed class ReportDocumentEngine
 
         private static bool Overlaps(CompiledItem a, CompiledItem b) => a.X < b.X + b.Width && b.X < a.X + a.Width;
 
-        private double ContentWidth => _pageWidth - _left - TextLayout.Millimeters(_document.Page.MarginRight);
+        private double ContentWidth => _contentWidth ?? (_pageWidth - _left - TextLayout.Millimeters(_document.Page.MarginRight));
 
         internal string Format(object? value, string? format)
         {
@@ -361,6 +417,9 @@ public sealed class ReportDocumentEngine
             private readonly ReportStyle _style;
             private readonly ReportDefinition? _matrix;
             private readonly TextTemplate[][]? _cells; // Table: satır → hücre şablonları
+            private readonly ReportDocument? _subreport;
+            private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
+            private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
 
             // Matrix bir bant örneği için birkaç kez ölçülür (yerleştirme, grup yüksekliği, basma): sonuç satır kümesine göre saklanır.
             private readonly Dictionary<IReadOnlyList<object?[]>, ItemLayout> _matrices = new(ReferenceEqualityComparer.Instance);
@@ -382,6 +441,11 @@ public sealed class ReportDocumentEngine
                     _matrix = matrix.ToDefinition();
                 if (item is TableItem table)
                     _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
+                if (item is SubreportItem subreport)
+                {
+                    _subreport = run._sources.Resolve(subreport).Localize(run._culture);
+                    _links = subreport.Parameters.ToDictionary(p => p.Key, p => ReportExpression.Parse(p.Value, run._scope.Aggregates), StringComparer.OrdinalIgnoreCase);
+                }
             }
 
             public double X { get; }
@@ -408,6 +472,8 @@ public sealed class ReportDocumentEngine
                         return Matrix(matrix, context.Rows ?? _run._data.Rows);
                     case TableItem table:
                         return Table(table, row, context);
+                    case SubreportItem:
+                        return Subreport(row, context);
                 }
 
                 var text = (TextItem)_item;
@@ -457,6 +523,38 @@ public sealed class ReportDocumentEngine
                 (List<PrintedElement> cells, double height) = MatrixLayout.Build(matrix, result, _run._culture, Width);
                 var layout = new ItemLayout(null, cells, height);
                 _matrices[rows] = layout;
+                return layout;
+            }
+
+            /// <summary>
+            /// Alt raporu ana satır için basar: parametreler ana satırdan hesaplanır, alt raporun kaynağı bu değerlerle süzülür.
+            /// Bant örneği birkaç kez ölçüldüğü için sonuç satıra göre saklanır.
+            /// </summary>
+            private ItemLayout Subreport(object?[] row, ReportEvaluationContext context)
+            {
+                if (_subreports.TryGetValue(row, out ItemLayout? cached))
+                    return cached;
+
+                ReportDocument sub = _subreport!;
+                var supplied = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
+                foreach ((string name, ReportExpression expression) in _links!)
+                    supplied[name] = expression.Evaluate(row, context);
+
+                ReportDataSet? data;
+                if (string.IsNullOrWhiteSpace(sub.DataSource))
+                    data = new ReportDataSet([], []); // verisiz alt rapor (ör. ortak başlık)
+                else if (!_run._sources.Data.TryGetValue(sub.DataSource, out data))
+                    throw new ReportDefinitionException(ReportText.Format("Alt raporun veri kaynağı verilmedi: '{0}'.", sub.DataSource));
+
+                ReportDefinition definition = sub.ToDefinition();
+                Dictionary<string, object?> values = ReportParameterResolver
+                    .ResolveAsync(definition, supplied, _run._options, lookupMatches: null, lenient: false, CancellationToken.None)
+                    .GetAwaiter().GetResult();
+                ReportDataSet filtered = new ReportEngine(_run._options).Filter(definition.Bind(values), data);
+                (List<PrintedElement> parts, double height) = new Run(sub, filtered, values, _run._options, _run._sources, _run._depth + 1, Width).Flow();
+
+                var layout = new ItemLayout(null, parts, height);
+                _subreports[row] = layout;
                 return layout;
             }
 

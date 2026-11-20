@@ -90,7 +90,19 @@ internal sealed class ReportDocumentService(IReportService reports, ReportDocume
         CanReportingOptions options = reports.Options;
         IReportDataSource source = (string.IsNullOrWhiteSpace(document.DataSource) ? null : reports.Find(document.DataSource))
             ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", document.DataSource));
-        ReportDocumentJson.EnsureValid(document, source.Fields, options.ExpressionLimits, options.Functions);
+
+        // Alt raporların kaynakları: her biri bir kez okunur (yetki denetimiyle), ana satırlara göre motorda süzülür.
+        var sources = new ReportDocumentSources { Reports = library.Find };
+        var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
+        foreach (string name in ReportDocumentSources.Subreports(document, library.Find).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            IReportDataSource subSource = reports.Find(name) ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", name));
+            sourceFields[name] = subSource.Fields;
+        }
+
+        ReportDocumentJson.EnsureValid(document, source.Fields, options.ExpressionLimits, options.Functions, sourceFields, library.Find);
+        foreach (string name in sourceFields.Keys)
+            sources.Data[name] = (await reports.ReadRowsAsync(new ReportDefinition { DataSource = name }, null, cancellationToken).ConfigureAwait(false)).Data;
 
         ReportRows rows = await reports.ReadRowsAsync(document.ToDefinition(), parameters, cancellationToken).ConfigureAwait(false);
         var engine = new ReportDocumentEngine(new ReportEngineOptions
@@ -106,7 +118,7 @@ internal sealed class ReportDocumentService(IReportService reports, ReportDocume
             ExpressionLimits = options.ExpressionLimits,
             Functions = options.Functions,
         });
-        return engine.RenderFiltered(document, rows.Data, rows.Parameters, culture);
+        return engine.RenderFiltered(document, rows.Data, rows.Parameters, culture, sources);
     }
 }
 
