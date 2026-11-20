@@ -80,20 +80,20 @@ public sealed class ReportExpression
 
     /// <summary>Satırda değerlendirir (satır değerleri alan sırasında).</summary>
     public object? Evaluate(object?[] row, TimeProvider? timeProvider = null) =>
-        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0));
+        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0, 0));
 
     /// <summary>Toplama kapsamı ve sayfa bilgisiyle değerlendirir (belge raporları).</summary>
     public object? Evaluate(object?[] row, ReportEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages));
+        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber));
     }
 
     // ---------------------------------------------------------------- değerlendirme
 
     private sealed record Settings(CultureInfo Culture, ReportExpressionLimits Limits);
 
-    private readonly record struct Context(object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages);
+    private readonly record struct Context(object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber);
 
     private abstract class Node
     {
@@ -366,6 +366,14 @@ public sealed class ReportExpression
         public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
     }
 
+    /// <summary>Detay satırının sırası (<see cref="ReportEvaluationContext.RowNumber"/>): tek/çift satır biçimi için.</summary>
+    private sealed class RowNumberNode : Node
+    {
+        public override object? Evaluate(in Context context) => (decimal)context.RowNumber;
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
     /// <summary>Uygulamanın fonksiyonu: yalnızca bellekte.</summary>
     private sealed class Custom(ReportFunction function, Node[] args) : Node
     {
@@ -632,6 +640,13 @@ public sealed class ReportExpression
                     Expect(')');
                     UsesPageInfo = true;
                     return new PageInfo(lower == "totalpages") { Type = ReportDataType.Number };
+                }
+
+                if (scope.AllowAggregates && lower == "rownumber")
+                {
+                    Expect('(');
+                    Expect(')');
+                    return new RowNumberNode { Type = ReportDataType.Number };
                 }
 
                 if (scope.AllowAggregates && TryAggregate(word, lower) is { } aggregate)

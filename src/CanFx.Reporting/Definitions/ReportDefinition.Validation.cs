@@ -115,7 +115,7 @@ public sealed partial class ReportDefinition
                 errors.Add(ReportText.Format("'{0}' için alan gerekli (yalnızca Count alansız olabilir).", measure.Aggregate));
             if (measure.Field is not null && !known.ContainsKey(measure.Field))
                 errors.Add(ReportText.Format("Değer: '{0}' alanı yok.", measure.Field));
-            if (measure.Aggregate == ReportAggregate.Percentile && measure.Percentile is not (>= 0 and <= 1))
+            if (measure.Aggregate is ReportAggregate.Percentile or ReportAggregate.ApproxPercentile && measure.Percentile is not (>= 0 and <= 1))
                 errors.Add(ReportText.Format("'{0}': Percentile 0 ile 1 arasında olmalı (ör. 0.9).", measure.EffectiveName));
         }
 

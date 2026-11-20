@@ -1,6 +1,7 @@
 // DataSources/ReportDataSources.cs: Veri kaynakları: IReportDataSource, IReportRowSource ve IQueryable kaynağı (veritabanı planı).
 using System.Linq.Expressions;
 using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CanFx.Reporting;
 
@@ -22,6 +23,9 @@ public interface IReportDataSource
     string? Permission { get; }
 
     Task<ReportResult> RunAsync(ReportDefinition definition, ReportEngine engine, IServiceProvider services, CancellationToken cancellationToken = default);
+
+    /// <summary>Adıyla kullanılan ölçüler (anlam katmanı, <see cref="ReportMetric"/>).</summary>
+    IReadOnlyList<ReportMetric> Metrics => [];
 }
 
 /// <summary>
@@ -39,6 +43,7 @@ public sealed class ReportSourceOptions
 {
     private readonly Dictionary<string, (string? Caption, string? Format)> _fields = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> _hidden = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<ReportMetric> _metrics = [];
 
     public string? Caption { get; set; }
 
@@ -62,6 +67,32 @@ public sealed class ReportSourceOptions
         _fields[name] = (caption, format);
         return this;
     }
+
+    /// <summary>
+    /// Metrik ekler (anlam katmanı): raporlarda adıyla kullanılan ölçü. Örn.
+    /// <c>.Metric("revenue", "[unitPrice] * [quantity]", ReportAggregate.Sum, "Ciro", "C2")</c>.
+    /// </summary>
+    public ReportSourceOptions Metric(string name, string expression, ReportAggregate aggregate = ReportAggregate.Sum, string? caption = null, string? format = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentException.ThrowIfNullOrWhiteSpace(expression);
+        if (_metrics.Any(m => string.Equals(m.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException(ReportText.Format("'{0}' metriği zaten var.", name), nameof(name));
+        _metrics.Add(new ReportMetric(name, expression, aggregate) { Caption = caption, Format = format });
+        return this;
+    }
+
+    /// <summary>Metrik ekler (başlık, açıklama ve tip dahil).</summary>
+    public ReportSourceOptions Metric(ReportMetric metric)
+    {
+        ArgumentNullException.ThrowIfNull(metric);
+        if (_metrics.Any(m => string.Equals(m.Name, metric.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException(ReportText.Format("'{0}' metriği zaten var.", metric.Name), nameof(metric));
+        _metrics.Add(metric);
+        return this;
+    }
+
+    internal IReadOnlyList<ReportMetric> Metrics => _metrics;
 
     /// <summary>Alanı raporlarda kullanılamaz yapar (ör. Id, TenantId, şifre hash'i).</summary>
     public ReportSourceOptions Hide(params string[] names)
@@ -110,7 +141,11 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             .Select(p => _options.Describe(ReportDataSet.Describe(p)))
             .ToArray();
         Caption = _options.Caption ?? typeof(T).GetCustomAttribute<ReportSourceAttribute>()?.Caption ?? name;
+        if (_options.Metrics.FirstOrDefault(m => Fields.Any(f => string.Equals(f.Name, m.Name, StringComparison.OrdinalIgnoreCase))) is { } clash)
+            throw new ArgumentException(ReportText.Format("'{0}' metriğinin adı kaynağın bir alanıyla aynı.", clash.Name), nameof(options));
     }
+
+    public IReadOnlyList<ReportMetric> Metrics => _options.Metrics;
 
     public string Name { get; }
 
@@ -120,12 +155,27 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
 
     public string? Permission => _options.Permission;
 
+    /// <summary>Sorgu + satır düzeyi güvenlik süzgeçleri (<c>AddRowFilter</c>).</summary>
+    private IQueryable<T> Secured(IServiceProvider services)
+    {
+        IQueryable<T> query = _query(services);
+        foreach (ReportRowFilter<T> filter in services.GetServices<ReportRowFilter<T>>())
+        {
+            if (filter.Source is { } source && !string.Equals(source, Name, StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (filter.Predicate(services) is { } predicate)
+                query = query.Where(predicate);
+        }
+
+        return query;
+    }
+
     public async Task<ReportResult> RunAsync(ReportDefinition definition, ReportEngine engine, IServiceProvider services, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(engine);
 
-        IQueryable<T> query = _query(services);
+        IQueryable<T> query = Secured(services);
         var schema = new ReportDataSet(Fields, []);
         ReportModeReason? reason;
 
@@ -161,11 +211,12 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         }
         var rows2 = new List<object?[]>();
         Func<T, object?[]> read = Reader();
+        var dictionary = new ColumnDictionary(_visible.Length);
         await foreach (T item in Enumerate(filtered, cancellationToken).ConfigureAwait(false))
         {
             if (rows2.Count >= _options.MaxRows)
                 throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
-            rows2.Add(read(item));
+            rows2.Add(dictionary.Encode(read(item)));
         }
 
         return engine.Run(definition, new ReportDataSet(Fields, rows2)) with { ModeReason = reason };
@@ -176,7 +227,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(engine);
 
-        IQueryable<T> query = _query(services);
+        IQueryable<T> query = Secured(services);
         try
         {
             query = DatabasePlan.ApplyFilters(query, definition, _visible, Fields, engine.Options);
@@ -188,11 +239,12 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
 
         var rows = new List<object?[]>();
         Func<T, object?[]> read = Reader();
+        var dictionary = new ColumnDictionary(_visible.Length);
         await foreach (T item in Enumerate(query, cancellationToken).ConfigureAwait(false))
         {
             if (rows.Count >= _options.MaxRows)
                 throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
-            rows.Add(read(item));
+            rows.Add(dictionary.Encode(read(item)));
         }
 
         // Filtreler bellekte yeniden uygulanır (veritabanında uygulananlar için zararsız), hesaplanmış alanlar eklenir.
@@ -238,7 +290,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         private readonly LambdaExpression _resultSelector;
         private readonly Type _keyType;
         private readonly Type _resultType;
-        private readonly int _keyCount;
+        private readonly int _dimensionCount;
         private readonly int _rowDims;
         private readonly bool[] _intKeys;
         private readonly int _rowsSlot;
@@ -249,6 +301,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             LambdaExpression keySelector,
             LambdaExpression resultSelector,
             int keyCount,
+            int dimensionCount,
             int rowDims,
             bool[] intKeys,
             int rowsSlot,
@@ -259,14 +312,15 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             _resultSelector = resultSelector;
             _keyType = keySelector.ReturnType;
             _resultType = resultSelector.ReturnType;
-            _keyCount = keyCount;
+            _dimensionCount = dimensionCount;
             _rowDims = rowDims;
             _intKeys = intKeys;
             _rowsSlot = rowsSlot;
             _measures = measures;
         }
 
-        private sealed record MeasureSlots(int Count, int Sum, int SumOfSquares, int Min, int Max);
+        // Distinct: farklı sayısında değerin anahtar yeri (-1: yok).
+        private sealed record MeasureSlots(int Count, int Sum, int SumOfSquares, int Min, int Max, int Distinct = -1);
 
         /// <summary>Alan ve hesaplanmış alan ifadeleri (çevrilemeyen hesaplanmış alan: null).</summary>
         private static (ParameterExpression Item, List<Expression?> Fields, List<ReportField> Schema)? Compile(
@@ -382,7 +436,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             (ParameterExpression item, List<Expression?> expressions, List<ReportField> schema) = compiled.Value;
 
             ReportMeasure[] measures = definition.Measures.Count > 0 ? [.. definition.Measures] : [new ReportMeasure(null, ReportAggregate.Count)];
-            if (measures.FirstOrDefault(m => !ReportEngine.IsDecomposable(m.Aggregate)) is { } holistic)
+            if (measures.FirstOrDefault(m => !ReportEngine.IsDecomposable(m.Aggregate) && !ReportEngine.IsDistinctCount(m.Aggregate)) is { } holistic)
                 return Fallback(out reason, ReportModeReason.Aggregate, ReportText.Format("{0} veritabanında özetlenemez (yalnızca Sum, Count, Average, Min, Max, StdDev, Var).", holistic.Aggregate));
 
             Expression? where = Where(definition, expressions, schema, options, requireAll: true);
@@ -407,6 +461,20 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                 intKeys.Add(dimension.DateGrouping is not (DateGrouping.None or DateGrouping.Date));
             }
 
+            // Farklı sayısı: değer de anahtara eklenir (GROUP BY boyutlar + değer); aynı alan bir kez.
+            int dimensionCount = keys.Count;
+            var distinctSlots = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (ReportMeasure measure in measures.Where(m => ReportEngine.IsDistinctCount(m.Aggregate)))
+            {
+                if (measure.Field is null || FieldOf(measure.Field, expressions, schema) is not { } distinctField)
+                    return Fallback(out reason, ReportModeReason.Measure, ReportText.Format("'{0}' değer alanı veritabanına çevrilemiyor.", measure.Field));
+                if (distinctSlots.ContainsKey(measure.Field))
+                    continue;
+                distinctSlots[measure.Field] = keys.Count;
+                keys.Add(distinctField);
+                intKeys.Add(false);
+            }
+
             // Özet ifadeleri: g => g.Count(), g.Sum(x => v) ...
             var aggregates = new List<Func<ParameterExpression, Expression>>();
             var slots = new List<MeasureSlots>();
@@ -421,6 +489,9 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                 int count = -1, sum = -1, squares = -1, min = -1, max = -1;
                 switch (measure.Aggregate)
                 {
+                    case ReportAggregate.CountDistinct or ReportAggregate.ApproxCountDistinct:
+                        slots.Add(new MeasureSlots(-1, -1, -1, -1, -1, distinctSlots[measure.Field!]));
+                        continue;
                     case ReportAggregate.Count:
                         if (value is not null)
                         {
@@ -491,6 +562,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                 keySelector,
                 resultSelector,
                 keys.Count,
+                dimensionCount,
                 definition.Rows.Count,
                 intKeys.ToArray(),
                 keys.Count,
@@ -547,8 +619,8 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             foreach (ReportSlots row in rows)
             {
                 var rowKeys = new object?[_rowDims];
-                var columnKeys = new object?[_keyCount - _rowDims];
-                for (int i = 0; i < _keyCount; i++)
+                var columnKeys = new object?[_dimensionCount - _rowDims];
+                for (int i = 0; i < _dimensionCount; i++)
                 {
                     object? raw = row.Get(i);
                     object? key = raw is null ? null : _intKeys[i] ? Convert.ToInt32(raw, System.Globalization.CultureInfo.InvariantCulture) : ReportValue.Normalize(raw);
@@ -570,7 +642,8 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                         s.Sum < 0 ? null : ReportValue.ToDecimal(row.Get(s.Sum)),
                         s.SumOfSquares < 0 ? null : ReportValue.ToDecimal(row.Get(s.SumOfSquares)),
                         s.Min < 0 ? null : ReportValue.Normalize(row.Get(s.Min)),
-                        s.Max < 0 ? null : ReportValue.Normalize(row.Get(s.Max)));
+                        s.Max < 0 ? null : ReportValue.Normalize(row.Get(s.Max)),
+                        s.Distinct < 0 ? null : ReportValue.Normalize(row.Get(s.Distinct)));
                 }
 
                 groups.Add(new AggregatedGroup(rowKeys, columnKeys, count, partials));
@@ -589,3 +662,15 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         }
     }
 }
+
+/// <summary>
+/// Satır düzeyi güvenlik (RLS): <typeparamref name="T"/> satırlarının kullanıcıya göre süzgeci. Sorguya
+/// <c>Where</c> olarak eklenir (veritabanında; gizli alanlar da kullanılabilir) ve bütün çalıştırma yollarında geçerlidir:
+/// pivot raporları, belge raporları, alt raporlar, parametre seçenekleri, dışa aktarma, arka plan işleri. Süzgeç
+/// <see langword="null"/> dönerse kısıt yoktur (ör. yönetici).
+/// </summary>
+/// <param name="Source">Yalnızca bu kaynak; boşsa bu satır tipini kullanan bütün kaynaklar.</param>
+/// <param name="Predicate">İsteğin servislerinden süzgeç.</param>
+public sealed record ReportRowFilter<T>(string? Source, Func<IServiceProvider, Expression<Func<T, bool>>?> Predicate)
+    where T : class;
+

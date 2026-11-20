@@ -79,6 +79,9 @@ public sealed partial class ReportDefinition
 
     public bool ShowColumnGrandTotal { get; set; } = true;
 
+    /// <summary>Yüzeysel kopya (listeler paylaşılır; değiştirilecek liste yenisiyle değiştirilmeli).</summary>
+    internal ReportDefinition Copy() => (ReportDefinition)MemberwiseClone();
+
     /// <summary>
     /// Parametre değerleriyle çalıştırılacak kopya: <see cref="ParameterValues"/> dolar, parametreye bağlı yapısal
     /// filtreler değerleri alır (değer boşsa filtre çıkarılır). Tanımın kendisi değişmez.
@@ -226,6 +229,18 @@ public enum ReportAggregate
 
     /// <summary>Gruptaki son değer.</summary>
     Last,
+
+    /// <summary>
+    /// Yaklaşık farklı değer sayısı (HyperLogLog, göreli hata ~%0,8): çok büyük kümelerde sabit bellek; veritabanı modunda
+    /// <see cref="CountDistinct"/> gibi değerin kendisi gruplanarak okunur.
+    /// </summary>
+    ApproxCountDistinct,
+
+    /// <summary>Yaklaşık ortanca (t-digest): değerleri tutmadan, sınırlı bellekle.</summary>
+    ApproxMedian,
+
+    /// <summary>Yaklaşık yüzdelik (t-digest; <see cref="ReportMeasure.Percentile"/>: 0-1).</summary>
+    ApproxPercentile,
 }
 
 /// <summary>Hesaplanan değerin nasıl gösterileceği (DevExpress'teki "summary display type" karşılığı).</summary>

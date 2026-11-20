@@ -13,4 +13,5 @@ internal sealed record AggregatedGroup(object?[] RowKeys, object?[] ColumnKeys, 
 /// <param name="SumOfSquares">Kareler toplamı (varyans için).</param>
 /// <param name="Min">En küçük.</param>
 /// <param name="Max">En büyük.</param>
-internal sealed record MeasurePartial(long Count, decimal? Sum, decimal? SumOfSquares, object? Min, object? Max);
+/// <param name="Distinct">Farklı sayısında grubun değeri (değer de gruplanır).</param>
+internal sealed record MeasurePartial(long Count, decimal? Sum, decimal? SumOfSquares, object? Min, object? Max, object? Distinct = null);

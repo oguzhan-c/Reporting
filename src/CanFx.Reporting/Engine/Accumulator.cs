@@ -24,6 +24,8 @@ internal sealed class Accumulator
 
     private HashSet<object>? _distinct;
     private List<decimal>? _values;
+    private HyperLogLog? _sketch;
+    private TDigest? _digest;
 
     public Accumulator(ReportAggregate kind, bool countRows)
     {
@@ -33,6 +35,10 @@ internal sealed class Accumulator
             _distinct = [];
         else if (kind is ReportAggregate.Median or ReportAggregate.Percentile)
             _values = [];
+        else if (kind == ReportAggregate.ApproxCountDistinct)
+            _sketch = new HyperLogLog();
+        else if (kind is ReportAggregate.ApproxMedian or ReportAggregate.ApproxPercentile)
+            _digest = new TDigest();
     }
 
     public void Add(object? value)
@@ -52,6 +58,13 @@ internal sealed class Accumulator
                 break;
             case ReportAggregate.CountDistinct:
                 _distinct!.Add(value);
+                break;
+            case ReportAggregate.ApproxCountDistinct:
+                _sketch!.Add(value);
+                break;
+            case ReportAggregate.ApproxMedian or ReportAggregate.ApproxPercentile:
+                if (ReportValue.ToDecimal(value) is { } approx)
+                    _digest!.Add((double)approx);
                 break;
             case ReportAggregate.Min:
                 if (_min is null || ReportValue.Compare(value, _min) < 0)
@@ -96,11 +109,19 @@ internal sealed class Accumulator
     /// Veritabanında özetlenmiş bir grubu ekler (sunucu modu): satır sayısı, boş olmayan değer sayısı, toplam, kareler
     /// toplamı, en küçük, en büyük. Varyans, (n, Σx, Σx²)'den ortalama ve kare farkları toplamına çevrilip birleştirilir.
     /// </summary>
-    public void AddPartial(long rows, long count, decimal? sum, decimal? sumOfSquares, object? min, object? max)
+    public void AddPartial(long rows, long count, decimal? sum, decimal? sumOfSquares, object? min, object? max, object? distinct = null)
     {
         _rows += rows;
         switch (_kind)
         {
+            case ReportAggregate.CountDistinct:
+                if (distinct is not null)
+                    _distinct!.Add(distinct);
+                break;
+            case ReportAggregate.ApproxCountDistinct:
+                if (distinct is not null)
+                    _sketch!.Add(distinct);
+                break;
             case ReportAggregate.Sum or ReportAggregate.Average:
                 if (count > 0 && sum is { } s)
                 {
@@ -163,6 +184,10 @@ internal sealed class Accumulator
             _distinct!.UnionWith(other._distinct);
         if (other._values is not null)
             _values!.AddRange(other._values);
+        if (other._sketch is not null)
+            _sketch!.Merge(other._sketch);
+        if (other._digest is not null)
+            _digest!.Merge(other._digest);
 
         // Chan vd.: iki grubun ortalama ve kare farkları toplamının birleştirilmesi
         if (other._welfordCount > 0)
@@ -199,6 +224,12 @@ internal sealed class Accumulator
                 return _first;
             case ReportAggregate.Last:
                 return _last;
+            case ReportAggregate.ApproxCountDistinct:
+                return (decimal)_sketch!.Estimate();
+            case ReportAggregate.ApproxMedian:
+                return _digest!.Quantile(0.5) is { } median ? ReportValue.ToDecimal(median) : null;
+            case ReportAggregate.ApproxPercentile:
+                return _digest!.Quantile(percentile ?? 0.5) is { } quantile ? ReportValue.ToDecimal(quantile) : null;
         }
 
         // varyans ailesi

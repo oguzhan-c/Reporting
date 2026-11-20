@@ -180,6 +180,12 @@ public sealed partial class ReportEngine
     /// <summary>Veritabanında hesaplanabilen fonksiyonlar (gruplar birleştirilebilir).</summary>
     public static bool IsDecomposable(ReportAggregate aggregate) => ReportAggregates.KindOf(aggregate) != ReportAggregateKind.Holistic;
 
+    /// <summary>
+    /// Farklı değer sayısı: veritabanında değerin kendisi de gruplanır (GROUP BY boyutlar + değer), her grup değeri
+    /// bir kez getirir; ara ve genel toplamlar bu değerlerden kesin hesaplanır (satırlar okunmaz).
+    /// </summary>
+    internal static bool IsDistinctCount(ReportAggregate aggregate) => aggregate is ReportAggregate.CountDistinct or ReportAggregate.ApproxCountDistinct;
+
     // ================================================================ çalıştırma
 
     private sealed partial class Execution
@@ -243,7 +249,7 @@ public sealed partial class ReportEngine
             {
                 if (measure.Field is null && measure.Aggregate != ReportAggregate.Count)
                     throw new ReportDefinitionException(ReportText.Format("'{0}' için alan gerekli (yalnızca Count alansız olabilir).", measure.Aggregate));
-                if (measure.Aggregate == ReportAggregate.Percentile && measure.Percentile is not (>= 0 and <= 1))
+                if (measure.Aggregate is ReportAggregate.Percentile or ReportAggregate.ApproxPercentile && measure.Percentile is not (>= 0 and <= 1))
                     throw new ReportDefinitionException(ReportText.Get("Percentile 0 ile 1 arasında olmalı (ör. 0.9)."));
             }
 
@@ -321,7 +327,7 @@ public sealed partial class ReportEngine
         {
             foreach (ReportMeasure measure in _measures)
             {
-                if (!IsDecomposable(measure.Aggregate))
+                if (!IsDecomposable(measure.Aggregate) && !IsDistinctCount(measure.Aggregate))
                     throw new ReportDefinitionException(ReportText.Format("{0} veritabanında özetlenemez.", measure.Aggregate));
             }
 
@@ -334,7 +340,7 @@ public sealed partial class ReportEngine
                     for (int m = 0; m < accumulators.Length; m++)
                     {
                         MeasurePartial part = group.Measures[m];
-                        accumulators[m].AddPartial(group.Rows, part.Count, part.Sum, part.SumOfSquares, part.Min, part.Max);
+                        accumulators[m].AddPartial(group.Rows, part.Count, part.Sum, part.SumOfSquares, part.Min, part.Max, part.Distinct);
                     }
                 }
             }

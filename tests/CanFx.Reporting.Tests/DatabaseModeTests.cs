@@ -169,8 +169,32 @@ public sealed class DatabaseModeTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(ReportAggregate.Median)]
     [InlineData(ReportAggregate.CountDistinct)]
+    [InlineData(ReportAggregate.ApproxCountDistinct)]
+    public async Task Distinct_counts_are_grouped_in_the_database(ReportAggregate aggregate)
+    {
+        // GROUP BY boyutlar + müşteri: ara ve genel toplamlar farklı müşterilerden kesin (satırlar okunmaz)
+        ReportDefinition Definition() => new()
+        {
+            Rows = { new ReportDimension("category") },
+            Columns = { new ReportDimension("orderDate") { DateGrouping = DateGrouping.Year } },
+            Measures =
+            {
+                new ReportMeasure("customer", aggregate) { Name = "customers" },
+                new ReportMeasure("product", aggregate) { Name = "products" },
+                new ReportMeasure("quantity", ReportAggregate.Sum) { Name = "quantity" },
+            },
+        };
+
+        ReportResult database = await RunAsync(Definition());
+
+        Assert.Equal("database", database.Mode);
+        AssertSame(InMemory(Definition()), database);
+    }
+
+    [Theory]
+    [InlineData(ReportAggregate.Median)]
+    [InlineData(ReportAggregate.ApproxMedian)]
     [InlineData(ReportAggregate.First)]
     public async Task Non_decomposable_aggregates_fall_back_to_memory(ReportAggregate aggregate)
     {

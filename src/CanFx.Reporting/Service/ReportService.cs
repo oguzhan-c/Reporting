@@ -134,6 +134,7 @@ internal sealed partial class ReportService : IReportService
         try
         {
             Authorize(source);
+            definition = ReportSemantics.Expand(definition, source);
             definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
 
             ReportEngine engine = CreateEngine();
@@ -185,6 +186,7 @@ internal sealed partial class ReportService : IReportService
         if (source is not IReportRowSource rowSource)
             throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı satır okumayı desteklemiyor (IReportRowSource).", source.Name));
         Authorize(source);
+        definition = ReportSemantics.Expand(definition, source);
         definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
 
         ReportEngine engine = CreateEngine();
@@ -399,6 +401,37 @@ public sealed class CanReportingBuilder
         if (ReportExpression.BuiltInFunctions.Any(f => string.Equals(f.Name, function.Name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException(ReportText.Format("'{0}' yerleşik bir fonksiyon.", function.Name), nameof(function));
         _options.Functions[function.Name] = function;
+        return this;
+    }
+
+    /// <summary>
+    /// Satır düzeyi güvenlik: <typeparamref name="T"/> satırlarını kullanan her kaynağın sorgusuna eklenen süzgeç
+    /// (veritabanında). Süzgeç <see langword="null"/> dönerse kısıt yok. Birden çok süzgeç "ve" ile birleşir.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddRowFilter&lt;OrderRow&gt;(sp =&gt;
+    /// {
+    ///     ICurrentUser user = sp.GetRequiredService&lt;ICurrentUser&gt;();
+    ///     return user.IsInRole("Admin") ? null : row =&gt; row.SalesPersonId == user.Id;
+    /// })
+    /// </code>
+    /// </example>
+    public CanReportingBuilder AddRowFilter<T>(Func<IServiceProvider, System.Linq.Expressions.Expression<Func<T, bool>>?> filter)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(filter);
+        Services.AddSingleton(new ReportRowFilter<T>(null, filter));
+        return this;
+    }
+
+    /// <summary>Yalnızca <paramref name="source"/> kaynağına satır düzeyi güvenlik süzgeci.</summary>
+    public CanReportingBuilder AddRowFilter<T>(string source, Func<IServiceProvider, System.Linq.Expressions.Expression<Func<T, bool>>?> filter)
+        where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(source);
+        ArgumentNullException.ThrowIfNull(filter);
+        Services.AddSingleton(new ReportRowFilter<T>(source, filter));
         return this;
     }
 

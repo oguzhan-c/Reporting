@@ -125,6 +125,9 @@ public sealed record ReportEvaluationContext
     public int PageNumber { get; init; }
 
     public int TotalPages { get; init; }
+
+    /// <summary>Detay satırının kapsamındaki sırası (1'den; grupta grubun içinde): <c>RowNumber()</c>. Detay dışında 0.</summary>
+    public int RowNumber { get; init; }
 }
 
 /// <summary>Fonksiyon çağrısının ortamı.</summary>
