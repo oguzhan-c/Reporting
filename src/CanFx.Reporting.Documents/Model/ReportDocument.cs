@@ -1,0 +1,362 @@
+// Model/ReportDocument.cs: Belge raporu tanımı: sayfa, bantlar, gruplar, öğeler (metin, çizgi, dikdörtgen), biçimler.
+using System.Text.Json.Serialization;
+
+namespace CanFx.Reporting.Documents;
+
+/// <summary>
+/// Sayfalı belge raporu (fatura, sipariş listesi, ekstre): FastReport / DevExpress'teki bantlı model. Bantlar sırayla
+/// basılır: rapor başlığı (bir kez), her sayfada sayfa başlığı, her grup değeri için grup başlığı, her satır için detay,
+/// grup altlığı, rapor altlığı (bir kez), her sayfada sayfa altlığı. Ölçüler milimetre. JSON olarak saklanır
+/// (<c>.cfxreport</c>, <see cref="ReportDocumentJson"/>).
+/// </summary>
+public sealed class ReportDocument
+{
+    /// <summary>Şema sürümü (<see cref="ReportDocumentJson.CurrentVersion"/>).</summary>
+    public int SchemaVersion { get; set; } = ReportDocumentJson.CurrentVersion;
+
+    /// <summary>Raporun adı (kayıtlı raporlarda anahtar: <c>Fatura</c>).</summary>
+    public string? Name { get; set; }
+
+    public string? Title { get; set; }
+
+    /// <summary>Veri kaynağı (<c>AddSource</c> ile kayıtlı).</summary>
+    public string? DataSource { get; set; }
+
+    public List<ReportParameter> Parameters { get; set; } = [];
+
+    public List<ReportCalculatedField> CalculatedFields { get; set; } = [];
+
+    public List<ReportFilter> Filters { get; set; } = [];
+
+    public string? FilterExpression { get; set; }
+
+    /// <summary>Detay satırlarının sırası (gruplar kendi ifadelerine göre ayrıca sıralanır).</summary>
+    public List<ReportSortKey> Sort { get; set; } = [];
+
+    public ReportPage Page { get; set; } = new();
+
+    /// <summary>Adlı biçimler (öğeler <see cref="ReportItem.Style"/> ile kullanır).</summary>
+    public Dictionary<string, ReportStyle> Styles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>İlk sayfanın başında bir kez.</summary>
+    public ReportBand? ReportHeader { get; set; }
+
+    /// <summary>Her sayfanın başında.</summary>
+    public ReportBand? PageHeader { get; set; }
+
+    /// <summary>Gruplar (dıştan içe).</summary>
+    public List<ReportGroup> Groups { get; set; } = [];
+
+    /// <summary>Her satır için.</summary>
+    public ReportBand? Detail { get; set; }
+
+    /// <summary>Son satırdan sonra bir kez (genel toplamlar).</summary>
+    public ReportBand? ReportFooter { get; set; }
+
+    /// <summary>Her sayfanın altında.</summary>
+    public ReportBand? PageFooter { get; set; }
+
+    /// <summary>Hiç satır yoksa detay yerine.</summary>
+    public ReportBand? NoData { get; set; }
+
+    /// <summary>Satırları okuyan tanım (kaynak, parametreler, hesaplanmış alanlar, filtreler).</summary>
+    public ReportDefinition ToDefinition() => new()
+    {
+        DataSource = DataSource,
+        Title = Title,
+        Parameters = Parameters,
+        CalculatedFields = CalculatedFields,
+        Filters = Filters,
+        FilterExpression = FilterExpression,
+    };
+
+    /// <summary>Bütün bantlar (basılış sırasıyla değil; denetim için).</summary>
+    [JsonIgnore]
+    public IEnumerable<(string Name, ReportBand Band)> Bands
+    {
+        get
+        {
+            if (ReportHeader is not null)
+                yield return ("ReportHeader", ReportHeader);
+            if (PageHeader is not null)
+                yield return ("PageHeader", PageHeader);
+            for (int i = 0; i < Groups.Count; i++)
+            {
+                if (Groups[i].Header is { } header)
+                    yield return ($"Groups[{i}].Header", header);
+                if (Groups[i].Footer is { } footer)
+                    yield return ($"Groups[{i}].Footer", footer);
+            }
+
+            if (Detail is not null)
+                yield return ("Detail", Detail);
+            if (ReportFooter is not null)
+                yield return ("ReportFooter", ReportFooter);
+            if (PageFooter is not null)
+                yield return ("PageFooter", PageFooter);
+            if (NoData is not null)
+                yield return ("NoData", NoData);
+        }
+    }
+}
+
+/// <summary>Sıralama anahtarı.</summary>
+/// <param name="Expression">İfade (ör. <c>[orderDate]</c>).</param>
+public sealed record ReportSortKey(string Expression)
+{
+    public bool Descending { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PaperSize>))]
+public enum PaperSize
+{
+    A4,
+    A3,
+    A5,
+    Letter,
+    Legal,
+
+    /// <summary><see cref="ReportPage.Width"/> ve <see cref="ReportPage.Height"/> ile.</summary>
+    Custom,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PageOrientation>))]
+public enum PageOrientation
+{
+    Portrait,
+    Landscape,
+}
+
+/// <summary>Sayfa ayarları (milimetre).</summary>
+public sealed record ReportPage
+{
+    public PaperSize Size { get; init; } = PaperSize.A4;
+
+    public PageOrientation Orientation { get; init; } = PageOrientation.Portrait;
+
+    /// <summary><see cref="PaperSize.Custom"/> için genişlik (mm).</summary>
+    public double Width { get; init; }
+
+    /// <summary><see cref="PaperSize.Custom"/> için yükseklik (mm).</summary>
+    public double Height { get; init; }
+
+    public double MarginLeft { get; init; } = 15;
+
+    public double MarginTop { get; init; } = 15;
+
+    public double MarginRight { get; init; } = 15;
+
+    public double MarginBottom { get; init; } = 15;
+
+    /// <summary>Kağıdın boyutu (mm), yönlendirme uygulanmış.</summary>
+    [JsonIgnore]
+    public (double Width, double Height) PaperMillimeters
+    {
+        get
+        {
+            (double w, double h) = Size switch
+            {
+                PaperSize.A3 => (297d, 420d),
+                PaperSize.A5 => (148d, 210d),
+                PaperSize.Letter => (215.9, 279.4),
+                PaperSize.Legal => (215.9, 355.6),
+                PaperSize.Custom => (Width, Height),
+                _ => (210d, 297d),
+            };
+            return Orientation == PageOrientation.Landscape ? (Math.Max(w, h), Math.Min(w, h)) : (Math.Min(w, h), Math.Max(w, h));
+        }
+    }
+
+    /// <summary>Kenar boşlukları içindeki genişlik (mm).</summary>
+    [JsonIgnore]
+    public double ContentWidth => PaperMillimeters.Width - MarginLeft - MarginRight;
+}
+
+/// <summary>Grup: ifadenin değeri değişince başlık ve altlık basılır.</summary>
+/// <param name="Expression">Gruplama ifadesi (ör. <c>[customer]</c>, <c>Year([orderDate])</c>).</param>
+public sealed record ReportGroup(string Expression)
+{
+    public bool Descending { get; init; }
+
+    public ReportBand? Header { get; init; }
+
+    public ReportBand? Footer { get; init; }
+
+    /// <summary>Grubu bölmemeye çalış: sığmıyorsa yeni sayfada başlat (sayfadan büyükse bölünür).</summary>
+    public bool KeepTogether { get; init; }
+
+    /// <summary>Her grup yeni sayfada başlar (ilk grup hariç).</summary>
+    public bool PageBreakBefore { get; init; }
+
+    /// <summary>Grup sayfaya taşarsa başlık yeni sayfada tekrar basılır.</summary>
+    public bool RepeatHeader { get; init; } = true;
+}
+
+/// <summary>Bant: öğeleri içeren yatay şerit.</summary>
+public sealed record ReportBand
+{
+    /// <summary>Tasarım yüksekliği (mm).</summary>
+    public double Height { get; init; } = 10;
+
+    /// <summary>Öğeler büyüyünce bant da büyür.</summary>
+    public bool CanGrow { get; init; } = true;
+
+    /// <summary>Öğeler küçülünce (boş metin) bant da küçülür.</summary>
+    public bool CanShrink { get; init; }
+
+    /// <summary>Sayfa sonunda bölünmez: sığmıyorsa sonraki sayfaya geçer.</summary>
+    public bool KeepTogether { get; init; } = true;
+
+    public bool PageBreakBefore { get; init; }
+
+    public bool PageBreakAfter { get; init; }
+
+    /// <summary>Görünürlük ifadesi (ör. <c>[discount] &gt; 0</c>); boşsa her zaman.</summary>
+    public string? Visible { get; init; }
+
+    /// <summary>Sayfa başlığı / altlığı ilk sayfada basılsın mı.</summary>
+    public bool PrintOnFirstPage { get; init; } = true;
+
+    /// <summary>Sayfa başlığı / altlığı son sayfada basılsın mı.</summary>
+    public bool PrintOnLastPage { get; init; } = true;
+
+    /// <summary>Arka plan rengi (#RRGGBB).</summary>
+    public string? Background { get; init; }
+
+    public List<ReportItem> Items { get; init; } = [];
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<TextAlign>))]
+public enum TextAlign
+{
+    Left,
+    Center,
+    Right,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<VerticalAlign>))]
+public enum VerticalAlign
+{
+    Top,
+    Middle,
+    Bottom,
+}
+
+/// <summary>Biçim. Öğedeki değer biçimdekini, biçimdeki varsayılanı geçer.</summary>
+public sealed record ReportStyle
+{
+    /// <summary>Yazı boyutu (pt).</summary>
+    public double? FontSize { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public bool? Italic { get; init; }
+
+    /// <summary>Yazı rengi (#RRGGBB).</summary>
+    public string? Color { get; init; }
+
+    /// <summary>Arka plan (#RRGGBB).</summary>
+    public string? Background { get; init; }
+
+    public TextAlign? Align { get; init; }
+
+    public VerticalAlign? VerticalAlign { get; init; }
+
+    /// <summary>Kenarlık kalınlığı (pt); 0 yok.</summary>
+    public double? BorderWidth { get; init; }
+
+    public string? BorderColor { get; init; }
+
+    /// <summary>Kenarlık hangi kenarlarda: <c>All</c>, ya da <c>Top,Bottom</c> gibi.</summary>
+    public string? BorderSides { get; init; }
+
+    /// <summary>İç boşluk (mm).</summary>
+    public double? Padding { get; init; }
+}
+
+/// <summary>Bant öğesi (konum bandın sol üst köşesine göre, mm).</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(TextItem), "text")]
+[JsonDerivedType(typeof(LineItem), "line")]
+[JsonDerivedType(typeof(RectangleItem), "rectangle")]
+public abstract record ReportItem
+{
+    public string? Name { get; init; }
+
+    public double X { get; init; }
+
+    public double Y { get; init; }
+
+    public double Width { get; init; } = 30;
+
+    public double Height { get; init; } = 6;
+
+    /// <summary>Görünürlük ifadesi; boşsa her zaman.</summary>
+    public string? Visible { get; init; }
+
+    /// <summary>Adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
+    public string? Style { get; init; }
+}
+
+/// <summary>
+/// Metin. <see cref="Text"/> sabit metin ve süslü parantez içinde ifadeler içerir:
+/// <c>Müşteri: {[customer]}</c>, <c>{Sum([amount])}</c>, <c>Sayfa {PageNumber()} / {TotalPages()}</c> (<c>{{</c> = <c>{</c>).
+/// </summary>
+public sealed record TextItem : ReportItem
+{
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>İfade değerlerinin biçimi (.NET biçim dizesi: <c>N2</c>, <c>C2</c>, <c>d</c>).</summary>
+    public string? Format { get; init; }
+
+    /// <summary>Metin sığmazsa öğe (ve bant) aşağı doğru büyür.</summary>
+    public bool CanGrow { get; init; } = true;
+
+    /// <summary>Boşsa öğe küçülür (bant <see cref="ReportBand.CanShrink"/> ise).</summary>
+    public bool CanShrink { get; init; }
+
+    /// <summary>Satır kaydırma; kapalıysa tek satır, taşan kısım kesilir.</summary>
+    public bool WordWrap { get; init; } = true;
+
+    public double? FontSize { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public bool? Italic { get; init; }
+
+    public string? Color { get; init; }
+
+    public string? Background { get; init; }
+
+    public TextAlign? Align { get; init; }
+
+    public VerticalAlign? VerticalAlign { get; init; }
+
+    public double? BorderWidth { get; init; }
+
+    public string? BorderColor { get; init; }
+
+    public string? BorderSides { get; init; }
+
+    public double? Padding { get; init; }
+}
+
+/// <summary>Çizgi: (X, Y) noktasından (X + Width, Y + Height) noktasına (yatay çizgi için Height = 0).</summary>
+public sealed record LineItem : ReportItem
+{
+    public string Color { get; init; } = "#000000";
+
+    /// <summary>Kalınlık (pt).</summary>
+    public double Thickness { get; init; } = 0.5;
+}
+
+/// <summary>Dikdörtgen (dolgu ve kenarlık).</summary>
+public sealed record RectangleItem : ReportItem
+{
+    public string? Fill { get; init; }
+
+    public string? BorderColor { get; init; } = "#000000";
+
+    /// <summary>Kenarlık kalınlığı (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; } = 0.5;
+}

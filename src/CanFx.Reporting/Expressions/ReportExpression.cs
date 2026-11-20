@@ -1,0 +1,939 @@
+// Expressions/ReportExpression.cs: İfade dili: ayrıştırıcı, tip denetimi, bellekte değerlendirme ve LINQ'e çevirme.
+using System.Globalization;
+using System.Text;
+
+namespace CanFx.Reporting;
+
+/// <summary>
+/// Hesaplanmış alan, filtre ve parametre varsayılanı ifadeleri (DevExpress'in "criteria language"ına benzer). Kendi
+/// yorumlayıcısı vardır: kod çalıştırmaz, yalnızca aşağıdaki işleç ve fonksiyonlar (ve uygulamanın eklediği
+/// <see cref="ReportFunction"/>'lar) kullanılabilir; uzunluk, derinlik ve metin sonucu sınırlıdır
+/// (<see cref="ReportExpressionLimits"/>). Ayrıştırırken tipler denetlenir (ör. metin × sayı hatadır).
+/// <list type="bullet">
+/// <item>Alanlar: <c>[unitPrice]</c>; parametreler: <c>?baslangic</c>; sabitler: <c>12.5</c>, <c>'metin'</c> (<c>''</c> = tek tırnak), <c>true</c>, <c>false</c>, <c>null</c></item>
+/// <item>İşleçler: <c>+ - * / %</c>, <c>= != &lt;&gt; &lt; &lt;= &gt; &gt;=</c>, <c>and or not</c> (<c>&amp;&amp; || !</c>); metin + metin birleştirir</item>
+/// <item>Liste ve aralık: <c>[ulke] in ('TR', 'DE')</c>, <c>[ulke] not in (?ulkeler)</c>, <c>[tutar] between (100, ?ust)</c></item>
+/// <item>Fonksiyonlar: <see cref="BuiltInFunctions"/> (Iif, IsNull, Coalesce, Round, Year, AddMonths, Upper, Format ...)</item>
+/// </list>
+/// Boş (null) değerle aritmetik boş verir; boşla karşılaştırma (in ve between dahil) yanlıştır (<c>IsNull</c> kullan).
+/// </summary>
+public sealed class ReportExpression
+{
+    private readonly Node _root;
+    private readonly Settings _settings;
+
+    private ReportExpression(string text, Node root, Settings settings, IReadOnlySet<string> parameters, bool aggregates, bool pageInfo)
+    {
+        Text = text;
+        _root = root;
+        _settings = settings;
+        Parameters = parameters;
+        UsesAggregates = aggregates;
+        UsesPageInfo = pageInfo;
+    }
+
+    /// <summary>Toplama fonksiyonu içeriyor mu (<see cref="ReportExpressionScope.AllowAggregates"/>).</summary>
+    public bool UsesAggregates { get; }
+
+    /// <summary>Sayfa bilgisi içeriyor mu: değeri sayfalama bittikten sonra hesaplanır.</summary>
+    public bool UsesPageInfo { get; }
+
+    public string Text { get; }
+
+    /// <summary>Sonucun tipi (bilinmiyorsa <see langword="null"/>: ör. tipi verilmemiş alan, <c>null</c> sabiti).</summary>
+    public ReportDataType? ResultType => _root.Type;
+
+    /// <summary>İfadenin kullandığı parametreler (<c>?ad</c>, küçük harfle).</summary>
+    public IReadOnlySet<string> Parameters { get; }
+
+    /// <summary>Yerleşik fonksiyonlar (ifade editörü için).</summary>
+    public static IReadOnlyList<ReportFunctionInfo> BuiltInFunctions { get; } = ReportFunctions.Describe(null);
+
+    /// <summary>Yerleşik ve uygulamanın fonksiyonları (ifade editörü, <c>GET /functions</c>).</summary>
+    public static IReadOnlyList<ReportFunctionInfo> DescribeFunctions(IEnumerable<ReportFunction>? custom) => ReportFunctions.Describe(custom);
+
+    /// <summary>İfadeyi ayrıştırır; alan adlarını <paramref name="fieldIndex"/> ile çözer (bilinmeyen alan hata).</summary>
+    /// <exception cref="ReportDefinitionException">Söz dizimi hatası ya da bilinmeyen alan/fonksiyon.</exception>
+    public static ReportExpression Parse(string text, Func<string, int> fieldIndex)
+    {
+        ArgumentNullException.ThrowIfNull(fieldIndex);
+        return Parse(text, new ReportExpressionScope(fieldIndex));
+    }
+
+    /// <summary>İfadeyi verilen ortamda ayrıştırır ve tiplerini denetler.</summary>
+    /// <exception cref="ReportDefinitionException">Söz dizimi, tip ya da sınır hatası; bilinmeyen alan/parametre/fonksiyon.</exception>
+    public static ReportExpression Parse(string text, ReportExpressionScope scope)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        ArgumentNullException.ThrowIfNull(scope);
+        if (text.Length > scope.Limits.MaxLength)
+            throw new ReportDefinitionException($"İfade çok uzun ({text.Length:N0} karakter, sınır {scope.Limits.MaxLength:N0}).");
+
+        var settings = new Settings(scope.Culture, scope.Limits);
+        var parser = new Parser(text, scope);
+        Node root = parser.ParseAll();
+        return new ReportExpression(text, root, settings, parser.UsedParameters, parser.UsesAggregates, parser.UsesPageInfo);
+    }
+
+    /// <summary>LINQ ifadesine çevirir (veritabanında hesaplanması için); çevrilemiyorsa <see langword="null"/>.</summary>
+    internal System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => _root.Translate(translator);
+
+    /// <summary>Satırda değerlendirir (satır değerleri alan sırasında).</summary>
+    public object? Evaluate(object?[] row, TimeProvider? timeProvider = null) =>
+        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0));
+
+    /// <summary>Toplama kapsamı ve sayfa bilgisiyle değerlendirir (belge raporları).</summary>
+    public object? Evaluate(object?[] row, ReportEvaluationContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages));
+    }
+
+    // ---------------------------------------------------------------- değerlendirme
+
+    private sealed record Settings(CultureInfo Culture, ReportExpressionLimits Limits);
+
+    private readonly record struct Context(object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages);
+
+    private abstract class Node
+    {
+        public ReportDataType? Type { get; init; }
+
+        public abstract object? Evaluate(in Context context);
+
+        /// <summary>LINQ ifadesine çevirir (veritabanında çalışsın diye); çevrilemiyorsa <see langword="null"/>.</summary>
+        public abstract System.Linq.Expressions.Expression? Translate(LinqTranslator translator);
+    }
+
+    private sealed class Literal(object? value) : Node
+    {
+        public override object? Evaluate(in Context context) => value;
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => translator.Literal(value);
+    }
+
+    private sealed class Field(int index) : Node
+    {
+        public override object? Evaluate(in Context context) => index < context.Row.Length ? ReportValue.Normalize(context.Row[index]) : null;
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => translator.Field(index);
+    }
+
+    /// <summary><c>?ad</c>: değeri çalıştırmadan önce bağlanır; veritabanında sabit olarak gider.</summary>
+    private sealed class Parameter(string name, ReportParameterBinding binding) : Node
+    {
+        public string Name => name;
+
+        public bool IsMulti => binding.MultiValue;
+
+        public IReadOnlyList<object?> Values => binding.Value switch
+        {
+            null => [],
+            IReadOnlyList<object?> list => list,
+            var single => [single],
+        };
+
+        public override object? Evaluate(in Context context) => binding.MultiValue ? Values : binding.Value;
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) =>
+            binding.MultiValue ? null : translator.Literal(binding.Value);
+    }
+
+    private sealed class Unary(char op, Node operand) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            object? value = operand.Evaluate(context);
+            return op switch
+            {
+                '-' => ReportValue.ToDecimal(value) is { } d ? (object)(-d) : null,
+                _ => value is bool b ? (object)!b : null, // not
+            };
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) =>
+            operand.Translate(translator) is { } inner ? translator.Unary(op, inner) : null;
+    }
+
+    private sealed class Binary(string op, Node left, Node right) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            if (op == "and")
+                return ReportValue.IsTrue(left.Evaluate(context)) && ReportValue.IsTrue(right.Evaluate(context));
+            if (op == "or")
+                return ReportValue.IsTrue(left.Evaluate(context)) || ReportValue.IsTrue(right.Evaluate(context));
+
+            object? a = left.Evaluate(context);
+            object? b = right.Evaluate(context);
+
+            switch (op)
+            {
+                case "=":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) == 0;
+                case "!=":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) != 0;
+                case "<":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) < 0;
+                case "<=":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) <= 0;
+                case ">":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) > 0;
+                case ">=":
+                    return a is not null && b is not null && ReportValue.Compare(a, b) >= 0;
+            }
+
+            if (op == "+" && (a is string || b is string))
+                return a is null || b is null ? null : ReportFunctions.Limit(string.Concat(ReportFunctions.ToText(a), ReportFunctions.ToText(b)), context.Settings.Limits);
+
+            if (ReportValue.ToDecimal(a) is not { } x || ReportValue.ToDecimal(b) is not { } y)
+                return null;
+
+            try
+            {
+                return op switch
+                {
+                    "+" => x + y,
+                    "-" => x - y,
+                    "*" => x * y,
+                    "/" => y == 0 ? null : x / y,
+                    "%" => y == 0 ? null : x % y,
+                    _ => throw new InvalidOperationException(op),
+                };
+            }
+            catch (OverflowException)
+            {
+                return null; // decimal aralığının dışı
+            }
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) =>
+            left.Translate(translator) is { } a && right.Translate(translator) is { } b ? translator.Binary(op, a, b) : null;
+    }
+
+    /// <summary><c>x in (a, b, ?liste)</c> / <c>not in</c>: boş x için yanlış.</summary>
+    private sealed class In(Node value, Node[] items, bool negate) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            object? x = value.Evaluate(context);
+            if (x is null)
+                return false;
+
+            bool found = false;
+            foreach (Node item in items)
+            {
+                if (item is Parameter { IsMulti: true } list)
+                    found = list.Values.Any(v => v is not null && ReportValue.Compare(x, v) == 0);
+                else if (item.Evaluate(context) is { } v)
+                    found = ReportValue.Compare(x, v) == 0;
+                if (found)
+                    break;
+            }
+
+            return negate ? !found : found;
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator)
+        {
+            if (value.Translate(translator) is not { } x)
+                return null;
+
+            var candidates = new List<System.Linq.Expressions.Expression>();
+            foreach (Node item in items)
+            {
+                if (item is Parameter { IsMulti: true } list)
+                {
+                    foreach (object? v in list.Values)
+                    {
+                        if (v is null)
+                            continue;
+                        if (translator.Literal(v) is not { } constant)
+                            return null;
+                        candidates.Add(constant);
+                    }
+                }
+                else if (item.Translate(translator) is { } translated)
+                {
+                    candidates.Add(translated);
+                }
+                else
+                {
+                    return null;
+                }
+            }
+
+            return translator.In(x, candidates, negate);
+        }
+    }
+
+    /// <summary><c>x between (a, b)</c>: iki uç dahil; boş x için yanlış.</summary>
+    private sealed class Between(Node value, Node low, Node high) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            object? x = value.Evaluate(context);
+            object? a = low.Evaluate(context);
+            object? b = high.Evaluate(context);
+            return x is not null && a is not null && b is not null && ReportValue.Compare(x, a) >= 0 && ReportValue.Compare(x, b) <= 0;
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) =>
+            value.Translate(translator) is { } x && low.Translate(translator) is { } a && high.Translate(translator) is { } b
+            && translator.Binary(">=", x, a) is { } lower && translator.Binary("<=", x, b) is { } upper
+                ? translator.Binary("and", lower, upper)
+                : null;
+    }
+
+    private sealed class Call(string name, Node[] args) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            switch (name)
+            {
+                // Koşullar kısa devre: yalnızca gereken dal değerlendirilir.
+                case "iif":
+                    for (int i = 0; i + 1 < args.Length; i += 2)
+                    {
+                        if (ReportValue.IsTrue(args[i].Evaluate(context)))
+                            return args[i + 1].Evaluate(context);
+                    }
+
+                    return args.Length % 2 == 1 ? args[^1].Evaluate(context) : null;
+                case "isnull":
+                    object? first = args[0].Evaluate(context);
+                    if (args.Length == 1)
+                        return first is null || first is IReadOnlyList<object?> { Count: 0 };
+                    return first ?? args[1].Evaluate(context);
+                case "coalesce":
+                    foreach (Node arg in args)
+                    {
+                        if (arg.Evaluate(context) is { } value)
+                            return value;
+                    }
+
+                    return null;
+                case "today":
+                    return context.Time.GetLocalNow().DateTime.Date;
+                case "now":
+                    return context.Time.GetLocalNow().DateTime;
+            }
+
+            var values = new object?[args.Length];
+            for (int i = 0; i < args.Length; i++)
+                values[i] = args[i].Evaluate(context);
+
+            return ReportFunctions.Invoke(name, values, context.Settings.Culture, context.Settings.Limits);
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator)
+        {
+            // Çok değerli parametre için IsNull(?p): sabit.
+            if (name == "isnull" && args is [Parameter { IsMulti: true } list])
+                return System.Linq.Expressions.Expression.Constant(list.Values.Count == 0);
+
+            var translated = new System.Linq.Expressions.Expression[args.Length];
+            for (int i = 0; i < args.Length; i++)
+            {
+                if (args[i].Translate(translator) is not { } arg)
+                    return null;
+                translated[i] = arg;
+            }
+
+            return translator.Call(name, translated);
+        }
+    }
+
+    /// <summary>Kapsamın satırları üzerinde toplama (belge raporları): her satırda iç ifade değerlendirilir.</summary>
+    private sealed class Aggregate(ReportAggregate kind, Node? inner) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            IReadOnlyList<object?[]> rows = context.Rows ?? [context.Row];
+            var accumulator = new Accumulator(kind, inner is null);
+            foreach (object?[] row in rows)
+                accumulator.Add(inner is null ? null : inner.Evaluate(context with { Row = row }));
+            return accumulator.Result(null);
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    private sealed class PageInfo(bool total) : Node
+    {
+        public override object? Evaluate(in Context context) => (decimal)(total ? context.Pages : context.Page);
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    /// <summary>Uygulamanın fonksiyonu: yalnızca bellekte.</summary>
+    private sealed class Custom(ReportFunction function, Node[] args) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            var values = new object?[args.Length];
+            for (int i = 0; i < args.Length; i++)
+                values[i] = args[i].Evaluate(context);
+            object? result = ReportValue.Normalize(function.Invoke(values, new ReportFunctionContext(context.Settings.Culture, context.Time)));
+            return result is string text ? ReportFunctions.Limit(text, context.Settings.Limits) : result;
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    // ---------------------------------------------------------------- ayrıştırma ve tip denetimi
+
+    private sealed class Parser(string text, ReportExpressionScope scope)
+    {
+        private int _position;
+        private int _depth;
+
+        public HashSet<string> UsedParameters { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public bool UsesAggregates { get; private set; }
+
+        public bool UsesPageInfo { get; private set; }
+
+        public Node ParseAll()
+        {
+            Node node = ParseOr();
+            SkipWhitespace();
+            if (_position < text.Length)
+                throw Error($"beklenmeyen '{text[_position]}'");
+            RequireSingle(node);
+            return node;
+        }
+
+        private Node ParseOr()
+        {
+            Enter();
+            Node left = ParseAnd();
+            while (MatchWord("or") || Match("||"))
+                left = Logical("or", left, ParseAnd());
+            _depth--;
+            return left;
+        }
+
+        private Node ParseAnd()
+        {
+            Node left = ParseNot();
+            while (MatchWord("and") || Match("&&"))
+                left = Logical("and", left, ParseNot());
+            return left;
+        }
+
+        private Node Logical(string op, Node left, Node right)
+        {
+            RequireType(left, ReportDataType.Boolean, $"'{op}' işlecinin sol tarafı");
+            RequireType(right, ReportDataType.Boolean, $"'{op}' işlecinin sağ tarafı");
+            return new Binary(op, left, right) { Type = ReportDataType.Boolean };
+        }
+
+        private Node ParseNot()
+        {
+            if (MatchWord("not") || (Peek('!') && !PeekAt(1, '=') && Match("!")))
+            {
+                Enter();
+                Node operand = ParseNot();
+                _depth--;
+                RequireType(operand, ReportDataType.Boolean, "'not' işlecinin değeri");
+                return new Unary('!', operand) { Type = ReportDataType.Boolean };
+            }
+
+            return ParseComparison();
+        }
+
+        private Node ParseComparison()
+        {
+            Node left = ParseAdditive();
+            SkipWhitespace();
+
+            int save = _position;
+            bool negate = MatchWord("not");
+            if (MatchWord("in"))
+                return ParseIn(left, negate);
+            if (!negate && MatchWord("between"))
+                return ParseBetween(left);
+            _position = save;
+
+            string? op = Match("<=") ? "<=" : Match(">=") ? ">=" : Match("<>") || Match("!=") ? "!=" : Match("==") || Match("=") ? "=" : Match("<") ? "<" : Match(">") ? ">" : null;
+            if (op is null)
+                return left;
+
+            Node right = ParseAdditive();
+            RequireSingle(left);
+            RequireSingle(right);
+            RequireComparable(left, right, op);
+            return new Binary(op, left, right) { Type = ReportDataType.Boolean };
+        }
+
+        private Node ParseIn(Node value, bool negate)
+        {
+            RequireSingle(value);
+            Expect('(');
+            var items = new List<Node>();
+            do
+            {
+                Node item = ParseAdditive();
+                if (item is not Parameter { IsMulti: true })
+                    RequireSingle(item);
+                RequireComparable(value, item, "in");
+                items.Add(item);
+            }
+            while (Match(","));
+            Expect(')');
+            return new In(value, items.ToArray(), negate) { Type = ReportDataType.Boolean };
+        }
+
+        private Node ParseBetween(Node value)
+        {
+            Expect('(');
+            Node low = ParseAdditive();
+            Expect(',');
+            Node high = ParseAdditive();
+            Expect(')');
+            foreach (Node node in new[] { value, low, high })
+                RequireSingle(node);
+            RequireComparable(value, low, "between");
+            RequireComparable(value, high, "between");
+            return new Between(value, low, high) { Type = ReportDataType.Boolean };
+        }
+
+        private Node ParseAdditive()
+        {
+            Node left = ParseMultiplicative();
+            while (true)
+            {
+                if (Match("+"))
+                    left = Arithmetic("+", left, ParseMultiplicative());
+                else if (Match("-"))
+                    left = Arithmetic("-", left, ParseMultiplicative());
+                else
+                    return left;
+            }
+        }
+
+        private Node ParseMultiplicative()
+        {
+            Node left = ParseUnary();
+            while (true)
+            {
+                if (Match("*"))
+                    left = Arithmetic("*", left, ParseUnary());
+                else if (Match("/"))
+                    left = Arithmetic("/", left, ParseUnary());
+                else if (Match("%"))
+                    left = Arithmetic("%", left, ParseUnary());
+                else
+                    return left;
+            }
+        }
+
+        private Node Arithmetic(string op, Node left, Node right)
+        {
+            RequireSingle(left);
+            RequireSingle(right);
+            if (op == "+" && (left.Type == ReportDataType.String || right.Type == ReportDataType.String))
+                return new Binary(op, left, right) { Type = ReportDataType.String };
+
+            foreach (Node operand in new[] { left, right })
+            {
+                if (operand.Type is ReportDataType.Date)
+                    throw Error($"tarihle '{op}' yapılamaz (AddDays, AddMonths, DateDiffDay kullan)");
+                if (operand.Type is ReportDataType.Boolean)
+                    throw Error($"evet/hayır değeriyle '{op}' yapılamaz");
+                if (operand.Type is ReportDataType.String)
+                    throw Error($"metinle '{op}' yapılamaz");
+            }
+
+            return new Binary(op, left, right) { Type = ReportDataType.Number };
+        }
+
+        private Node ParseUnary()
+        {
+            if (Match("-"))
+            {
+                Enter();
+                Node operand = ParseUnary();
+                _depth--;
+                RequireType(operand, ReportDataType.Number, "'-' işlecinin değeri");
+                return new Unary('-', operand) { Type = ReportDataType.Number };
+            }
+
+            if (Match("+"))
+                return ParseUnary();
+            return ParsePrimary();
+        }
+
+        private Node ParsePrimary()
+        {
+            SkipWhitespace();
+            if (_position >= text.Length)
+                throw Error("ifade eksik");
+
+            char c = text[_position];
+
+            if (c == '(')
+            {
+                _position++;
+                Node inner = ParseOr();
+                Expect(')');
+                return inner;
+            }
+
+            if (c == '[')
+            {
+                int end = text.IndexOf(']', _position + 1);
+                if (end < 0)
+                    throw Error("']' eksik");
+                string name = text[(_position + 1)..end].Trim();
+                _position = end + 1;
+                int index = scope.FieldIndex(name);
+                if (index < 0)
+                    throw Error($"'{name}' alanı yok");
+                return new Field(index) { Type = scope.FieldType?.Invoke(index) };
+            }
+
+            if (c == '?')
+            {
+                _position++;
+                string name = ReadWord();
+                if (name.Length == 0)
+                    throw Error("'?' sonrasında parametre adı bekleniyordu");
+                if (scope.Parameters is null || !scope.Parameters.TryGetValue(name, out ReportParameterBinding? binding))
+                    throw Error($"'{name}' parametresi yok");
+                UsedParameters.Add(name);
+                return new Parameter(name, binding) { Type = binding.Type };
+            }
+
+            if (c == '\'')
+                return new Literal(ReadString()) { Type = ReportDataType.String };
+
+            if (char.IsAsciiDigit(c) || (c == '.' && _position + 1 < text.Length && char.IsAsciiDigit(text[_position + 1])))
+                return new Literal(ReadNumber()) { Type = ReportDataType.Number };
+
+            if (char.IsLetter(c) || c == '_')
+            {
+                string word = ReadWord();
+                string lower = word.ToLowerInvariant();
+                switch (lower)
+                {
+                    case "true":
+                        return new Literal(true) { Type = ReportDataType.Boolean };
+                    case "false":
+                        return new Literal(false) { Type = ReportDataType.Boolean };
+                    case "null":
+                        return new Literal(null);
+                }
+
+                if (scope.AllowPageInfo && lower is "pagenumber" or "totalpages")
+                {
+                    Expect('(');
+                    Expect(')');
+                    UsesPageInfo = true;
+                    return new PageInfo(lower == "totalpages") { Type = ReportDataType.Number };
+                }
+
+                if (scope.AllowAggregates && TryAggregate(word, lower) is { } aggregate)
+                    return aggregate;
+
+                ReportFunctions.BuiltIn? builtIn = ReportFunctions.All.GetValueOrDefault(lower);
+                ReportFunction? custom = builtIn is null ? FindCustom(word) : null;
+                if (builtIn is null && custom is null)
+                    throw Error($"'{word}' fonksiyonu yok");
+
+                Expect('(');
+                Enter();
+                var args = new List<Node>();
+                SkipWhitespace();
+                if (!Match(")"))
+                {
+                    do
+                    {
+                        args.Add(ParseOr());
+                    }
+                    while (Match(","));
+                    Expect(')');
+                }
+
+                _depth--;
+                (int min, int max) = builtIn is not null ? (builtIn.Min, builtIn.Max) : (custom!.MinArguments, custom.MaxArguments);
+                if (args.Count < min || (max >= 0 && args.Count > max))
+                    throw Error($"'{word}' {FormatArity(min, max)} argüman alır, {args.Count} verildi");
+
+                return builtIn is not null ? TypedCall(word, builtIn, args) : new Custom(custom!, Singles(args)) { Type = custom!.ReturnType };
+            }
+
+            throw Error($"beklenmeyen '{c}'");
+        }
+
+        /// <summary>Belge toplamaları: Sum, Avg, Count, CountDistinct ve tek argümanlı Min / Max.</summary>
+        private Node? TryAggregate(string word, string lower)
+        {
+            ReportAggregate? kind = lower switch
+            {
+                "sum" => ReportAggregate.Sum,
+                "avg" => ReportAggregate.Average,
+                "count" => ReportAggregate.Count,
+                "countdistinct" => ReportAggregate.CountDistinct,
+                "min" => ReportAggregate.Min,
+                "max" => ReportAggregate.Max,
+                _ => null,
+            };
+            if (kind is null)
+                return null;
+
+            int save = _position;
+            Expect('(');
+            Enter();
+            Node? inner = null;
+            SkipWhitespace();
+            if (!Match(")"))
+            {
+                inner = ParseOr();
+                if (Match(","))
+                {
+                    // Min(a, b) / Max(a, b): iki argümanlı yerleşik fonksiyon.
+                    _depth--;
+                    _position = save;
+                    return null;
+                }
+
+                Expect(')');
+            }
+
+            _depth--;
+            if (inner is null && kind != ReportAggregate.Count)
+                throw Error($"'{word}' bir değer ister: {word}([alan])");
+            if (inner is not null)
+            {
+                RequireSingle(inner);
+                if (kind is ReportAggregate.Sum or ReportAggregate.Average)
+                    RequireType(inner, ReportDataType.Number, $"'{word}' değeri");
+            }
+
+            UsesAggregates = true;
+            ReportDataType? type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number;
+            return new Aggregate(kind.Value, inner) { Type = type };
+        }
+
+        private ReportFunction? FindCustom(string name)
+        {
+            if (scope.Functions is null)
+                return null;
+            if (scope.Functions.TryGetValue(name, out ReportFunction? found))
+                return found;
+            return scope.Functions.Values.FirstOrDefault(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        private Node[] Singles(List<Node> args)
+        {
+            foreach (Node arg in args)
+                RequireSingle(arg);
+            return args.ToArray();
+        }
+
+        private Node TypedCall(string word, ReportFunctions.BuiltIn function, List<Node> args)
+        {
+            string name = function.Name;
+
+            // Çok değerli parametre yalnızca IsNull(?p) içinde.
+            bool multiAllowed = name == "isnull" && args.Count == 1;
+            if (!multiAllowed)
+            {
+                foreach (Node arg in args)
+                    RequireSingle(arg);
+            }
+
+            ReportDataType? returns = function.Returns;
+            switch (name)
+            {
+                case "iif":
+                    for (int i = 0; i + 1 < args.Count; i += 2)
+                        RequireType(args[i], ReportDataType.Boolean, $"Iif'in {i + 1}. argümanı (koşul)");
+                    returns = Common(args.Where((_, i) => i % 2 == 1 || (i == args.Count - 1 && args.Count % 2 == 1)).Select(a => a.Type));
+                    break;
+                case "isnull":
+                    returns = args.Count == 1 ? ReportDataType.Boolean : Common(args.Select(a => a.Type));
+                    break;
+                case "coalesce":
+                    returns = Common(args.Select(a => a.Type));
+                    break;
+                default:
+                    for (int i = 0; i < args.Count; i++)
+                    {
+                        ReportDataType? expected = function.Args.Length == 0 ? null : function.Args[Math.Min(i, function.Args.Length - 1)];
+                        if (expected is { } type)
+                            RequireType(args[i], type, $"'{word}' fonksiyonunun {i + 1}. argümanı");
+                    }
+
+                    break;
+            }
+
+            return new Call(name, args.ToArray()) { Type = returns };
+        }
+
+        /// <summary>Bilinen tipler aynıysa o tip; farklıysa ya da hepsi bilinmiyorsa bilinmiyor.</summary>
+        private static ReportDataType? Common(IEnumerable<ReportDataType?> types)
+        {
+            ReportDataType? result = null;
+            foreach (ReportDataType? type in types)
+            {
+                if (type is null)
+                    continue;
+                if (result is null)
+                    result = type;
+                else if (result != type)
+                    return null;
+            }
+
+            return result;
+        }
+
+        /// <summary>Tipi biliniyorsa beklenenle aynı olmalı (tarih yerine tarih biçiminde metin kabul edilir).</summary>
+        private void RequireType(Node node, ReportDataType expected, string what)
+        {
+            if (node.Type is not { } actual || actual == expected)
+                return;
+            if (expected == ReportDataType.Date && actual == ReportDataType.String && node is Literal)
+                return; // '2024-01-01'
+            throw Error($"{what} {TypeName(expected)} olmalı ({TypeName(actual)} verildi)");
+        }
+
+        private void RequireComparable(Node left, Node right, string op)
+        {
+            if (left.Type is not { } a || right.Type is not { } b || a == b)
+                return;
+            bool dateAndText = (a, b) is (ReportDataType.Date, ReportDataType.String) or (ReportDataType.String, ReportDataType.Date);
+            if (!dateAndText)
+                throw Error($"'{op}': {TypeName(a)} ile {TypeName(b)} karşılaştırılamaz");
+        }
+
+        private void RequireSingle(Node node)
+        {
+            if (node is Parameter { IsMulti: true } parameter)
+                throw Error($"'?{parameter.Name}' çok değerli; yalnızca 'in (?{parameter.Name})' ya da 'IsNull(?{parameter.Name})' içinde kullanılabilir");
+        }
+
+        private static string TypeName(ReportDataType type) => type switch
+        {
+            ReportDataType.Number => "sayı",
+            ReportDataType.Date => "tarih",
+            ReportDataType.Boolean => "evet/hayır",
+            _ => "metin",
+        };
+
+        private void Enter()
+        {
+            if (++_depth > scope.Limits.MaxDepth)
+                throw Error($"ifade çok derin (sınır {scope.Limits.MaxDepth})");
+        }
+
+        private static string FormatArity(int min, int max) =>
+            max < 0 ? $"en az {min}" : min == max ? $"{min}" : $"{min}-{max}";
+
+        private string ReadString()
+        {
+            var builder = new StringBuilder();
+            _position++; // '
+            while (_position < text.Length)
+            {
+                char c = text[_position++];
+                if (c == '\'')
+                {
+                    if (_position < text.Length && text[_position] == '\'')
+                    {
+                        builder.Append('\'');
+                        _position++;
+                        continue;
+                    }
+
+                    return builder.ToString();
+                }
+
+                builder.Append(c);
+            }
+
+            throw Error("metin kapanmamış (')");
+        }
+
+        private decimal ReadNumber()
+        {
+            int start = _position;
+            while (_position < text.Length && (char.IsAsciiDigit(text[_position]) || text[_position] == '.'))
+                _position++;
+            string number = text[start.._position];
+            return decimal.TryParse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value)
+                ? value
+                : throw Error($"geçersiz sayı '{number}'");
+        }
+
+        private string ReadWord()
+        {
+            int start = _position;
+            while (_position < text.Length && (char.IsLetterOrDigit(text[_position]) || text[_position] == '_'))
+                _position++;
+            return text[start.._position];
+        }
+
+        private bool MatchWord(string word)
+        {
+            SkipWhitespace();
+            if (_position + word.Length > text.Length
+                || !text.AsSpan(_position, word.Length).Equals(word, StringComparison.OrdinalIgnoreCase))
+                return false;
+            int after = _position + word.Length;
+            if (after < text.Length && (char.IsLetterOrDigit(text[after]) || text[after] == '_'))
+                return false; // "order" "or" değildir
+            _position = after;
+            return true;
+        }
+
+        private bool Match(string token)
+        {
+            SkipWhitespace();
+            if (!text.AsSpan(_position).StartsWith(token, StringComparison.Ordinal))
+                return false;
+            _position += token.Length;
+            return true;
+        }
+
+        private bool Peek(char c)
+        {
+            SkipWhitespace();
+            return _position < text.Length && text[_position] == c;
+        }
+
+        private bool PeekAt(int offset, char c) => _position + offset < text.Length && text[_position + offset] == c;
+
+        private void Expect(char c)
+        {
+            if (!Match(c.ToString()))
+                throw Error($"'{c}' bekleniyordu");
+        }
+
+        private void SkipWhitespace()
+        {
+            while (_position < text.Length && char.IsWhiteSpace(text[_position]))
+                _position++;
+        }
+
+        private ReportDefinitionException Error(string message) =>
+            new($"İfade hatalı ({message}, konum {_position + 1}): {text}");
+    }
+}
+
+/// <summary>Rapor tanımı geçersiz (bilinmeyen alan, hatalı ifade, desteklenmeyen birleşim ...).</summary>
+public sealed class ReportDefinitionException : Exception
+{
+    public ReportDefinitionException() { }
+
+    public ReportDefinitionException(string message)
+        : base(message) { }
+
+    public ReportDefinitionException(string message, Exception innerException)
+        : base(message, innerException) { }
+
+    /// <summary>Tanım denetiminde bulunan tüm hatalar (<see cref="ReportDefinition.EnsureValid"/>); diğer durumlarda boş.</summary>
+    public IReadOnlyList<string> Errors { get; init; } = [];
+}

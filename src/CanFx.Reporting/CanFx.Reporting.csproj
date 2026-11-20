@@ -12,6 +12,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CanFx.Reporting.Tests" />
+    <InternalsVisibleTo Include="CanFx.Reporting.Documents" />
+    <InternalsVisibleTo Include="CanFx.Reporting.Documents.Tests" />
   </ItemGroup>
 
 </Project>

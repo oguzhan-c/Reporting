@@ -1,0 +1,86 @@
+// Output/PrintedDocument.cs: Sayfalanmış belge (ara biçim): sayfalar ve konumlu öğeler (pt).
+using System.Text.Json.Serialization;
+
+namespace CanFx.Reporting.Documents;
+
+/// <summary>
+/// Sayfalanmış belge (ara biçim): her sayfada konumlu öğeler. Ölçüler punto (1/72 inç), başlangıç sol üst köşe. HTML ve
+/// PDF çıktıları bundan üretilir; JSON olarak saklanabilir (önizleme, önbellek).
+/// </summary>
+/// <param name="PageWidth">Sayfa genişliği (pt).</param>
+/// <param name="PageHeight">Sayfa yüksekliği (pt).</param>
+/// <param name="Pages">Sayfalar.</param>
+public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadOnlyList<PrintedPage> Pages)
+{
+    public string? Title { get; init; }
+
+    /// <summary>Çalıştığı parametre değerleri.</summary>
+    public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
+
+    /// <summary>Veriden kaç satır basıldı.</summary>
+    public int RowCount { get; init; }
+}
+
+/// <param name="Number">Sayfa numarası (1'den).</param>
+/// <param name="Elements">Öğeler (çizim sırasıyla).</param>
+public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Elements);
+
+/// <summary>Sayfadaki öğe (pt).</summary>
+[JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[JsonDerivedType(typeof(PrintedText), "text")]
+[JsonDerivedType(typeof(PrintedLine), "line")]
+[JsonDerivedType(typeof(PrintedRectangle), "rectangle")]
+public abstract record PrintedElement(double X, double Y, double Width, double Height);
+
+/// <summary>Metin kutusu: satırlar kaydırılmış olarak gelir.</summary>
+public sealed record PrintedText(double X, double Y, double Width, double Height, IReadOnlyList<string> Lines) : PrintedElement(X, Y, Width, Height)
+{
+    public double FontSize { get; init; } = 9;
+
+    public bool Bold { get; init; }
+
+    public bool Italic { get; init; }
+
+    public string Color { get; init; } = "#000000";
+
+    public string? Background { get; init; }
+
+    public TextAlign Align { get; init; }
+
+    public VerticalAlign VerticalAlign { get; init; }
+
+    /// <summary>Satır yüksekliği (pt).</summary>
+    public double LineHeight { get; init; }
+
+    /// <summary>İç boşluk (pt).</summary>
+    public double Padding { get; init; }
+
+    public double BorderWidth { get; init; }
+
+    public string BorderColor { get; init; } = "#000000";
+
+    public bool BorderTop { get; init; }
+
+    public bool BorderRight { get; init; }
+
+    public bool BorderBottom { get; init; }
+
+    public bool BorderLeft { get; init; }
+}
+
+/// <summary>Çizgi: (X, Y) → (X + Width, Y + Height).</summary>
+public sealed record PrintedLine(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
+{
+    public string Color { get; init; } = "#000000";
+
+    public double Thickness { get; init; } = 0.5;
+}
+
+public sealed record PrintedRectangle(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
+{
+    public string? Fill { get; init; }
+
+    public string? BorderColor { get; init; }
+
+    public double BorderWidth { get; init; }
+}

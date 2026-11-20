@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>CanFx.Reporting.Documents</RootNamespace>
+    <Description>Sayfalı belge raporları (fatura, liste, ekstre): bantlar (rapor/sayfa/grup başlığı ve altlığı, detay), gruplar, toplamlar (Sum, Count ... grup ve rapor kapsamında), büyüyen metin, sayfalama (KeepTogether, başlık tekrarı, sayfa sonu), Sayfa X / Y. Tanım JSON (.cfxreport); çıktı HTML ve PDF. Dış paket yok.</Description>
+    <PackageTags>$(PackageTags);reporting;pdf;banded-report</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CanFx.Reporting\CanFx.Reporting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CanFx.Reporting.Documents.Tests" />
+  </ItemGroup>
+
+</Project>

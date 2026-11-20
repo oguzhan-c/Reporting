@@ -1,0 +1,689 @@
+// Processing/ReportDocumentEngine.cs: Belge motoru: sıralama, bant örnekleri, ölçme, sayfalama, sayfa bilgisi.
+using System.Globalization;
+
+namespace CanFx.Reporting.Documents;
+
+/// <summary>
+/// Belge motoru. İşleme hattı (Telerik / FastReport'taki gibi):
+/// <list type="number">
+/// <item>Satırlar: parametreler çözülür, filtreler ve hesaplanmış alanlar uygulanır.</item>
+/// <item>Sıralama: grup ifadeleri (dıştan içe), sonra detay sıralaması.</item>
+/// <item>İşleme: bant örnekleri basılış sırasıyla üretilir; her örneğin satırı (alanlar) ve kapsamı (toplamaların
+/// satırları: grup, rapor) vardır.</item>
+/// <item>Ölçme: metinler hesaplanır ve kaydırılır; büyüyen öğe altındakileri iter, bant büyür.</item>
+/// <item>Sayfalama: bantlar sayfalara yerleşir (sığmayan yeni sayfaya; grup başlığı tekrarı, bir arada tutma, sayfa
+/// sonları); sayfa başlığı ve altlığı en sonda basılır, böylece <c>PageNumber()</c> / <c>TotalPages()</c> ve sayfa
+/// toplamları (sayfa altlığında <c>Sum</c> o sayfanın satırları) bilinir.</item>
+/// </list>
+/// </summary>
+public sealed class ReportDocumentEngine
+{
+    private readonly ReportEngineOptions _options;
+
+    public ReportDocumentEngine(ReportEngineOptions? options = null) => _options = options ?? new ReportEngineOptions();
+
+    /// <summary>Ham veriden belge üretir (parametreler çözülür, filtreler ve hesaplanmış alanlar burada uygulanır).</summary>
+    /// <exception cref="ReportDefinitionException">Rapor ya da parametre değeri geçersiz.</exception>
+    public PrintedDocument Render(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?>? parameters = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(data);
+        ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions);
+
+        ReportDefinition definition = document.ToDefinition();
+        Dictionary<string, object?> values = ReportParameterResolver
+            .ResolveAsync(definition, parameters, _options, lookupMatches: null, lenient: false, CancellationToken.None)
+            .GetAwaiter().GetResult();
+        ReportDataSet filtered = new ReportEngine(_options).Filter(definition.Bind(values), data);
+        return RenderFiltered(document, filtered, values);
+    }
+
+    /// <summary>Süzülmüş satırlardan (hesaplanmış alanlar dahil) belge üretir; <see cref="IReportDocumentService"/> kullanır.</summary>
+    internal PrintedDocument RenderFiltered(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values) =>
+        new Run(document, data, values, _options).Execute();
+
+    // ================================================================ çalıştırma
+
+    private sealed class Run
+    {
+        private readonly ReportDocument _document;
+        private readonly ReportDataSet _data;
+        private readonly IReadOnlyDictionary<string, object?> _values;
+        private readonly ReportEngineOptions _options;
+        private readonly CultureInfo _culture;
+        private readonly DocumentScope _scope;
+        private readonly Dictionary<ReportBand, CompiledBand> _bands = new(ReferenceEqualityComparer.Instance);
+        private readonly object?[] _emptyRow;
+
+        // sayfa (pt)
+        private readonly double _pageWidth;
+        private readonly double _pageHeight;
+        private readonly double _left;
+        private readonly double _top;
+        private readonly double _bottom;
+
+        public Run(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options)
+        {
+            _document = document;
+            _data = data;
+            _values = values;
+            _options = options;
+            _culture = options.Culture;
+            _scope = DocumentScope.Create(document, data.Fields, ReportParameterResolver.Bindings(document.Parameters, values), _culture, options.ExpressionLimits, options.Functions);
+            _emptyRow = new object?[data.Fields.Count];
+
+            (double width, double height) = document.Page.PaperMillimeters;
+            _pageWidth = TextLayout.Millimeters(width);
+            _pageHeight = TextLayout.Millimeters(height);
+            _left = TextLayout.Millimeters(document.Page.MarginLeft);
+            _top = TextLayout.Millimeters(document.Page.MarginTop);
+            _bottom = _pageHeight - TextLayout.Millimeters(document.Page.MarginBottom);
+        }
+
+        public PrintedDocument Execute()
+        {
+            List<object?[]> rows = Sorted();
+            List<Instance> instances = Instances(rows);
+
+            Paginator paginator = new(this);
+            foreach (Instance instance in instances)
+                paginator.Add(instance);
+            List<PrintedPage> pages = paginator.Finish(rows);
+
+            return new PrintedDocument(_pageWidth, _pageHeight, pages)
+            {
+                Title = _document.Title,
+                Parameters = _values,
+                RowCount = rows.Count,
+            };
+        }
+
+        // ------------------------------------------------------------ sıralama ve bant örnekleri
+
+        private List<object?[]> Sorted()
+        {
+            var keys = _document.Groups.Select(g => (Expression: ReportExpression.Parse(g.Expression, _scope.Plain), g.Descending))
+                .Concat(_document.Sort.Select(s => (Expression: ReportExpression.Parse(s.Expression, _scope.Plain), s.Descending)))
+                .ToArray();
+            var rows = _data.Rows.ToList();
+            if (keys.Length == 0)
+                return rows;
+
+            var evaluated = rows.Select((row, index) => (Row: row, Index: index, Keys: keys.Select(k => k.Expression.Evaluate(row, _options.TimeProvider)).ToArray())).ToList();
+            CompareInfo compare = _culture.CompareInfo;
+            evaluated.Sort((a, b) =>
+            {
+                for (int k = 0; k < keys.Length; k++)
+                {
+                    int result = ReportValue.Compare(a.Keys[k], b.Keys[k], compare);
+                    if (result != 0)
+                        return keys[k].Descending ? -result : result;
+                }
+
+                return a.Index.CompareTo(b.Index); // kararlı
+            });
+            return evaluated.Select(e => e.Row).ToList();
+        }
+
+        /// <summary>Basılış sırasıyla bant örnekleri ve grup sınırları.</summary>
+        private List<Instance> Instances(List<object?[]> rows)
+        {
+            var list = new List<Instance>();
+            object?[] first = rows.Count > 0 ? rows[0] : _emptyRow;
+            if (_document.ReportHeader is { } reportHeader)
+                list.Add(Instance.ForBand(Compiled(reportHeader), BandKind.ReportHeader, first, rows));
+
+            if (rows.Count == 0)
+            {
+                if (_document.NoData is { } noData)
+                    list.Add(Instance.ForBand(Compiled(noData), BandKind.NoData, _emptyRow, rows));
+            }
+            else
+            {
+                ReportExpression[] groupKeys = _document.Groups.Select(g => ReportExpression.Parse(g.Expression, _scope.Plain)).ToArray();
+                Emit(list, rows, 0, groupKeys);
+            }
+
+            if (_document.ReportFooter is { } reportFooter)
+                list.Add(Instance.ForBand(Compiled(reportFooter), BandKind.ReportFooter, rows.Count > 0 ? rows[^1] : _emptyRow, rows));
+            return list;
+        }
+
+        private void Emit(List<Instance> list, List<object?[]> rows, int level, ReportExpression[] groupKeys)
+        {
+            if (level == groupKeys.Length)
+            {
+                if (_document.Detail is { } detail)
+                {
+                    CompiledBand band = Compiled(detail);
+                    foreach (object?[] row in rows)
+                        list.Add(Instance.ForBand(band, BandKind.Detail, row, rows) with { IsDetailRow = true });
+                }
+
+                return;
+            }
+
+            ReportGroup group = _document.Groups[level];
+            int start = 0;
+            int ordinal = 0;
+            while (start < rows.Count)
+            {
+                object? key = groupKeys[level].Evaluate(rows[start], _options.TimeProvider);
+                int end = start + 1;
+                while (end < rows.Count && ReportValue.AreEqual(groupKeys[level].Evaluate(rows[end], _options.TimeProvider), key))
+                    end++;
+                List<object?[]> part = rows.GetRange(start, end - start);
+
+                list.Add(Instance.Start(group, level, ordinal++));
+                if (group.Header is { } header)
+                    list.Add(Instance.ForBand(Compiled(header), BandKind.GroupHeader, part[0], part) with { Level = level });
+                Emit(list, part, level + 1, groupKeys);
+                if (group.Footer is { } footer)
+                    list.Add(Instance.ForBand(Compiled(footer), BandKind.GroupFooter, part[^1], part) with { Level = level });
+                list.Add(Instance.End(group, level));
+                start = end;
+            }
+        }
+
+        private CompiledBand Compiled(ReportBand band)
+        {
+            if (!_bands.TryGetValue(band, out CompiledBand? compiled))
+            {
+                compiled = new CompiledBand(band, this);
+                _bands[band] = compiled;
+            }
+
+            return compiled;
+        }
+
+        // ------------------------------------------------------------ ölçme
+
+        /// <summary>Bandı ölçer: öğeleri hesaplar, metinleri kaydırır, büyüyenlere göre aşağıdakileri iter.</summary>
+        private Measured Measure(Instance instance, ReportEvaluationContext context)
+        {
+            CompiledBand band = instance.Band!;
+            if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
+                return Measured.Hidden;
+
+            var layouts = new List<(CompiledItem Item, double Y, double Height, double DesignBottom, double Delta, PrintedElement? Element)>();
+            foreach (CompiledItem item in band.Items)
+            {
+                if (item.Visible is { } itemVisible && !ReportValue.IsTrue(itemVisible.Evaluate(instance.Row, context)))
+                    continue;
+                (PrintedElement element, double height) = item.Layout(instance.Row, context);
+                layouts.Add((item, item.Y, height, item.Y + item.DesignHeight, height - item.DesignHeight, element));
+            }
+
+            // İtme: bir öğe, üstünde kalan ve yatayda çakışan öğelerin büyümesi kadar aşağı kayar (zincirleme).
+            layouts.Sort((a, b) => a.Y.CompareTo(b.Y));
+            var shifts = new double[layouts.Count];
+            for (int j = 0; j < layouts.Count; j++)
+            {
+                double shift = 0;
+                bool any = false;
+                for (int i = 0; i < j; i++)
+                {
+                    if (layouts[i].DesignBottom <= layouts[j].Y + 0.01 && Overlaps(layouts[i].Item, layouts[j].Item))
+                    {
+                        double candidate = shifts[i] + layouts[i].Delta;
+                        shift = any ? Math.Max(shift, candidate) : candidate;
+                        any = true;
+                    }
+                }
+
+                shifts[j] = any && band.Band.CanGrow ? (band.Band.CanShrink ? shift : Math.Max(0, shift)) : 0;
+            }
+
+            double contentBottom = 0;
+            var elements = new List<PrintedElement>(layouts.Count);
+            for (int j = 0; j < layouts.Count; j++)
+            {
+                double y = layouts[j].Y + shifts[j];
+                double height = band.Band.CanGrow ? layouts[j].Height : Math.Min(layouts[j].Height, layouts[j].Item.DesignHeight);
+                contentBottom = Math.Max(contentBottom, y + height);
+                PrintedElement element = layouts[j].Element! with { Y = y, Height = height };
+                elements.Add(element is PrintedText text && height < layouts[j].Height ? Clip(text) : element);
+            }
+
+            double bandHeight = band.Height;
+            if (band.Band.CanGrow)
+                bandHeight = Math.Max(bandHeight, contentBottom);
+            if (band.Band.CanShrink)
+                bandHeight = Math.Min(bandHeight, contentBottom);
+
+            // Arka plan en altta.
+            if (band.Background is { } background)
+                elements.Insert(0, new PrintedRectangle(0, 0, ContentWidth, bandHeight) { Fill = background });
+
+            return new Measured(bandHeight, elements);
+        }
+
+        /// <summary>Büyümeyen kutuya sığmayan satırlar atılır.</summary>
+        private static PrintedText Clip(PrintedText text)
+        {
+            int fit = Math.Max(1, (int)Math.Floor((text.Height - (2 * text.Padding) + 0.01) / text.LineHeight));
+            return fit >= text.Lines.Count ? text : text with { Lines = text.Lines.Take(fit).ToArray() };
+        }
+
+        private static bool Overlaps(CompiledItem a, CompiledItem b) => a.X < b.X + b.Width && b.X < a.X + a.Width;
+
+        private double ContentWidth => _pageWidth - _left - TextLayout.Millimeters(_document.Page.MarginRight);
+
+        internal string Format(object? value, string? format)
+        {
+            value = ReportValue.Normalize(value);
+            return value switch
+            {
+                null => string.Empty,
+                bool b => b ? _options.TrueLabel : _options.FalseLabel,
+                IFormattable formattable when format is { Length: > 0 } => SafeFormat(formattable, format),
+                _ => ReportValue.ToText(value, _culture) ?? string.Empty,
+            };
+        }
+
+        private string SafeFormat(IFormattable value, string format)
+        {
+            try
+            {
+                return value.ToString(format, _culture);
+            }
+            catch (FormatException)
+            {
+                return value.ToString(null, _culture);
+            }
+        }
+
+        // ------------------------------------------------------------ derlenmiş bant ve öğeler
+
+        private sealed class CompiledBand
+        {
+            public CompiledBand(ReportBand band, Run run)
+            {
+                Band = band;
+                Height = TextLayout.Millimeters(band.Height);
+                Background = band.Background;
+                bool pageBand = ReferenceEquals(band, run._document.PageHeader) || ReferenceEquals(band, run._document.PageFooter);
+                if (!string.IsNullOrWhiteSpace(band.Visible))
+                    Visible = ReportExpression.Parse(band.Visible, pageBand ? run._scope.Full : run._scope.Aggregates);
+                Items = band.Items.Select(i => new CompiledItem(i, run)).ToArray();
+                UsesPageInfo = Items.Any(i => i.UsesPageInfo) || Visible?.UsesPageInfo == true;
+            }
+
+            public ReportBand Band { get; }
+
+            public double Height { get; }
+
+            public string? Background { get; }
+
+            public ReportExpression? Visible { get; }
+
+            public CompiledItem[] Items { get; }
+
+            public bool UsesPageInfo { get; }
+        }
+
+        private sealed class CompiledItem
+        {
+            private readonly ReportItem _item;
+            private readonly Run _run;
+            private readonly TextTemplate? _template;
+            private readonly ReportStyle _style;
+
+            public CompiledItem(ReportItem item, Run run)
+            {
+                _item = item;
+                _run = run;
+                X = TextLayout.Millimeters(item.X);
+                Y = TextLayout.Millimeters(item.Y);
+                Width = TextLayout.Millimeters(item.Width);
+                DesignHeight = TextLayout.Millimeters(item.Height);
+                _style = item.Style is { Length: > 0 } name && run._document.Styles.TryGetValue(name, out ReportStyle? style) ? style : new ReportStyle();
+                if (!string.IsNullOrWhiteSpace(item.Visible))
+                    Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
+                if (item is TextItem text)
+                    _template = TextTemplate.Parse(text.Text, run._scope.Full);
+            }
+
+            public double X { get; }
+
+            public double Y { get; }
+
+            public double Width { get; }
+
+            public double DesignHeight { get; }
+
+            public ReportExpression? Visible { get; }
+
+            public bool UsesPageInfo => _template?.UsesPageInfo == true;
+
+            public (PrintedElement Element, double Height) Layout(object?[] row, ReportEvaluationContext context)
+            {
+                switch (_item)
+                {
+                    case LineItem line:
+                        return (new PrintedLine(X, Y, Width, DesignHeight) { Color = line.Color, Thickness = line.Thickness }, DesignHeight);
+                    case RectangleItem rectangle:
+                        return (new PrintedRectangle(X, Y, Width, DesignHeight) { Fill = rectangle.Fill, BorderColor = rectangle.BorderColor, BorderWidth = rectangle.BorderWidth }, DesignHeight);
+                }
+
+                var text = (TextItem)_item;
+                double size = text.FontSize ?? _style.FontSize ?? 9;
+                bool bold = text.Bold ?? _style.Bold ?? false;
+                bool italic = text.Italic ?? _style.Italic ?? false;
+                double padding = TextLayout.Millimeters(text.Padding ?? _style.Padding ?? 0.5);
+                double borderWidth = text.BorderWidth ?? _style.BorderWidth ?? 0;
+                string sides = text.BorderSides ?? _style.BorderSides ?? "All";
+                bool Side(string name) => sides.Contains("All", StringComparison.OrdinalIgnoreCase) || sides.Contains(name, StringComparison.OrdinalIgnoreCase);
+
+                string value = _template!.Evaluate(row, context, v => _run.Format(v, text.Format));
+                List<string> lines = TextLayout.Wrap(value, Width - (2 * padding), bold, size, text.WordWrap);
+                double lineHeight = size * TextLayout.LineFactor;
+                double needed = (lines.Count * lineHeight) + (2 * padding);
+                double height = text.CanGrow ? Math.Max(DesignHeight, needed) : DesignHeight;
+                if (text.CanShrink && value.Length == 0)
+                    height = 0;
+
+                var element = new PrintedText(X, Y, Width, height, lines)
+                {
+                    FontSize = size,
+                    Bold = bold,
+                    Italic = italic,
+                    Color = text.Color ?? _style.Color ?? "#000000",
+                    Background = text.Background ?? _style.Background,
+                    Align = text.Align ?? _style.Align ?? TextAlign.Left,
+                    VerticalAlign = text.VerticalAlign ?? _style.VerticalAlign ?? VerticalAlign.Top,
+                    LineHeight = lineHeight,
+                    Padding = padding,
+                    BorderWidth = borderWidth,
+                    BorderColor = text.BorderColor ?? _style.BorderColor ?? "#000000",
+                    BorderTop = borderWidth > 0 && Side("Top"),
+                    BorderRight = borderWidth > 0 && Side("Right"),
+                    BorderBottom = borderWidth > 0 && Side("Bottom"),
+                    BorderLeft = borderWidth > 0 && Side("Left"),
+                };
+                return (element, height);
+            }
+        }
+
+        // ------------------------------------------------------------ örnekler
+
+        private enum BandKind
+        {
+            ReportHeader,
+            GroupHeader,
+            Detail,
+            GroupFooter,
+            ReportFooter,
+            NoData,
+            PageHeader,
+            PageFooter,
+        }
+
+        private sealed record Instance
+        {
+            public CompiledBand? Band { get; init; }
+
+            public BandKind Kind { get; init; }
+
+            public object?[] Row { get; init; } = [];
+
+            /// <summary>Toplamaların kapsamı.</summary>
+            public IReadOnlyList<object?[]> Rows { get; init; } = [];
+
+            public bool IsDetailRow { get; init; }
+
+            public int Level { get; init; }
+
+            /// <summary>Grup sınırı (bant değil): başlangıç ya da bitiş.</summary>
+            public ReportGroup? Group { get; init; }
+
+            public bool IsGroupStart { get; init; }
+
+            public int Ordinal { get; init; }
+
+            public static Instance ForBand(CompiledBand band, BandKind kind, object?[] row, IReadOnlyList<object?[]> rows) =>
+                new() { Band = band, Kind = kind, Row = row, Rows = rows };
+
+            public static Instance Start(ReportGroup group, int level, int ordinal) =>
+                new() { Group = group, Level = level, IsGroupStart = true, Ordinal = ordinal };
+
+            public static Instance End(ReportGroup group, int level) => new() { Group = group, Level = level };
+        }
+
+        private sealed record Measured(double Height, IReadOnlyList<PrintedElement> Elements)
+        {
+            public static readonly Measured Hidden = new(0, []);
+
+            public bool IsHidden => ReferenceEquals(this, Hidden);
+        }
+
+        // ------------------------------------------------------------ sayfalama
+
+        /// <summary>Bantları sayfalara yerleştirir; sayfa başlığı / altlığı ve sayfa bilgisi en sonda.</summary>
+        private sealed class Paginator
+        {
+            private readonly Run _run;
+            private readonly List<PageState> _pages = [];
+            private readonly List<(Instance Header, ReportGroup Group)> _openGroups = [];
+            private readonly double _headerReserve;
+            private readonly double _footerReserve;
+            private PageState _page = null!;
+            private bool _breakPending;
+            private readonly List<Instance> _all = [];
+            private int _cursor;
+
+            public Paginator(Run run)
+            {
+                _run = run;
+                _headerReserve = Reserve(run._document.PageHeader);
+                _footerReserve = Reserve(run._document.PageFooter);
+                NewPage();
+            }
+
+            private double BodyTop => _run._top + _headerReserve;
+
+            private double BodyBottom => _run._bottom - _footerReserve;
+
+            private double BodyHeight => BodyBottom - BodyTop;
+
+            /// <summary>Sayfa başlığı / altlığının ayrılan yüksekliği (sayfa bilgisi örnek değerle ölçülür).</summary>
+            private double Reserve(ReportBand? band)
+            {
+                if (band is null)
+                    return 0;
+                var instance = Instance.ForBand(_run.Compiled(band), BandKind.PageHeader, _run._data.Rows.Count > 0 ? _run._data.Rows[0] : _run._emptyRow, _run._data.Rows);
+                Measured measured = _run.Measure(instance, Context(instance.Rows, 999, 999));
+                return Math.Max(_run.Compiled(band).Height, measured.Height);
+            }
+
+            private ReportEvaluationContext Context(IReadOnlyList<object?[]> rows, int page, int total) =>
+                new() { TimeProvider = _run._options.TimeProvider, Rows = rows, PageNumber = page, TotalPages = total };
+
+            public void Add(Instance instance) => _all.Add(instance);
+
+            public List<PrintedPage> Finish(List<object?[]> rows)
+            {
+                for (_cursor = 0; _cursor < _all.Count; _cursor++)
+                    Place(_all[_cursor]);
+
+                // Boş son sayfa (ör. son bantta PageBreakAfter) atılır.
+                if (_pages.Count > 1 && _pages[^1].Bands.Count == 0)
+                    _pages.RemoveAt(_pages.Count - 1);
+
+                int total = _pages.Count;
+                var printed = new List<PrintedPage>(total);
+                for (int i = 0; i < total; i++)
+                    printed.Add(Print(_pages[i], i + 1, total, rows));
+                return printed;
+            }
+
+            private void Place(Instance instance)
+            {
+                if (instance.Band is null)
+                {
+                    PlaceGroupBoundary(instance);
+                    return;
+                }
+
+                // Sayfa bilgisi kullanan bant örnek değerle ölçülür, değer sayfalama bitince yeniden hesaplanır.
+                ReportEvaluationContext context = Context(instance.Rows, 999, 999);
+                Measured measured = _run.Measure(instance, context);
+                if (measured.IsHidden)
+                    return;
+
+                if ((instance.Band.Band.PageBreakBefore || _breakPending) && _page.HasBody)
+                    NewPage();
+                _breakPending = false;
+
+                double needed = measured.Height;
+                // Grup başlığı sayfanın dibinde yalnız kalmasın: ilk alt bantla birlikte sığmalı.
+                if (instance.Kind == BandKind.GroupHeader)
+                    needed += NextBandHeight();
+
+                if (_page.Y + needed > BodyBottom + 0.01 && _page.HasBody)
+                    NewPage(); // açık grupların başlıkları tekrar basılır (bu grubun kendi başlığı henüz açık değil)
+
+                Put(instance, measured);
+                if (instance.Kind == BandKind.GroupHeader && _openGroups.Count > 0 && _openGroups[^1].Header.Band is null)
+                    _openGroups[^1] = (instance, _openGroups[^1].Group);
+
+                if (instance.Band.Band.PageBreakAfter)
+                    _breakPending = true;
+            }
+
+            private void PlaceGroupBoundary(Instance boundary)
+            {
+                if (!boundary.IsGroupStart)
+                {
+                    if (_openGroups.Count > 0)
+                        _openGroups.RemoveAt(_openGroups.Count - 1);
+                    return;
+                }
+
+                ReportGroup group = boundary.Group!;
+                if (group.PageBreakBefore && boundary.Ordinal > 0 && _page.HasBody)
+                    NewPage();
+                else if (group.KeepTogether && _page.HasBody)
+                {
+                    double height = GroupHeight();
+                    if (height <= BodyHeight && _page.Y + height > BodyBottom + 0.01)
+                        NewPage();
+                }
+
+                _openGroups.Add((boundary, group)); // başlık basılınca yerine konur
+            }
+
+            /// <summary>Bu grubun (başlangıçtan bitişe) bantlarının toplam yüksekliği.</summary>
+            private double GroupHeight()
+            {
+                double height = 0;
+                int depth = 0;
+                for (int i = _cursor + 1; i < _all.Count; i++)
+                {
+                    Instance next = _all[i];
+                    if (next.Band is null)
+                    {
+                        if (next.IsGroupStart)
+                            depth++;
+                        else if (depth-- == 0)
+                            break;
+                        continue;
+                    }
+
+                    Measured measured = _run.Measure(next, Context(next.Rows, 999, 999));
+                    height += measured.Height;
+                    if (height > BodyHeight)
+                        break; // zaten sığmaz
+                }
+
+                return height;
+            }
+
+            private double NextBandHeight()
+            {
+                for (int i = _cursor + 1; i < _all.Count; i++)
+                {
+                    if (_all[i].Band is null)
+                        continue;
+                    return _run.Measure(_all[i], Context(_all[i].Rows, 999, 999)).Height;
+                }
+
+                return 0;
+            }
+
+            /// <summary>Yeni sayfada açık grupların başlıkları (RepeatHeader) dıştan içe tekrar basılır.</summary>
+            private void RepeatHeaders()
+            {
+                foreach ((Instance header, ReportGroup group) in _openGroups)
+                {
+                    if (header.Band is null || !group.RepeatHeader)
+                        continue;
+                    Measured measured = _run.Measure(header, Context(header.Rows, 999, 999));
+                    if (!measured.IsHidden)
+                        Put(header, measured);
+                }
+            }
+
+            private void Put(Instance instance, Measured measured)
+            {
+                _page.Bands.Add((instance, _page.Y));
+                _page.Y += measured.Height;
+                if (instance.Kind != BandKind.ReportHeader)
+                    _page.HasBody = true;
+                if (instance.IsDetailRow)
+                    _page.Rows.Add(instance.Row);
+            }
+
+            /// <summary>Yeni sayfa; ilk sayfa dışında açık grupların başlıkları (RepeatHeader) tekrar basılır.</summary>
+            private void NewPage()
+            {
+                _page = new PageState { Y = BodyTop };
+                _pages.Add(_page);
+                if (_pages.Count > 1)
+                    RepeatHeaders();
+            }
+
+            /// <summary>Sayfanın son hali: bantlar sayfa bilgisiyle yeniden ölçülür, başlık ve altlık eklenir.</summary>
+            private PrintedPage Print(PageState page, int number, int total, List<object?[]> allRows)
+            {
+                var elements = new List<PrintedElement>();
+                bool first = number == 1;
+                bool last = number == total;
+                object?[] firstRow = page.Rows.Count > 0 ? page.Rows[0] : allRows.Count > 0 ? allRows[0] : _run._emptyRow;
+
+                if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
+                    AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), _run._top, number, total);
+
+                foreach ((Instance instance, double y) in page.Bands)
+                    AddBand(elements, instance, y, number, total);
+
+                if (_run._document.PageFooter is { } footer && (!first || footer.PrintOnFirstPage) && (!last || footer.PrintOnLastPage))
+                {
+                    var instance = Instance.ForBand(_run.Compiled(footer), BandKind.PageFooter, firstRow, page.Rows);
+                    AddBand(elements, instance, _run._bottom - _footerReserve, number, total);
+                }
+
+                return new PrintedPage(number, elements);
+            }
+
+            private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total)
+            {
+                Measured measured = _run.Measure(instance, Context(instance.Rows, number, total));
+                foreach (PrintedElement element in measured.Elements)
+                    elements.Add(element with { X = element.X + _run._left, Y = element.Y + y });
+            }
+
+            private sealed class PageState
+            {
+                public double Y { get; set; }
+
+                public bool HasBody { get; set; }
+
+                public List<(Instance Instance, double Y)> Bands { get; } = [];
+
+                /// <summary>Bu sayfadaki detay satırları (sayfa toplamları).</summary>
+                public List<object?[]> Rows { get; } = [];
+            }
+        }
+    }
+}
