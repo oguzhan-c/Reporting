@@ -224,13 +224,13 @@ public sealed class ReportDocumentEngine
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
-            var layouts = new List<(CompiledItem Item, double Y, double Height, double DesignBottom, double Delta, PrintedElement? Element)>();
+            var layouts = new List<(CompiledItem Item, double Y, double Height, double DesignBottom, double Delta, ItemLayout Layout)>();
             foreach (CompiledItem item in band.Items)
             {
                 if (item.Visible is { } itemVisible && !ReportValue.IsTrue(itemVisible.Evaluate(instance.Row, context)))
                     continue;
-                (PrintedElement element, double height) = item.Layout(instance.Row, context);
-                layouts.Add((item, item.Y, height, item.Y + item.DesignHeight, height - item.DesignHeight, element));
+                ItemLayout layout = item.Layout(instance.Row, context);
+                layouts.Add((item, item.Y, layout.Height, item.Y + item.DesignHeight, layout.Height - item.DesignHeight, layout));
             }
 
             // İtme: bir öğe, üstünde kalan ve yatayda çakışan öğelerin büyümesi kadar aşağı kayar (zincirleme).
@@ -260,7 +260,19 @@ public sealed class ReportDocumentEngine
                 double y = layouts[j].Y + shifts[j];
                 double height = band.Band.CanGrow ? layouts[j].Height : Math.Min(layouts[j].Height, layouts[j].Item.DesignHeight);
                 contentBottom = Math.Max(contentBottom, y + height);
-                PrintedElement element = layouts[j].Element! with { Y = y, Height = height };
+                if (layouts[j].Layout.Parts is { } parts)
+                {
+                    // Çok parçalı öğe (Matrix): parçalar öğenin içinde konumlu; bant büyümüyorsa taşan parçalar atılır.
+                    foreach (PrintedElement part in parts)
+                    {
+                        if (part.Y + part.Height <= height + 0.01)
+                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y });
+                    }
+
+                    continue;
+                }
+
+                PrintedElement element = layouts[j].Layout.Element! with { Y = y, Height = height };
                 elements.Add(element is PrintedText text && height < layouts[j].Height ? Clip(text) : element);
             }
 
@@ -347,6 +359,10 @@ public sealed class ReportDocumentEngine
             private readonly Run _run;
             private readonly TextTemplate? _template;
             private readonly ReportStyle _style;
+            private readonly ReportDefinition? _matrix;
+
+            // Matrix bir bant örneği için birkaç kez ölçülür (yerleştirme, grup yüksekliği, basma): sonuç satır kümesine göre saklanır.
+            private readonly Dictionary<IReadOnlyList<object?[]>, ItemLayout> _matrices = new(ReferenceEqualityComparer.Instance);
 
             public CompiledItem(ReportItem item, Run run)
             {
@@ -361,6 +377,8 @@ public sealed class ReportDocumentEngine
                     Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
                 if (item is TextItem text)
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
+                if (item is MatrixItem matrix)
+                    _matrix = matrix.ToDefinition();
             }
 
             public double X { get; }
@@ -375,14 +393,16 @@ public sealed class ReportDocumentEngine
 
             public bool UsesPageInfo => _template?.UsesPageInfo == true;
 
-            public (PrintedElement Element, double Height) Layout(object?[] row, ReportEvaluationContext context)
+            public ItemLayout Layout(object?[] row, ReportEvaluationContext context)
             {
                 switch (_item)
                 {
                     case LineItem line:
-                        return (new PrintedLine(X, Y, Width, DesignHeight) { Color = line.Color, Thickness = line.Thickness }, DesignHeight);
+                        return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = line.Color, Thickness = line.Thickness }, null, DesignHeight);
                     case RectangleItem rectangle:
-                        return (new PrintedRectangle(X, Y, Width, DesignHeight) { Fill = rectangle.Fill, BorderColor = rectangle.BorderColor, BorderWidth = rectangle.BorderWidth }, DesignHeight);
+                        return new ItemLayout(new PrintedRectangle(X, Y, Width, DesignHeight) { Fill = rectangle.Fill, BorderColor = rectangle.BorderColor, BorderWidth = rectangle.BorderWidth }, null, DesignHeight);
+                    case MatrixItem matrix:
+                        return Matrix(matrix, context.Rows ?? _run._data.Rows);
                 }
 
                 var text = (TextItem)_item;
@@ -420,9 +440,24 @@ public sealed class ReportDocumentEngine
                     BorderBottom = borderWidth > 0 && Side("Bottom"),
                     BorderLeft = borderWidth > 0 && Side("Left"),
                 };
-                return (element, height);
+                return new ItemLayout(element, null, height);
+            }
+
+            private ItemLayout Matrix(MatrixItem matrix, IReadOnlyList<object?[]> rows)
+            {
+                if (_matrices.TryGetValue(rows, out ItemLayout? cached))
+                    return cached;
+
+                ReportResult result = new ReportEngine(_run._options).Run(_matrix!, new ReportDataSet(_run._data.Fields, rows));
+                (List<PrintedElement> cells, double height) = MatrixLayout.Build(matrix, result, _run._culture, Width);
+                var layout = new ItemLayout(null, cells, height);
+                _matrices[rows] = layout;
+                return layout;
             }
         }
+
+        /// <summary>Öğenin ölçüsü: tek öğe (<see cref="Element"/>) ya da öğenin içinde konumlu parçalar (<see cref="Parts"/>).</summary>
+        private sealed record ItemLayout(PrintedElement? Element, IReadOnlyList<PrintedElement>? Parts, double Height);
 
         // ------------------------------------------------------------ örnekler
 
@@ -484,6 +519,12 @@ public sealed class ReportDocumentEngine
             private readonly Run _run;
             private readonly List<PageState> _pages = [];
             private readonly List<(Instance Header, ReportGroup Group)> _openGroups = [];
+            /// <summary>Bu yükseklikten (pt) az yer kalmışsa bant bölünmez, yeni sayfada başlar.</summary>
+            private const double MinSlice = 10;
+
+            /// <summary>Bir bandın en çok parça sayısı (bozuk tanıma karşı güvenlik).</summary>
+            private const int MaxSlices = 10_000;
+
             private readonly double _headerReserve;
             private readonly double _footerReserve;
             private PageState _page = null!;
@@ -560,9 +601,17 @@ public sealed class ReportDocumentEngine
                     needed += NextBandHeight();
 
                 if (_page.Y + needed > BodyBottom + 0.01 && _page.HasBody)
-                    NewPage(); // açık grupların başlıkları tekrar basılır (bu grubun kendi başlığı henüz açık değil)
+                {
+                    // Bölünebilen bant (KeepTogether kapalı) bu sayfada başlar; gerisi sonraki sayfaya.
+                    bool breakable = !instance.Band.Band.KeepTogether && instance.Kind != BandKind.GroupHeader;
+                    if (!breakable || BodyBottom - _page.Y < MinSlice)
+                        NewPage(); // açık grupların başlıkları tekrar basılır (bu grubun kendi başlığı henüz açık değil)
+                }
 
-                Put(instance, measured);
+                if (_page.Y + measured.Height > BodyBottom + 0.01)
+                    PutSplit(instance, measured); // bölünebilen ya da sayfadan uzun bant
+                else
+                    Put(instance, measured);
                 if (instance.Kind == BandKind.GroupHeader && _openGroups.Count > 0 && _openGroups[^1].Header.Band is null)
                     _openGroups[^1] = (instance, _openGroups[^1].Group);
 
@@ -643,14 +692,48 @@ public sealed class ReportDocumentEngine
                 }
             }
 
-            private void Put(Instance instance, Measured measured)
+            private void Put(Instance instance, Measured measured) => PutPart(instance, measured.Height, slice: null);
+
+            private void PutPart(Instance instance, double height, Slice? slice)
             {
-                _page.Bands.Add((instance, _page.Y));
-                _page.Y += measured.Height;
+                _page.Bands.Add((instance, _page.Y, slice));
+                _page.Y += height;
                 if (instance.Kind != BandKind.ReportHeader)
                     _page.HasBody = true;
-                if (instance.IsDetailRow)
-                    _page.Rows.Add(instance.Row);
+                if (instance.IsDetailRow && (slice is null || slice.Index == 0))
+                    _page.Rows.Add(instance.Row); // bölünen satır başladığı sayfanın toplamına girer
+            }
+
+            /// <summary>
+            /// Bandı sayfa sonlarından bölerek yerleştirir. Kesimler kaydedilir; sayfa basılırken bant sayfa bilgisiyle yeniden
+            /// ölçülür ve aynı kesimlerle bölünür.
+            /// </summary>
+            private void PutSplit(Instance instance, Measured measured)
+            {
+                var cuts = new List<double>();
+                IReadOnlyList<PrintedElement> elements = measured.Elements;
+                double height = measured.Height;
+                bool fresh = !_page.HasBody;
+                for (int guard = 0; _page.Y + height > BodyBottom + 0.01 && guard < MaxSlices; guard++)
+                {
+                    double available = BodyBottom - _page.Y;
+                    BandSplitter.Split split = BandSplitter.At(elements, height, available);
+                    if ((split.Forced || available < MinSlice) && !fresh)
+                    {
+                        NewPage(); // bu sayfada uygun kesim yok: boş sayfada yeniden dene
+                        fresh = true;
+                        continue;
+                    }
+
+                    PutPart(instance, split.FirstHeight, new Slice(cuts, cuts.Count));
+                    cuts.Add(available);
+                    elements = split.Rest;
+                    height = split.RestHeight;
+                    NewPage();
+                    fresh = true;
+                }
+
+                PutPart(instance, height, new Slice(cuts, cuts.Count));
             }
 
             /// <summary>Yeni sayfa; ilk sayfa dışında açık grupların başlıkları (RepeatHeader) tekrar basılır.</summary>
@@ -673,8 +756,8 @@ public sealed class ReportDocumentEngine
                 if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
                     AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), _run._top, number, total);
 
-                foreach ((Instance instance, double y) in page.Bands)
-                    AddBand(elements, instance, y, number, total);
+                foreach ((Instance instance, double y, Slice? slice) in page.Bands)
+                    AddBand(elements, instance, y, number, total, slice);
 
                 if (_run._document.PageFooter is { } footer && (!first || footer.PrintOnFirstPage) && (!last || footer.PrintOnLastPage))
                 {
@@ -685,11 +768,30 @@ public sealed class ReportDocumentEngine
                 return new PrintedPage(number, elements);
             }
 
-            private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total)
+            private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total, Slice? slice = null)
             {
                 Measured measured = _run.Measure(instance, Context(instance.Rows, number, total));
-                foreach (PrintedElement element in measured.Elements)
+                IReadOnlyList<PrintedElement> part = slice is null ? measured.Elements : slice.Of(measured);
+                foreach (PrintedElement element in part)
                     elements.Add(element with { X = element.X + _run._left, Y = element.Y + y });
+            }
+
+            /// <summary>Bölünmüş bandın bir parçası: <see cref="Index"/> kesimden sonraki kısım (son parçada kesim yok).</summary>
+            private sealed record Slice(List<double> Cuts, int Index)
+            {
+                public IReadOnlyList<PrintedElement> Of(Measured measured)
+                {
+                    IReadOnlyList<PrintedElement> elements = measured.Elements;
+                    double height = measured.Height;
+                    for (int i = 0; i < Index; i++)
+                    {
+                        BandSplitter.Split split = BandSplitter.At(elements, height, Cuts[i]);
+                        elements = split.Rest;
+                        height = split.RestHeight;
+                    }
+
+                    return Index < Cuts.Count ? BandSplitter.At(elements, height, Cuts[Index]).First : elements;
+                }
             }
 
             private sealed class PageState
@@ -698,7 +800,7 @@ public sealed class ReportDocumentEngine
 
                 public bool HasBody { get; set; }
 
-                public List<(Instance Instance, double Y)> Bands { get; } = [];
+                public List<(Instance Instance, double Y, Slice? Slice)> Bands { get; } = [];
 
                 /// <summary>Bu sayfadaki detay satırları (sayfa toplamları).</summary>
                 public List<object?[]> Rows { get; } = [];

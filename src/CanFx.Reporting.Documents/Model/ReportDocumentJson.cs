@@ -83,7 +83,8 @@ public static class ReportDocumentJson
             errors.Add(ReportText.Format("Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {0}).", document.SchemaVersion));
 
         ReportDefinition definition = document.ToDefinition();
-        errors.AddRange(definition.Validate(fields, limits, functions));
+        IReadOnlyList<string> documentErrors = definition.Validate(fields, limits, functions);
+        errors.AddRange(documentErrors);
 
         (double paperWidth, double paperHeight) = document.Page.PaperMillimeters;
         if (paperWidth <= 0 || paperHeight <= 0)
@@ -126,6 +127,15 @@ public static class ReportDocumentJson
                     {
                         errors.Add($"{owner}: {ex.Message}");
                     }
+                }
+
+                if (item is MatrixItem matrix)
+                {
+                    // Matrix raporun hesaplanmış alanlarını da kullanabilir; onların hataları yukarıda bir kez yazıldı.
+                    ReportDefinition pivot = matrix.ToDefinition();
+                    pivot.CalculatedFields = document.CalculatedFields;
+                    foreach (string error in pivot.Validate(fields, limits, functions).Except(documentErrors))
+                        errors.Add($"{owner}: {error}");
                 }
             }
         }

@@ -9,7 +9,8 @@ namespace CanFx.Reporting.Documents;
 /// (<c>"Toplam: {Sum([tutar])}"</c> → <c>"Total: {Sum([tutar])}"</c>), böylece çeviride ifadelerin yeri değişebilir.
 /// </summary>
 /// <remarks>
-/// Çevrilenler: başlık, metin öğeleri, parametrelerin adı (Caption), açıklaması ve sabit seçeneklerinin adları.
+/// Çevrilenler: başlık, metin öğeleri, Matrix başlıkları (grup ve değer adları), parametrelerin adı (Caption), açıklaması ve
+/// sabit seçeneklerinin adları.
 /// Sayı ve tarih biçimleri, ay/gün adları ve hazır etiketler (<c>(Boş)</c>, <c>Evet</c>) basılan dilin kültürüyle gelir.
 /// </remarks>
 public static class ReportDocumentLocalization
@@ -74,7 +75,18 @@ public static class ReportDocumentLocalization
         string? Tn(string? text) => text is null ? null : T(text);
         ReportBand? Band(ReportBand? band) => band is null
             ? null
-            : band with { Items = band.Items.Select(i => i is TextItem t ? t with { Text = T(t.Text) } : i).ToList() };
+            : band with { Items = band.Items.Select(Item).ToList() };
+        ReportItem Item(ReportItem item) => item switch
+        {
+            TextItem t => t with { Text = T(t.Text) },
+            MatrixItem m => m with
+            {
+                Rows = m.Rows.Select(d => d with { Caption = Tn(d.Caption) }).ToList(),
+                Columns = m.Columns.Select(d => d with { Caption = Tn(d.Caption) }).ToList(),
+                Measures = m.Measures.Select(v => v with { Caption = Tn(v.Caption) }).ToList(),
+            },
+            _ => item,
+        };
 
         return new ReportDocument
         {
@@ -132,10 +144,15 @@ public static class ReportDocumentLocalization
 
         foreach ((_, ReportBand band) in document.Bands)
         {
-            foreach (TextItem text in band.Items.OfType<TextItem>())
+            foreach (ReportItem item in band.Items)
             {
-                if (TextTemplate.HasLiteralText(text.Text))
+                if (item is TextItem text && TextTemplate.HasLiteralText(text.Text))
                     Add(text.Text);
+                if (item is MatrixItem matrix)
+                {
+                    foreach (string? caption in matrix.Rows.Select(d => d.Caption).Concat(matrix.Columns.Select(d => d.Caption)).Concat(matrix.Measures.Select(v => v.Caption)))
+                        Add(caption);
+                }
             }
         }
 

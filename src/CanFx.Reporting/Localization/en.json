@@ -53,6 +53,7 @@
   "AddDays(tarih, gün)": "AddDays(date, days)",
   "AddMonths(tarih, ay)": "AddMonths(date, months)",
   "AddYears(tarih, yıl)": "AddYears(date, years)",
+  "Adet": "Count",
   "Ay (1-12)": "Month (1-12)",
   "Ay ekler": "Adds months",
   "Ay farkı": "Difference in months",

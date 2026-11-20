@@ -215,7 +215,10 @@ public sealed record ReportBand
     /// <summary>Öğeler küçülünce (boş metin) bant da küçülür.</summary>
     public bool CanShrink { get; init; }
 
-    /// <summary>Sayfa sonunda bölünmez: sığmıyorsa sonraki sayfaya geçer.</summary>
+    /// <summary>
+    /// Açıksa (varsayılan) bant bölünmez: sığmıyorsa sonraki sayfaya geçer. Kapalıysa sayfa sonunda bölünür (FastReport'taki
+    /// CanBreak): metin satırlardan, arka plan ve çerçeve ikiye kesilir. Sayfadan uzun bant her durumda bölünür.
+    /// </summary>
     public bool KeepTogether { get; init; } = true;
 
     public bool PageBreakBefore { get; init; }
@@ -290,6 +293,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(TextItem), "text")]
 [JsonDerivedType(typeof(LineItem), "line")]
 [JsonDerivedType(typeof(RectangleItem), "rectangle")]
+[JsonDerivedType(typeof(MatrixItem), "matrix")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -370,4 +374,63 @@ public sealed record RectangleItem : ReportItem
 
     /// <summary>Kenarlık kalınlığı (pt); 0 yok.</summary>
     public double BorderWidth { get; init; } = 0.5;
+}
+
+/// <summary>
+/// Çapraz tablo (FastReport'taki Matrix): bandın satırları satır ve sütun gruplarına göre özetlenir; ara ve genel
+/// toplamlar dahil. Hesabı pivot motoru yapar (<see cref="ReportEngine"/>), yani tanım <see cref="ReportDefinition"/>'daki
+/// gruplar ve değerlerle aynıdır. Bandın satırları: grup altlığında grubun satırları, rapor başlığı/altlığında hepsi.
+/// </summary>
+/// <remarks>
+/// Tablo aşağı doğru büyür (bant <see cref="ReportBand.CanGrow"/>); sayfaya sığmazsa satır aralarından bölünür
+/// (<see cref="ReportBand.KeepTogether"/> kapalıysa ya da tablo sayfadan uzunsa). Sütunlar öğenin genişliğine sığmazsa
+/// genişlikler orantılı daraltılır.
+/// </remarks>
+public sealed record MatrixItem : ReportItem
+{
+    /// <summary>Satır grupları (dıştan içe).</summary>
+    public List<ReportDimension> Rows { get; init; } = [];
+
+    /// <summary>Sütun grupları (dıştan içe).</summary>
+    public List<ReportDimension> Columns { get; init; } = [];
+
+    /// <summary>Değerler (boşsa satır sayısı).</summary>
+    public List<ReportMeasure> Measures { get; init; } = [];
+
+    public bool ShowSubtotals { get; init; } = true;
+
+    public bool ShowRowGrandTotal { get; init; } = true;
+
+    public bool ShowColumnGrandTotal { get; init; } = true;
+
+    /// <summary>Satır başlığı sütunlarının genişliği (mm, her satır grubu için bir sütun).</summary>
+    public double RowHeaderWidth { get; init; } = 35;
+
+    /// <summary>Değer sütunlarının genişliği (mm).</summary>
+    public double ColumnWidth { get; init; } = 22;
+
+    /// <summary>Yazı boyutu (pt).</summary>
+    public double FontSize { get; init; } = 8;
+
+    /// <summary>Başlık hücrelerinin arka planı.</summary>
+    public string? HeaderBackground { get; init; } = "#F2F2F2";
+
+    /// <summary>Genel toplam satırının arka planı.</summary>
+    public string? TotalBackground { get; init; } = "#E7E6E6";
+
+    public string BorderColor { get; init; } = "#BFBFBF";
+
+    /// <summary>Hücre kenarlığı (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; } = 0.5;
+
+    /// <summary>Pivot motorunun tanımı (gruplar, değerler, toplamlar).</summary>
+    public ReportDefinition ToDefinition() => new()
+    {
+        Rows = Rows,
+        Columns = Columns,
+        Measures = Measures,
+        ShowSubtotals = ShowSubtotals,
+        ShowRowGrandTotal = ShowRowGrandTotal,
+        ShowColumnGrandTotal = ShowColumnGrandTotal,
+    };
 }

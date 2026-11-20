@@ -234,7 +234,7 @@ public sealed partial class ReportEngine
                 _filters.Add(row => ReportValue.IsTrue(expression.Evaluate(row, _options.TimeProvider)));
             }
 
-            _measures = definition.Measures.Count > 0 ? [.. definition.Measures] : [new ReportMeasure(null, ReportAggregate.Count) { Name = "count", Caption = "Adet" }];
+            _measures = definition.Measures.Count > 0 ? [.. definition.Measures] : [new ReportMeasure(null, ReportAggregate.Count) { Name = "count", Caption = ReportText.Get("Adet", options.Culture) }];
             if (_measures.Select(m => m.EffectiveName).Distinct(StringComparer.Ordinal).Count() != _measures.Length)
                 throw new ReportDefinitionException(ReportText.Get("Değer adları benzersiz olmalı (aynı alanı iki kez kullanıyorsan Name ver)."));
 
