@@ -52,15 +52,15 @@ public sealed partial class ReportDefinition
         {
             if (string.IsNullOrWhiteSpace(calculated.Name) || known.ContainsKey(calculated.Name))
             {
-                errors.Add($"Hesaplanmış alan adı boş ya da zaten var: '{calculated.Name}'.");
+                errors.Add(ReportText.Format("Hesaplanmış alan adı boş ya da zaten var: '{0}'.", calculated.Name));
                 continue;
             }
 
             ReportDataType? type = null;
             if (string.IsNullOrWhiteSpace(calculated.Expression))
-                errors.Add($"'{calculated.Name}' hesaplanmış alanının ifadesi boş.");
+                errors.Add(ReportText.Format("'{0}' hesaplanmış alanının ifadesi boş.", calculated.Name));
             else
-                type = Parse($"'{calculated.Name}' hesaplanmış alanı", calculated.Expression, FieldScope())?.ResultType;
+                type = Parse(ReportText.Format("'{0}' hesaplanmış alanı", calculated.Name), calculated.Expression, FieldScope())?.ResultType;
 
             known[calculated.Name] = new ReportField(calculated.Name, type ?? ReportDataType.Number) { IsCalculated = true };
             calculatedTypes[calculated.Name] = type;
@@ -73,7 +73,7 @@ public sealed partial class ReportDefinition
         {
             if (!known.ContainsKey(filter.Field))
             {
-                errors.Add($"Filtre: '{filter.Field}' alanı yok.");
+                errors.Add(ReportText.Format("Filtre: '{0}' alanı yok.", filter.Field));
                 continue;
             }
 
@@ -81,11 +81,11 @@ public sealed partial class ReportDefinition
             {
                 ReportParameter? parameter = Parameters.FirstOrDefault(p => string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase));
                 if (parameter is null)
-                    errors.Add($"'{filter.Field}' filtresi: '{parameterName}' parametresi yok.");
+                    errors.Add(ReportText.Format("'{0}' filtresi: '{1}' parametresi yok.", filter.Field, parameterName));
                 else if (parameter.MultiValue && filter.Operator is not (FilterOperator.In or FilterOperator.NotIn))
-                    errors.Add($"'{filter.Field}' filtresi: çok değerli '{parameterName}' parametresi yalnızca In / NotIn ile kullanılabilir.");
+                    errors.Add(ReportText.Format("'{0}' filtresi: çok değerli '{1}' parametresi yalnızca In / NotIn ile kullanılabilir.", filter.Field, parameterName));
                 else if (filter.Operator == FilterOperator.Between)
-                    errors.Add($"'{filter.Field}' filtresi: Between parametreyle kullanılamaz; GreaterThanOrEqual ve LessThanOrEqual ile iki filtre kur.");
+                    errors.Add(ReportText.Format("'{0}' filtresi: Between parametreyle kullanılamaz; GreaterThanOrEqual ve LessThanOrEqual ile iki filtre kur.", filter.Field));
                 continue;
             }
 
@@ -97,12 +97,12 @@ public sealed partial class ReportDefinition
                 _ => 1,
             };
             if (count < required)
-                errors.Add($"'{filter.Field}' filtresi ({filter.Operator}) {required} değer ister.");
+                errors.Add(ReportText.Format("'{0}' filtresi ({1}) {2} değer ister.", filter.Field, filter.Operator, required));
         }
 
         if (!string.IsNullOrWhiteSpace(FilterExpression)
             && Parse("Filtre ifadesi", FilterExpression, FieldScope()) is { ResultType: { } filterType } && filterType != ReportDataType.Boolean)
-            errors.Add("Filtre ifadesi evet/hayır (koşul) sonuç vermeli.");
+            errors.Add(ReportText.Get("Filtre ifadesi evet/hayır (koşul) sonuç vermeli."));
 
         // Değerler.
         ReportMeasure[] measures = Measures.Count > 0 ? [.. Measures] : [new ReportMeasure(null, ReportAggregate.Count) { Name = "count" }];
@@ -110,13 +110,13 @@ public sealed partial class ReportDefinition
         foreach (ReportMeasure measure in measures)
         {
             if (!names.Add(measure.EffectiveName))
-                errors.Add($"'{measure.EffectiveName}' değer adı birden fazla kez kullanılmış (aynı alanı iki kez kullanıyorsan Name ver).");
+                errors.Add(ReportText.Format("'{0}' değer adı birden fazla kez kullanılmış (aynı alanı iki kez kullanıyorsan Name ver).", measure.EffectiveName));
             if (measure.Field is null && measure.Aggregate != ReportAggregate.Count)
-                errors.Add($"'{measure.Aggregate}' için alan gerekli (yalnızca Count alansız olabilir).");
+                errors.Add(ReportText.Format("'{0}' için alan gerekli (yalnızca Count alansız olabilir).", measure.Aggregate));
             if (measure.Field is not null && !known.ContainsKey(measure.Field))
-                errors.Add($"Değer: '{measure.Field}' alanı yok.");
+                errors.Add(ReportText.Format("Değer: '{0}' alanı yok.", measure.Field));
             if (measure.Aggregate == ReportAggregate.Percentile && measure.Percentile is not (>= 0 and <= 1))
-                errors.Add($"'{measure.EffectiveName}': Percentile 0 ile 1 arasında olmalı (ör. 0.9).");
+                errors.Add(ReportText.Format("'{0}': Percentile 0 ile 1 arasında olmalı (ör. 0.9).", measure.EffectiveName));
         }
 
         // Gruplama düzeyleri.
@@ -124,33 +124,33 @@ public sealed partial class ReportDefinition
         {
             if (!known.TryGetValue(dimension.Field, out ReportField? field))
             {
-                errors.Add($"Gruplama: '{dimension.Field}' alanı yok.");
+                errors.Add(ReportText.Format("Gruplama: '{0}' alanı yok.", dimension.Field));
                 continue;
             }
 
             bool unknownType = field.IsCalculated && calculatedTypes.GetValueOrDefault(field.Name) is null;
             if (dimension.DateGrouping != DateGrouping.None && field.Type != ReportDataType.Date && !unknownType)
-                errors.Add($"'{field.Name}' tarih değil; tarih aralığı kullanılamaz.");
+                errors.Add(ReportText.Format("'{0}' tarih değil; tarih aralığı kullanılamaz.", field.Name));
             if (dimension.RangeSize is { } size && (size <= 0 || (field.Type != ReportDataType.Number && !unknownType)))
-                errors.Add($"'{field.Name}' için aralık genişliği pozitif bir sayı alanında kullanılabilir.");
+                errors.Add(ReportText.Format("'{0}' için aralık genişliği pozitif bir sayı alanında kullanılabilir.", field.Name));
             if (dimension.SortByMeasure is { } sortBy && !names.Contains(sortBy))
-                errors.Add($"Sıralama değeri '{sortBy}' yok.");
+                errors.Add(ReportText.Format("Sıralama değeri '{0}' yok.", sortBy));
             if (dimension.Top is <= 0)
-                errors.Add($"'{field.Name}': Top pozitif olmalı.");
+                errors.Add(ReportText.Format("'{0}': Top pozitif olmalı.", field.Name));
         }
 
         // Gruplama sonrası filtre.
         if (Having.Count > 0 && Rows.Count == 0)
-            errors.Add("Having yalnızca satır gruplaması varken kullanılabilir (en alt satırlara uygulanır).");
+            errors.Add(ReportText.Get("Having yalnızca satır gruplaması varken kullanılabilir (en alt satırlara uygulanır)."));
         foreach (ReportHaving having in Having)
         {
             if (!names.Contains(having.Measure))
-                errors.Add($"Having: '{having.Measure}' değeri yok.");
+                errors.Add(ReportText.Format("Having: '{0}' değeri yok.", having.Measure));
             if (having.Operator is not (FilterOperator.Equal or FilterOperator.NotEqual or FilterOperator.LessThan or FilterOperator.LessThanOrEqual
                 or FilterOperator.GreaterThan or FilterOperator.GreaterThanOrEqual or FilterOperator.Between))
-                errors.Add($"Having: {having.Operator} kullanılamaz (yalnızca karşılaştırma ve Between).");
+                errors.Add(ReportText.Format("Having: {0} kullanılamaz (yalnızca karşılaştırma ve Between).", having.Operator));
             else if (having.Operator == FilterOperator.Between ? (having.Values?.Count ?? 0) < 2 : (having.Values?.Count ?? 0) < 1)
-                errors.Add($"Having: '{having.Measure}' ({having.Operator}) için değer eksik.");
+                errors.Add(ReportText.Format("Having: '{0}' ({1}) için değer eksik.", having.Measure, having.Operator));
         }
 
         return errors;
@@ -187,14 +187,14 @@ public sealed partial class ReportDefinition
             string label = $"'{parameter.Name}' parametresi";
             if (!ReportParameterResolver.IsValidName(parameter.Name))
             {
-                errors.Add($"Parametre adı geçersiz: '{parameter.Name}' (harf, rakam ve alt çizgi; harfle başlar).");
+                errors.Add(ReportText.Format("Parametre adı geçersiz: '{0}' (harf, rakam ve alt çizgi; harfle başlar).", parameter.Name));
                 continue;
             }
 
             if (!names.Add(parameter.Name))
-                errors.Add($"{label} birden fazla kez tanımlı.");
+                errors.Add(ReportText.Format("{0} birden fazla kez tanımlı.", label));
             if (parameter.MaxValues <= 0)
-                errors.Add($"{label}: MaxValues pozitif olmalı.");
+                errors.Add(ReportText.Format("{0}: MaxValues pozitif olmalı.", label));
 
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             dependencies[parameter.Name] = used;
@@ -211,33 +211,33 @@ public sealed partial class ReportDefinition
                     });
                     used.UnionWith(expression.Parameters);
                     if (expression.ResultType is { } type && type != parameter.Type && !(type == ReportDataType.String && parameter.Type == ReportDataType.Date))
-                        errors.Add($"{label}: varsayılan ifadenin sonucu parametrenin tipinde değil ({type}, beklenen {parameter.Type}).");
+                        errors.Add(ReportText.Format("{0}: varsayılan ifadenin sonucu parametrenin tipinde değil ({1}, beklenen {2}).", label, type, parameter.Type));
                 }
                 catch (ReportDefinitionException ex)
                 {
-                    errors.Add($"{label} varsayılanı: {ex.Message}");
+                    errors.Add(ReportText.Format("{0} varsayılanı: {1}", label, ex.Message));
                 }
             }
             else if (parameter.DefaultValue is not null)
             {
-                Check(() => ReportParameterResolver.Convert(parameter, parameter.DefaultValue), $"{label} varsayılanı");
+                Check(() => ReportParameterResolver.Convert(parameter, parameter.DefaultValue), ReportText.Format("{0} varsayılanı", label));
             }
 
             foreach (ReportParameterOption option in parameter.Options)
-                Check(() => ReportParameterResolver.Convert(parameter with { MultiValue = false }, option.Value), $"{label} seçeneği");
+                Check(() => ReportParameterResolver.Convert(parameter with { MultiValue = false }, option.Value), ReportText.Format("{0} seçeneği", label));
 
             if (parameter.Lookup is { } lookup)
             {
                 if (parameter.Options.Count > 0)
-                    errors.Add($"{label}: sabit seçenekler (Options) ya da kaynaktan seçenekler (Lookup), ikisinden biri.");
+                    errors.Add(ReportText.Format("{0}: sabit seçenekler (Options) ya da kaynaktan seçenekler (Lookup), ikisinden biri.", label));
                 if (string.IsNullOrWhiteSpace(lookup.ValueField))
-                    errors.Add($"{label}: Lookup.ValueField zorunlu.");
+                    errors.Add(ReportText.Format("{0}: Lookup.ValueField zorunlu.", label));
                 else if (SameSource(lookup))
                 {
                     if (!fields.ContainsKey(lookup.ValueField))
-                        errors.Add($"{label}: '{lookup.ValueField}' alanı yok.");
+                        errors.Add(ReportText.Format("{0}: '{1}' alanı yok.", label, lookup.ValueField));
                     if (lookup.LabelField is { Length: > 0 } labelField && !fields.ContainsKey(labelField))
-                        errors.Add($"{label}: '{labelField}' alanı yok.");
+                        errors.Add(ReportText.Format("{0}: '{1}' alanı yok.", label, labelField));
                 }
 
                 if (!string.IsNullOrWhiteSpace(lookup.FilterExpression))
@@ -264,7 +264,7 @@ public sealed partial class ReportDefinition
                     }
                     catch (ReportDefinitionException ex)
                     {
-                        errors.Add($"{label} seçenek filtresi: {ex.Message}");
+                        errors.Add(ReportText.Format("{0} seçenek filtresi: {1}", label, ex.Message));
                     }
                 }
             }

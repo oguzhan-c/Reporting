@@ -10,7 +10,7 @@ public sealed partial class ReportEngine
         private int IndexOf(string name) => _fieldIndex.GetValueOrDefault(name, -1);
 
         private int RequireField(string name) =>
-            IndexOf(name) is var index and >= 0 ? index : throw new ReportDefinitionException($"'{name}' alanı yok.");
+            IndexOf(name) is var index and >= 0 ? index : throw new ReportDefinitionException(ReportText.Format("'{0}' alanı yok.", name));
 
         private ReportField FieldAt(int index) => _fields[index];
 
@@ -31,7 +31,7 @@ public sealed partial class ReportEngine
             object?[] values = filter.Values?.Select(ReportValue.Normalize).ToArray() ?? [];
 
             int Required(int count) =>
-                values.Length >= count ? count : throw new ReportDefinitionException($"'{filter.Field}' filtresi ({filter.Operator}) {count} değer ister.");
+                values.Length >= count ? count : throw new ReportDefinitionException(ReportText.Format("'{0}' filtresi ({1}) {2} değer ister.", filter.Field, filter.Operator, count));
 
             switch (filter.Operator)
             {
@@ -88,7 +88,7 @@ public sealed partial class ReportEngine
                 FilterOperator.LessThanOrEqual => compare <= 0,
                 FilterOperator.GreaterThan => compare > 0,
                 FilterOperator.GreaterThanOrEqual => compare >= 0,
-                _ => throw new ReportDefinitionException($"{op} bu filtrede kullanılamaz."),
+                _ => throw new ReportDefinitionException(ReportText.Format("{0} bu filtrede kullanılamaz.", op)),
             };
         }
 

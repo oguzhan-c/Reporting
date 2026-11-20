@@ -8,22 +8,30 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace CanFx.Reporting;
 
-/// <summary>Raporlama ayarları (motor + etiketler). <see cref="Culture"/> boşsa isteğin kültürü kullanılır.</summary>
+/// <summary>
+/// Raporlama ayarları (motor + etiketler). <see cref="Culture"/> boşsa isteğin kültürü kullanılır; etiketler boşsa
+/// raporun dilindeki karşılıkları (<see cref="ReportText"/>).
+/// </summary>
 public sealed class CanReportingOptions
 {
     public CultureInfo? Culture { get; set; }
 
     public int MaxCells { get; set; } = 2_000_000;
 
-    public string NullLabel { get; set; } = "(Boş)";
+    /// <summary>Boş değerin etiketi; boşsa raporun dilinde "(Boş)".</summary>
+    public string? NullLabel { get; set; }
 
-    public string OthersLabel { get; set; } = "Diğer";
+    /// <summary>Top N dışında kalanların etiketi; boşsa raporun dilinde "Diğer".</summary>
+    public string? OthersLabel { get; set; }
 
-    public string GrandTotalLabel { get; set; } = "Genel toplam";
+    /// <summary>Genel toplam satırı/sütunu; boşsa raporun dilinde "Genel toplam".</summary>
+    public string? GrandTotalLabel { get; set; }
 
-    public string TrueLabel { get; set; } = "Evet";
+    /// <summary>Evet/hayır alanında doğru; boşsa raporun dilinde "Evet".</summary>
+    public string? TrueLabel { get; set; }
 
-    public string FalseLabel { get; set; } = "Hayır";
+    /// <summary>Evet/hayır alanında yanlış; boşsa raporun dilinde "Hayır".</summary>
+    public string? FalseLabel { get; set; }
 
     /// <summary>İfade sınırları (uzunluk, derinlik, metin sonucu); kullanıcının yazdığı ifadeler için.</summary>
     public ReportExpressionLimits ExpressionLimits { get; set; } = ReportExpressionLimits.Default;
@@ -175,7 +183,7 @@ internal sealed partial class ReportService : IReportService
         ArgumentNullException.ThrowIfNull(definition);
         IReportDataSource source = SourceOf(definition);
         if (source is not IReportRowSource rowSource)
-            throw new ReportDefinitionException($"'{source.Name}' veri kaynağı satır okumayı desteklemiyor (IReportRowSource).");
+            throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı satır okumayı desteklemiyor (IReportRowSource).", source.Name));
         Authorize(source);
         definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
 
@@ -205,7 +213,7 @@ internal sealed partial class ReportService : IReportService
         definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
 
         ReportParameter target = definition.Parameters.FirstOrDefault(p => string.Equals(p.Name, parameter, StringComparison.OrdinalIgnoreCase))
-            ?? throw new ReportDefinitionException($"'{parameter}' parametresi raporda yok.");
+            ?? throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi raporda yok.", parameter));
         if (target.Options.Count > 0)
         {
             ReportParameter single = target with { MultiValue = false };
@@ -248,7 +256,7 @@ internal sealed partial class ReportService : IReportService
     {
         ReportParameterLookup lookup = parameter.Lookup!;
         string sourceName = lookup.DataSource ?? definition.DataSource ?? string.Empty;
-        IReportDataSource source = Find(sourceName) ?? throw new ReportDefinitionException($"'{parameter.DisplayName}' parametresi: '{sourceName}' veri kaynağı yok.");
+        IReportDataSource source = Find(sourceName) ?? throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi: '{1}' veri kaynağı yok.", parameter.DisplayName, sourceName));
         Authorize(source);
 
         const string check = "__values";
@@ -305,12 +313,12 @@ internal sealed partial class ReportService : IReportService
 
     private IReportDataSource SourceOf(ReportDefinition definition) =>
         (string.IsNullOrWhiteSpace(definition.DataSource) ? null : Find(definition.DataSource))
-            ?? throw new ReportDefinitionException($"'{definition.DataSource}' veri kaynağı yok.");
+            ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", definition.DataSource));
 
     private void Authorize(IReportDataSource source)
     {
         if (_services.GetService<IReportAccessPolicy>() is { } policy && !policy.CanUse(source))
-            throw new ReportAccessDeniedException($"'{source.Name}' veri kaynağını kullanma yetkin yok.");
+            throw new ReportAccessDeniedException(ReportText.Format("'{0}' veri kaynağını kullanma yetkin yok.", source.Name));
     }
 
     private ReportEngine CreateEngine() => new(new ReportEngineOptions
@@ -376,7 +384,7 @@ public sealed class CanReportingBuilder
         ArgumentNullException.ThrowIfNull(function);
         ArgumentException.ThrowIfNullOrWhiteSpace(function.Name);
         if (ReportExpression.BuiltInFunctions.Any(f => string.Equals(f.Name, function.Name, StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException($"'{function.Name}' yerleşik bir fonksiyon.", nameof(function));
+            throw new ArgumentException(ReportText.Format("'{0}' yerleşik bir fonksiyon.", function.Name), nameof(function));
         _options.Functions[function.Name] = function;
         return this;
     }

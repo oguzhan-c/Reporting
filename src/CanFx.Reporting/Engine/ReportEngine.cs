@@ -1,4 +1,5 @@
 // Engine/ReportEngine.cs: Pivot motoru: hücre özetleri tek geçişte (ara ve genel toplamlar dahil), veritabanı özetlerinden kurma.
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 
 namespace CanFx.Reporting;
@@ -13,21 +14,65 @@ public sealed class ReportEngineOptions
     /// <summary>Sonuçtaki hücre sayısı sınırı (satır × sütun × değer); aşılırsa tanım reddedilir.</summary>
     public int MaxCells { get; set; } = 2_000_000;
 
-    public string NullLabel { get; set; } = "(Boş)";
+    private string? _nullLabel;
+    private string? _othersLabel;
+    private string? _grandTotalLabel;
+    private string? _trueLabel;
+    private string? _falseLabel;
 
-    public string OthersLabel { get; set; } = "Diğer";
+    /// <summary>Boş değerin etiketi; verilmezse <see cref="Culture"/> dilinde "(Boş)" (<see cref="ReportText"/>).</summary>
+    [AllowNull]
+    public string NullLabel
+    {
+        get => _nullLabel ?? ReportText.Get("(Boş)", Culture);
+        set => _nullLabel = value;
+    }
 
-    public string GrandTotalLabel { get; set; } = "Genel toplam";
+    /// <summary>Top N dışında kalanların etiketi; verilmezse <see cref="Culture"/> dilinde "Diğer" (<see cref="ReportText"/>).</summary>
+    [AllowNull]
+    public string OthersLabel
+    {
+        get => _othersLabel ?? ReportText.Get("Diğer", Culture);
+        set => _othersLabel = value;
+    }
 
-    public string TrueLabel { get; set; } = "Evet";
+    /// <summary>Genel toplam satırı/sütunu; verilmezse <see cref="Culture"/> dilinde "Genel toplam" (<see cref="ReportText"/>).</summary>
+    [AllowNull]
+    public string GrandTotalLabel
+    {
+        get => _grandTotalLabel ?? ReportText.Get("Genel toplam", Culture);
+        set => _grandTotalLabel = value;
+    }
 
-    public string FalseLabel { get; set; } = "Hayır";
+    /// <summary>Evet/hayır alanında doğru; verilmezse <see cref="Culture"/> dilinde "Evet" (<see cref="ReportText"/>).</summary>
+    [AllowNull]
+    public string TrueLabel
+    {
+        get => _trueLabel ?? ReportText.Get("Evet", Culture);
+        set => _trueLabel = value;
+    }
+
+    /// <summary>Evet/hayır alanında yanlış; verilmezse <see cref="Culture"/> dilinde "Hayır" (<see cref="ReportText"/>).</summary>
+    [AllowNull]
+    public string FalseLabel
+    {
+        get => _falseLabel ?? ReportText.Get("Hayır", Culture);
+        set => _falseLabel = value;
+    }
 
     /// <summary>İfade sınırları (uzunluk, derinlik, metin sonucu).</summary>
     public ReportExpressionLimits ExpressionLimits { get; set; } = ReportExpressionLimits.Default;
 
     /// <summary>Uygulamanın ifade fonksiyonları (ad → fonksiyon).</summary>
     public IReadOnlyDictionary<string, ReportFunction>? Functions { get; set; }
+
+    /// <summary>Aynı ayarlar, başka kültür (belge raporu başka dilde basılırken); verilmiş etiketler korunur.</summary>
+    internal ReportEngineOptions WithCulture(CultureInfo culture)
+    {
+        var copy = (ReportEngineOptions)MemberwiseClone();
+        copy.Culture = culture;
+        return copy;
+    }
 
     /// <summary>Tanımın ifade bağlamı: alanlar, parametre değerleri, kültür, sınırlar, fonksiyonlar.</summary>
     internal ReportExpressionScope Scope(ReportDefinition definition, IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types = null) =>
@@ -170,7 +215,7 @@ public sealed partial class ReportEngine
             foreach (ReportCalculatedField calculated in definition.CalculatedFields)
             {
                 if (string.IsNullOrWhiteSpace(calculated.Name) || _fieldIndex.ContainsKey(calculated.Name))
-                    throw new ReportDefinitionException($"Hesaplanmış alan adı boş ya da zaten var: '{calculated.Name}'.");
+                    throw new ReportDefinitionException(ReportText.Format("Hesaplanmış alan adı boş ya da zaten var: '{0}'.", calculated.Name));
 
                 // Önce derle (yalnızca önceki alanlara başvurabilir), sonra ekle.
                 ReportExpression expression = ReportExpression.Parse(calculated.Expression, options.Scope(definition, _fields, types));
@@ -191,15 +236,15 @@ public sealed partial class ReportEngine
 
             _measures = definition.Measures.Count > 0 ? [.. definition.Measures] : [new ReportMeasure(null, ReportAggregate.Count) { Name = "count", Caption = "Adet" }];
             if (_measures.Select(m => m.EffectiveName).Distinct(StringComparer.Ordinal).Count() != _measures.Length)
-                throw new ReportDefinitionException("Değer adları benzersiz olmalı (aynı alanı iki kez kullanıyorsan Name ver).");
+                throw new ReportDefinitionException(ReportText.Get("Değer adları benzersiz olmalı (aynı alanı iki kez kullanıyorsan Name ver)."));
 
             _measureFields = _measures.Select(m => m.Field is null ? -1 : RequireField(m.Field)).ToArray();
             foreach (ReportMeasure measure in _measures)
             {
                 if (measure.Field is null && measure.Aggregate != ReportAggregate.Count)
-                    throw new ReportDefinitionException($"'{measure.Aggregate}' için alan gerekli (yalnızca Count alansız olabilir).");
+                    throw new ReportDefinitionException(ReportText.Format("'{0}' için alan gerekli (yalnızca Count alansız olabilir).", measure.Aggregate));
                 if (measure.Aggregate == ReportAggregate.Percentile && measure.Percentile is not (>= 0 and <= 1))
-                    throw new ReportDefinitionException("Percentile 0 ile 1 arasında olmalı (ör. 0.9).");
+                    throw new ReportDefinitionException(ReportText.Get("Percentile 0 ile 1 arasında olmalı (ör. 0.9)."));
             }
 
             _rowDims = definition.Rows.Select(d => new DimensionPlan(d, this)).ToArray();
@@ -277,7 +322,7 @@ public sealed partial class ReportEngine
             foreach (ReportMeasure measure in _measures)
             {
                 if (!IsDecomposable(measure.Aggregate))
-                    throw new ReportDefinitionException($"{measure.Aggregate} veritabanında özetlenemez.");
+                    throw new ReportDefinitionException(ReportText.Format("{0} veritabanında özetlenemez.", measure.Aggregate));
             }
 
             long matched = 0;
@@ -340,7 +385,7 @@ public sealed partial class ReportEngine
 
             long cells = (long)rowHeaders.Count * columnHeaders.Count * _measures.Length;
             if (cells > _options.MaxCells)
-                throw new ReportDefinitionException($"Rapor çok büyük ({cells:N0} hücre, sınır {_options.MaxCells:N0}): filtreyi daralt, Top N ya da daha kaba aralık kullan.");
+                throw new ReportDefinitionException(ReportText.Format("Rapor çok büyük ({0:N0} hücre, sınır {1:N0}): filtreyi daralt, Top N ya da daha kaba aralık kullan.", cells, _options.MaxCells));
 
             var table = new IReadOnlyList<object?>[rowHeaders.Count];
             for (int r = 0; r < rowHeaders.Count; r++)

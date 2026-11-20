@@ -28,6 +28,36 @@ ReportDocument (.cfxreport) ──► IReportDocumentService.RenderAsync
 | `Model/` | Rapor tanımı (`ReportDocument`, bantlar, gruplar, öğeler, biçimler, sayfa ayarları) ve `.cfxreport` JSON biçimi + denetimi |
 | `Processing/` | Motor (`ReportDocumentEngine`: işleme, ölçme, sayfalama), metin şablonu ve kaydırma, ifade ortamları |
 | `Output/` | Sayfalanmış belge (`PrintedDocument`: sayfalar ve konumlu öğeler, pt) ve HTML/PDF çıktısı |
+| `Localization/` | İçerik çevirisi: aynı raporu başka dilde basmak (`Localize`, `Translate`, `TranslatableTexts`) |
 | `Service/` | `IReportDocumentService`, gömülü raporların yüklenmesi (`ReportDocumentLibrary`), DI kaydı (`AddDocuments`) |
 
 Ölçüler: tanımda milimetre, `PrintedDocument`'ta punto (1 mm = 72 / 25,4 pt).
+
+## Başka dilde basmak
+
+FastReport'taki gibi çeviriler rapor dosyasında durur. `culture` raporun yazıldığı dil ve biçim kültürüdür;
+`translations` dil → (rapordaki metin → çeviri). Metin öğelerinde anahtar şablonun tamamıdır, böylece çeviride
+ifadelerin yeri değişebilir.
+
+```json
+{
+  "title": "Satışlar",
+  "culture": "tr-TR",
+  "translations": {
+    "en": {
+      "Satışlar": "Sales",
+      "Toplam: {Sum([amount])}": "Total: {Sum([amount])}",
+      "Sayfa {PageNumber()} / {TotalPages()}": "Page {PageNumber()} of {TotalPages()}"
+    }
+  }
+}
+```
+
+```csharp
+PrintedDocument printed = await documents.RenderAsync(report, parameters, CultureInfo.GetCultureInfo("en-US"), ct);
+```
+
+Kültür sırası: verilen kültür → raporun `culture`'ı → `CanReportingOptions.Culture` / isteğin kültürü. Çevrilenler:
+başlık, metin öğeleri, parametre adları, açıklamaları ve seçenek adları. Sayı/tarih biçimleri, ay adları ve hazır
+etiketler basılan kültürden gelir; veri çevrilmez. Çeviriler denetlenir (geçersiz dil adı, hatalı şablon).
+`TranslatableTexts()` çevrilecek metinleri verir (Rider tasarımcısının çeviri tablosu bunu kullanacak).

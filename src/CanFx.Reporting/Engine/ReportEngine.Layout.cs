@@ -19,7 +19,7 @@ public sealed partial class ReportEngine
                 {
                     int measure = Array.FindIndex(_measures, m => m.EffectiveName == h.Measure);
                     if (measure < 0)
-                        throw new ReportDefinitionException($"Having: '{h.Measure}' değeri yok.");
+                        throw new ReportDefinitionException(ReportText.Format("Having: '{0}' değeri yok.", h.Measure));
                     object?[] values = h.Values?.Select(ReportValue.Normalize).ToArray() ?? [];
                     return (Measure: measure, h.Operator, Values: values);
                 })

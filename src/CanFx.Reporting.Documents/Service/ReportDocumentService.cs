@@ -18,7 +18,11 @@ public interface IReportDocumentService
     /// <summary>Raporu çalıştırıp sayfalar.</summary>
     /// <exception cref="ReportDefinitionException">Rapor ya da parametre değeri geçersiz.</exception>
     /// <exception cref="ReportAccessDeniedException">Kayıtlı politika kaynağa izin vermedi.</exception>
-    Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
+    /// <param name="document">Rapor.</param>
+    /// <param name="parameters">Parametre değerleri.</param>
+    /// <param name="culture">Basılacak dil ve kültür; boşsa raporun kültürü, o da boşsa <see cref="CanReportingOptions.Culture"/> ya da isteğin kültürü.</param>
+    /// <param name="cancellationToken">İptal.</param>
+    Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default);
 }
 
 /// <summary>Kayıtlı belge raporları (uygulama açılırken yüklenir).</summary>
@@ -35,9 +39,9 @@ public sealed class ReportDocumentLibrary
     {
         ArgumentNullException.ThrowIfNull(document);
         if (string.IsNullOrWhiteSpace(document.Name))
-            throw new ArgumentException("Raporun adı (Name) boş.", nameof(document));
+            throw new ArgumentException(ReportText.Get("Raporun adı (Name) boş."), nameof(document));
         if (!_documents.TryAdd(document.Name, document))
-            throw new ArgumentException($"'{document.Name}' adlı rapor zaten kayıtlı.", nameof(document));
+            throw new ArgumentException(ReportText.Format("'{0}' adlı rapor zaten kayıtlı.", document.Name), nameof(document));
     }
 
     /// <summary>
@@ -80,12 +84,12 @@ internal sealed class ReportDocumentService(IReportService reports, ReportDocume
 
     public ReportDocument? Find(string name) => library.Find(name);
 
-    public async Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default)
+    public async Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         CanReportingOptions options = reports.Options;
         IReportDataSource source = (string.IsNullOrWhiteSpace(document.DataSource) ? null : reports.Find(document.DataSource))
-            ?? throw new ReportDefinitionException($"'{document.DataSource}' veri kaynağı yok.");
+            ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", document.DataSource));
         ReportDocumentJson.EnsureValid(document, source.Fields, options.ExpressionLimits, options.Functions);
 
         ReportRows rows = await reports.ReadRowsAsync(document.ToDefinition(), parameters, cancellationToken).ConfigureAwait(false);
@@ -102,7 +106,7 @@ internal sealed class ReportDocumentService(IReportService reports, ReportDocume
             ExpressionLimits = options.ExpressionLimits,
             Functions = options.Functions,
         });
-        return engine.RenderFiltered(document, rows.Data, rows.Parameters);
+        return engine.RenderFiltered(document, rows.Data, rows.Parameters, culture);
     }
 }
 

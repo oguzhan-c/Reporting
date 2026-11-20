@@ -27,7 +27,7 @@ internal static class PdfReportWriter
             _ => (841.89, 595.28),
         };
 
-        string title = PdfFont.Prepare(options.Title ?? result.Title ?? "Rapor");
+        string title = PdfFont.Prepare(options.Title ?? result.Title ?? options.DefaultTitle);
         string? subtitle = string.IsNullOrWhiteSpace(options.Subtitle) ? null : PdfFont.Prepare(options.Subtitle!);
         DateTimeOffset generated = options.GeneratedAt ?? DateTimeOffset.Now;
         string stamp = generated.ToString("g", culture);

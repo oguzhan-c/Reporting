@@ -15,8 +15,10 @@ public static class ReportDocumentExporter
     {
         ArgumentNullException.ThrowIfNull(document);
         var html = new StringBuilder();
-        html.Append("<!doctype html><html><head><meta charset=\"utf-8\"><title>")
-            .Append(WebUtility.HtmlEncode(document.Title ?? "Rapor"))
+        html.Append("<!doctype html><html")
+            .Append(string.IsNullOrEmpty(document.Culture) ? string.Empty : $" lang=\"{WebUtility.HtmlEncode(document.Culture)}\"")
+            .Append("><head><meta charset=\"utf-8\"><title>")
+            .Append(WebUtility.HtmlEncode(TitleOf(document)))
             .Append("</title><style>")
             .Append("body{margin:0;background:#e9eaee;font-family:Helvetica,Arial,sans-serif}")
             .Append(".cfx-page{position:relative;overflow:hidden;background:#fff;margin:16pt auto;box-shadow:0 1pt 4pt rgba(0,0,0,.25)}")
@@ -117,7 +119,7 @@ public static class ReportDocumentExporter
 
         if (pages.Count == 0)
             pages.Add(string.Empty);
-        return PdfFile(pages, document.PageWidth, document.PageHeight, document.Title ?? "Rapor", created ?? DateTimeOffset.UtcNow);
+        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow);
     }
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight)
@@ -309,4 +311,8 @@ public static class ReportDocumentExporter
             hex.Append(b.ToString("X2", CultureInfo.InvariantCulture));
         return hex.Append('>').ToString();
     }
+
+    // Başlık yoksa basıldığı dilde "Rapor".
+    private static string TitleOf(PrintedDocument document) =>
+        document.Title ?? ReportText.Get("Rapor", string.IsNullOrEmpty(document.Culture) ? CultureInfo.InvariantCulture : CultureInfo.GetCultureInfo(document.Culture));
 }

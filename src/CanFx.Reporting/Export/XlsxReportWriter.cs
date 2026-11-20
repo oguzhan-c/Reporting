@@ -34,7 +34,7 @@ internal static class XlsxReportWriter
     public static byte[] Write(ReportGrid grid, ReportResult result, CultureInfo culture, ReportExportOptions options)
     {
         var styles = new StyleTable(culture);
-        string title = options.Title ?? result.Title ?? "Rapor";
+        string title = options.Title ?? result.Title ?? options.DefaultTitle;
         int offset = 0; // tablo hangi satırdan başlıyor (0 tabanlı)
         var preamble = new List<(string Text, int Style)>();
         preamble.Add((title, styles.Get(Font.Title, Fill.None, border: false, numberFormat: 0)));
@@ -49,7 +49,7 @@ internal static class XlsxReportWriter
             Add(zip, "[Content_Types].xml", ContentTypes());
             Add(zip, "_rels/.rels", RootRelationships());
             Add(zip, "docProps/core.xml", CoreProperties(title, options.GeneratedAt ?? DateTimeOffset.UtcNow));
-            Add(zip, "xl/workbook.xml", Workbook(SheetName(title)));
+            Add(zip, "xl/workbook.xml", Workbook(SheetName(title, options.DefaultTitle)));
             Add(zip, "xl/_rels/workbook.xml.rels", WorkbookRelationships());
             Add(zip, "xl/worksheets/sheet1.xml", sheet);
             Add(zip, "xl/styles.xml", styles.ToXml()); // sayfa yazılırken eklenen stiller dahil
@@ -207,11 +207,11 @@ internal static class XlsxReportWriter
         return name.ToString();
     }
 
-    private static string SheetName(string title)
+    private static string SheetName(string title, string fallback)
     {
         string cleaned = new(title.Where(c => !"[]:*?/\\".Contains(c)).ToArray());
         cleaned = cleaned.Trim().Trim('\'');
-        return cleaned.Length == 0 ? "Rapor" : cleaned.Length > 31 ? cleaned[..31] : cleaned;
+        return cleaned.Length == 0 ? fallback : cleaned.Length > 31 ? cleaned[..31] : cleaned;
     }
 
     // ---------------------------------------------------------------- stiller

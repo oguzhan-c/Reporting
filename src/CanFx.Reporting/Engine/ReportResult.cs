@@ -76,7 +76,7 @@ public sealed record ReportResult(
     public object? Value(int row, int column, string measure)
     {
         int index = Measures.ToList().FindIndex(m => m.Name == measure);
-        return index < 0 ? throw new ArgumentException($"'{measure}' değeri yok.", nameof(measure)) : Value(row, column, index);
+        return index < 0 ? throw new ArgumentException(ReportText.Format("'{0}' değeri yok.", measure), nameof(measure)) : Value(row, column, index);
     }
 
     /// <summary>Genel toplam satırı/sütunu (yoksa -1).</summary>
@@ -116,5 +116,5 @@ public sealed record ReportModeReason(string Code, string Message)
     /// <summary>Sağlayıcı (EF Core) sorguyu çalıştırırken çeviremedi.</summary>
     public const string Translation = "translation";
 
-    internal static readonly ReportModeReason DatabaseModeOff = new(Disabled, "Veri kaynağında veritabanı modu kapalı.");
+    internal static readonly ReportModeReason DatabaseModeOff = new(Disabled, ReportText.Get("Veri kaynağında veritabanı modu kapalı."));
 }

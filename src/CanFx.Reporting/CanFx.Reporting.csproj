@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Çeviriler: kaynak adı CanFx.Reporting.Localization.<dil>.json. WithCulture="false": MSBuild "en" adını görüp uydu assembly'ye taşımasın. -->
+    <EmbeddedResource Include="Localization\*.json" WithCulture="false" LogicalName="CanFx.Reporting.Localization.%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="CanFx.Reporting.Tests" />
     <InternalsVisibleTo Include="CanFx.Reporting.Documents" />
     <InternalsVisibleTo Include="CanFx.Reporting.Documents.Tests" />

@@ -54,8 +54,9 @@ internal sealed class ReportGrid
 
     public int ColumnCount => Rows.Count == 0 ? 0 : Rows[0].Length;
 
-    public static ReportGrid Build(ReportResult result, CultureInfo culture, string totalLabel = "Toplam")
+    public static ReportGrid Build(ReportResult result, CultureInfo culture, string? totalLabel = null)
     {
+        totalLabel ??= ReportText.Get("Toplam", culture);
         int measures = result.Measures.Count;
         int rowHeaderColumns = Math.Max(1, result.RowDimensions.Count);
         int columnLevels = result.ColumnDimensions.Count;

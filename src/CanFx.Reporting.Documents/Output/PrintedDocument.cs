@@ -14,6 +14,9 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
 {
     public string? Title { get; init; }
 
+    /// <summary>Basıldığı kültür (<c>tr-TR</c>; boş: değişmez kültür).</summary>
+    public string? Culture { get; init; }
+
     /// <summary>Çalıştığı parametre değerleri.</summary>
     public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
 

@@ -54,7 +54,7 @@ public sealed class ReportDataSet
         for (int i = 0; i < fields.Count; i++)
         {
             if (!_indexes.TryAdd(fields[i].Name, i))
-                throw new ArgumentException($"'{fields[i].Name}' alanı iki kez tanımlı.", nameof(fields));
+                throw new ArgumentException(ReportText.Format("'{0}' alanı iki kez tanımlı.", fields[i].Name), nameof(fields));
         }
     }
 

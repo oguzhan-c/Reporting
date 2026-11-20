@@ -163,7 +163,7 @@ public static class ReportingEndpoints
         group.MapPost("/export", async (ReportExportRequest request, HttpContext http) =>
         {
             if (request?.Definition is null)
-                return Invalid("Rapor tanımı boş.");
+                return Invalid(ReportText.Get("Rapor tanımı boş."));
 
             var scope = new Scope(http, options);
             return await ExportAsync(request.Definition, request.Parameters, request.Format, request.Title, request.Subtitle, request.PdfPageSize, scope, http.RequestAborted).ConfigureAwait(false);
@@ -173,7 +173,7 @@ public static class ReportingEndpoints
         {
             var scope = new Scope(http, options);
             if (definition is null)
-                return Invalid("Rapor tanımı boş.");
+                return Invalid(ReportText.Get("Rapor tanımı boş."));
             if (Source(scope, definition.DataSource, out IReportDataSource? source) is { } error)
                 return error;
             IReadOnlyList<string> errors = definition.Validate(source!.Fields, scope.ReportingOptions.ExpressionLimits, scope.ReportingOptions.Functions);
@@ -184,7 +184,7 @@ public static class ReportingEndpoints
         {
             var scope = new Scope(http, options);
             if (request?.Definition is null)
-                return Invalid("Rapor tanımı boş.");
+                return Invalid(ReportText.Get("Rapor tanımı boş."));
             if (Source(scope, request.Definition.DataSource, out _) is { } error)
                 return error;
             if (LookupSources(scope, request.Definition) is { } lookupError)
@@ -253,7 +253,7 @@ public static class ReportingEndpoints
 
             IReadOnlyList<SavedReport> existing = await scope.Store.ListAsync(scope.TenantId, scope.User.Id!, http.RequestAborted).ConfigureAwait(false);
             if (existing.Count(r => r.OwnerId == scope.User.Id) >= options.MaxSavedReportsPerUser)
-                return Invalid($"En fazla {options.MaxSavedReportsPerUser} rapor kaydedilebilir.");
+                return Invalid(ReportText.Format("En fazla {0} rapor kaydedilebilir.", options.MaxSavedReportsPerUser));
 
             DateTimeOffset now = scope.Clock.GetUtcNow();
             var report = new SavedReport
@@ -275,7 +275,7 @@ public static class ReportingEndpoints
             if (Visible(report, scope) is { } notFound)
                 return notFound;
             if (!scope.Access.CanEdit(report!))
-                return Forbidden("Raporu yalnızca sahibi değiştirebilir.");
+                return Forbidden(ReportText.Get("Raporu yalnızca sahibi değiştirebilir."));
             if (Validate(request, scope) is { } error)
                 return error;
 
@@ -317,7 +317,7 @@ public static class ReportingEndpoints
             if (Visible(report, scope) is { } notFound)
                 return notFound;
             if (!scope.Access.CanEdit(report!))
-                return Forbidden("Raporu yalnızca sahibi silebilir.");
+                return Forbidden(ReportText.Get("Raporu yalnızca sahibi silebilir."));
 
             await scope.Store.DeleteAsync(report!, http.RequestAborted).ConfigureAwait(false);
             return TypedResults.NoContent();
@@ -330,22 +330,22 @@ public static class ReportingEndpoints
         if (!access.CanUseReporting || access.User.Id is null)
             return Forbidden();
         if (request?.Definition is null)
-            return Invalid("Rapor tanımı boş.");
+            return Invalid(ReportText.Get("Rapor tanımı boş."));
 
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Name))
-            errors["name"] = ["Rapor adı zorunlu."];
+            errors["name"] = [ReportText.Get("Rapor adı zorunlu.")];
         else if (request.Name.Trim().Length > SavedReport.NameMaxLength)
-            errors["name"] = [$"Rapor adı en fazla {SavedReport.NameMaxLength} karakter olabilir."];
+            errors["name"] = [ReportText.Format("Rapor adı en fazla {0} karakter olabilir.", SavedReport.NameMaxLength)];
         if (request.Description?.Length > SavedReport.DescriptionMaxLength)
-            errors["description"] = [$"Açıklama en fazla {SavedReport.DescriptionMaxLength} karakter olabilir."];
+            errors["description"] = [ReportText.Format("Açıklama en fazla {0} karakter olabilir.", SavedReport.DescriptionMaxLength)];
         if (errors.Count > 0)
             return TypedResults.ValidationProblem(errors);
 
         if (Source(scope, request.Definition.DataSource, out _) is { } error)
             return error;
         if (request.IsShared && !access.CanShare)
-            return Forbidden("Rapor paylaşma yetkin yok.");
+            return Forbidden(ReportText.Get("Rapor paylaşma yetkin yok."));
         return null;
     }
 
@@ -370,7 +370,7 @@ public static class ReportingEndpoints
             || scope.Reports.Find(report.DataSource) is not { } source
             || !access.CanUse(source))
         {
-            return NotFound("Rapor bulunamadı.");
+            return NotFound(ReportText.Get("Rapor bulunamadı."));
         }
 
         return null;
@@ -399,7 +399,7 @@ public static class ReportingEndpoints
         ReportDefinition? definition, Dictionary<string, JsonElement>? parameters, Scope scope, CancellationToken ct)
     {
         if (definition is null)
-            return (null, Invalid("Rapor tanımı boş."));
+            return (null, Invalid(ReportText.Get("Rapor tanımı boş.")));
         if (Source(scope, definition.DataSource, out _) is { } error)
             return (null, error);
         if (LookupSources(scope, definition) is { } lookupError)
@@ -434,7 +434,7 @@ public static class ReportingEndpoints
             return error;
 
         CultureInfo culture = CultureInfo.CurrentCulture;
-        string name = FirstText(title, definition.Title, scope.Reports.Find(definition.DataSource!)?.Caption) ?? "Rapor";
+        string name = FirstText(title, definition.Title, scope.Reports.Find(definition.DataSource!)?.Caption) ?? ReportText.Get("Rapor", culture);
         byte[] file = ReportExporter.Export(result!, format, new ReportExportOptions
         {
             Culture = culture,
@@ -508,9 +508,9 @@ public static class ReportingEndpoints
         if (!access.CanUseReporting)
             return Forbidden();
         if (string.IsNullOrWhiteSpace(name) || reports.Find(name) is not { } found)
-            return NotFound($"'{name}' veri kaynağı yok.");
+            return NotFound(ReportText.Format("'{0}' veri kaynağı yok.", name));
         if (!access.CanUse(found))
-            return Forbidden("Bu veri kaynağına erişim yetkin yok.");
+            return Forbidden(ReportText.Get("Bu veri kaynağına erişim yetkin yok."));
         source = found;
         return null;
     }
@@ -523,7 +523,7 @@ public static class ReportingEndpoints
         char[] invalid = [.. Path.GetInvalidFileNameChars(), '"', '\\', '/', ':', '*', '?', '<', '>', '|'];
         string name = new(title.Trim().Select(c => invalid.Contains(c) || char.IsControl(c) ? '_' : c).ToArray());
         name = name.Length > 80 ? name[..80] : name;
-        return string.IsNullOrWhiteSpace(name) ? "rapor" : name;
+        return string.IsNullOrWhiteSpace(name) ? ReportText.Get("rapor") : name;
     }
 
     private static IResult Invalid(string detail, IReadOnlyList<string>? errors = null)
@@ -531,14 +531,15 @@ public static class ReportingEndpoints
         var extensions = new Dictionary<string, object?> { ["code"] = "report.invalid" };
         if (errors is { Count: > 0 })
             extensions["errors"] = errors;
-        return TypedResults.Problem(detail: detail, statusCode: StatusCodes.Status400BadRequest, title: "Geçersiz rapor", extensions: extensions);
+        return TypedResults.Problem(detail: detail, statusCode: StatusCodes.Status400BadRequest, title: ReportText.Get("Geçersiz rapor"), extensions: extensions);
     }
 
-    private static IResult Forbidden(string detail = "Raporlama yetkin yok.") =>
-        TypedResults.Problem(detail: detail, statusCode: StatusCodes.Status403Forbidden, title: "Yetki yok", extensions: new Dictionary<string, object?> { ["code"] = "report.forbidden" });
+    // Varsayılan parametre sabit olmalı; çeviri çağrı anında yapılır.
+    private static IResult Forbidden(string? detail = null) =>
+        TypedResults.Problem(detail: detail ?? ReportText.Get("Raporlama yetkin yok."), statusCode: StatusCodes.Status403Forbidden, title: ReportText.Get("Yetki yok"), extensions: new Dictionary<string, object?> { ["code"] = "report.forbidden" });
 
     private static IResult NotFound(string detail) =>
-        TypedResults.Problem(detail: detail, statusCode: StatusCodes.Status404NotFound, title: "Bulunamadı", extensions: new Dictionary<string, object?> { ["code"] = "report.not_found" });
+        TypedResults.Problem(detail: detail, statusCode: StatusCodes.Status404NotFound, title: ReportText.Get("Bulunamadı"), extensions: new Dictionary<string, object?> { ["code"] = "report.not_found" });
 
     /// <summary>İsteğin servisleri (kayıtlı değilse varsayılanlar: anonim kullanıcı, tenant yok, sistem saati).</summary>
     private sealed class Scope
@@ -547,7 +548,7 @@ public static class ReportingEndpoints
         {
             IServiceProvider services = http.RequestServices;
             Reports = services.GetRequiredService<IReportService>();
-            Store = services.GetService<ISavedReportStore>() ?? throw new InvalidOperationException("ISavedReportStore kayıtlı değil: AddCanReporting() çağrılmalı.");
+            Store = services.GetService<ISavedReportStore>() ?? throw new InvalidOperationException(ReportText.Get("ISavedReportStore kayıtlı değil: AddCanReporting() çağrılmalı."));
             User = services.GetService<ICurrentUser>() ?? NullCurrentUser.Instance;
             TenantId = (services.GetService<ICurrentTenant>() ?? NullCurrentTenant.Instance).Id?.ToString();
             Clock = services.GetService<TimeProvider>() ?? TimeProvider.System;

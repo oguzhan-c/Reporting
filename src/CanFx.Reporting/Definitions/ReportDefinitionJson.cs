@@ -45,7 +45,7 @@ public static class ReportDefinitionJson
         }
         catch (JsonException ex)
         {
-            throw new ReportDefinitionException($"Rapor tanımı okunamadı (JSON hatalı): {ex.Message}", ex);
+            throw new ReportDefinitionException(ReportText.Format("Rapor tanımı okunamadı (JSON hatalı): {0}", ex.Message), ex);
         }
 
         if (node is not JsonObject root)
@@ -58,7 +58,7 @@ public static class ReportDefinitionJson
         }
         catch (JsonException ex)
         {
-            throw new ReportDefinitionException($"Rapor tanımı okunamadı: {ex.Message}", ex);
+            throw new ReportDefinitionException(ReportText.Format("Rapor tanımı okunamadı: {0}", ex.Message), ex);
         }
     }
 
@@ -74,7 +74,7 @@ public static class ReportDefinitionJson
         for (; version < CurrentVersion; version++)
         {
             if (!Migrations.TryGetValue(version, out Action<JsonObject>? migrate))
-                throw new InvalidOperationException($"Rapor tanımı {version} → {version + 1} taşıma adımı yok.");
+                throw new InvalidOperationException(ReportText.Format("Rapor tanımı {0} → {1} taşıma adımı yok.", version, version + 1));
             migrate(definition);
         }
 
@@ -83,7 +83,7 @@ public static class ReportDefinitionJson
     }
 
     internal static ReportDefinitionException TooNew(int version) =>
-        new($"Rapor tanımı daha yeni bir CanFx sürümüyle kaydedilmiş (şema {version}; bu sürüm en çok {CurrentVersion} okur). CanFx.Reporting'i güncelle.");
+        new(ReportText.Format("Rapor tanımı daha yeni bir CanFx sürümüyle kaydedilmiş (şema {0}; bu sürüm en çok {1} okur). CanFx.Reporting'i güncelle.", version, CurrentVersion));
 
     private static int VersionOf(JsonObject definition)
     {

@@ -142,7 +142,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             catch (Exception ex) when (IsTranslationFailure(ex))
             {
                 // Sağlayıcı çeviremedi (ör. SQLite'ta decimal toplamı): bellekte hesapla.
-                reason = new ReportModeReason(ReportModeReason.Translation, $"Veritabanı sağlayıcısı sorguyu çeviremedi: {ex.Message}");
+                reason = new ReportModeReason(ReportModeReason.Translation, ReportText.Format("Veritabanı sağlayıcısı sorguyu çeviremedi: {0}", ex.Message));
             }
         }
 
@@ -160,7 +160,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         await foreach (T item in Enumerate(filtered, cancellationToken).ConfigureAwait(false))
         {
             if (rows2.Count >= _options.MaxRows)
-                throw new ReportDefinitionException($"Rapor {_options.MaxRows:N0} satırdan fazlasını okuyor: filtreyi daralt.");
+                throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
             rows2.Add(read(item));
         }
 
@@ -187,7 +187,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         await foreach (T item in Enumerate(query, cancellationToken).ConfigureAwait(false))
         {
             if (rows.Count >= _options.MaxRows)
-                throw new ReportDefinitionException($"Rapor {_options.MaxRows:N0} satırdan fazlasını okuyor: filtreyi daralt.");
+                throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
             rows.Add(read(item));
         }
 
@@ -374,16 +374,16 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             reason = null;
             var compiled = Compile(definition, properties, fields, options);
             if (compiled is null)
-                return Fallback(out reason, ReportModeReason.Expression, "Hesaplanmış alan ifadesi ayrıştırılamadı.");
+                return Fallback(out reason, ReportModeReason.Expression, ReportText.Get("Hesaplanmış alan ifadesi ayrıştırılamadı."));
             (ParameterExpression item, List<Expression?> expressions, List<ReportField> schema) = compiled.Value;
 
             ReportMeasure[] measures = definition.Measures.Count > 0 ? [.. definition.Measures] : [new ReportMeasure(null, ReportAggregate.Count)];
             if (measures.FirstOrDefault(m => !ReportEngine.IsDecomposable(m.Aggregate)) is { } holistic)
-                return Fallback(out reason, ReportModeReason.Aggregate, $"{holistic.Aggregate} veritabanında özetlenemez (yalnızca Sum, Count, Average, Min, Max, StdDev, Var).");
+                return Fallback(out reason, ReportModeReason.Aggregate, ReportText.Format("{0} veritabanında özetlenemez (yalnızca Sum, Count, Average, Min, Max, StdDev, Var).", holistic.Aggregate));
 
             Expression? where = Where(definition, expressions, schema, options, requireAll: true);
             if (where == Fail)
-                return Fallback(out reason, ReportModeReason.Filter, "Filtrelerden biri veritabanına çevrilemiyor.");
+                return Fallback(out reason, ReportModeReason.Filter, ReportText.Get("Filtrelerden biri veritabanına çevrilemiyor."));
 
             var translator = new LinqTranslator(i => i < expressions.Count ? expressions[i] : null);
             var keys = new List<Expression>();
@@ -391,14 +391,14 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             foreach (ReportDimension dimension in definition.Rows.Concat(definition.Columns))
             {
                 if (FieldOf(dimension.Field, expressions, schema) is not { } field)
-                    return Fallback(out reason, ReportModeReason.Dimension, $"'{dimension.Field}' gruplama alanı veritabanına çevrilemiyor.");
+                    return Fallback(out reason, ReportModeReason.Dimension, ReportText.Format("'{0}' gruplama alanı veritabanına çevrilemiyor.", dimension.Field));
 
                 Expression? key = dimension.DateGrouping != DateGrouping.None ? translator.DateKey(field, dimension.DateGrouping)
                     : dimension.RangeSize is { } size ? translator.RangeKey(field, size)
                     : dimension.FirstLetter ? LinqTranslator.FirstLetter(field)
                     : field;
                 if (key is null)
-                    return Fallback(out reason, ReportModeReason.Dimension, $"'{dimension.Field}' alanındaki gruplama veritabanına çevrilemiyor.");
+                    return Fallback(out reason, ReportModeReason.Dimension, ReportText.Format("'{0}' alanındaki gruplama veritabanına çevrilemiyor.", dimension.Field));
                 keys.Add(key);
                 intKeys.Add(dimension.DateGrouping is not (DateGrouping.None or DateGrouping.Date));
             }
@@ -412,7 +412,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             {
                 Expression? value = measure.Field is null ? null : FieldOf(measure.Field, expressions, schema);
                 if (measure.Field is not null && value is null)
-                    return Fallback(out reason, ReportModeReason.Measure, $"'{measure.Field}' değer alanı veritabanına çevrilemiyor.");
+                    return Fallback(out reason, ReportModeReason.Measure, ReportText.Format("'{0}' değer alanı veritabanına çevrilemiyor.", measure.Field));
 
                 int count = -1, sum = -1, squares = -1, min = -1, max = -1;
                 switch (measure.Aggregate)
@@ -427,7 +427,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                         break;
                     case ReportAggregate.Sum or ReportAggregate.Average:
                         if (value is null || !LinqTranslator.IsNumber(value))
-                            return Fallback(out reason, ReportModeReason.Measure, $"'{measure.EffectiveName}': {measure.Aggregate} bu alan tipinde veritabanında hesaplanamaz.");
+                            return Fallback(out reason, ReportModeReason.Measure, ReportText.Format("'{0}': {1} bu alan tipinde veritabanında hesaplanamaz.", measure.EffectiveName, measure.Aggregate));
                         count = next++;
                         aggregates.Add(g => CountNotNull(g, item, value));
                         sum = next++;
@@ -435,7 +435,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                         break;
                     case ReportAggregate.Min or ReportAggregate.Max:
                         if (value is null)
-                            return Fallback(out reason, ReportModeReason.Measure, $"'{measure.EffectiveName}': {measure.Aggregate} bu alan tipinde veritabanında hesaplanamaz.");
+                            return Fallback(out reason, ReportModeReason.Measure, ReportText.Format("'{0}': {1} bu alan tipinde veritabanında hesaplanamaz.", measure.EffectiveName, measure.Aggregate));
                         int slot = next++;
                         if (measure.Aggregate == ReportAggregate.Min)
                             min = slot;
@@ -446,7 +446,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                         break;
                     default: // varyans ailesi: n, Σx, Σx²
                         if (value is null || !LinqTranslator.IsNumber(value))
-                            return Fallback(out reason, ReportModeReason.Measure, $"'{measure.EffectiveName}': {measure.Aggregate} bu alan tipinde veritabanında hesaplanamaz.");
+                            return Fallback(out reason, ReportModeReason.Measure, ReportText.Format("'{0}': {1} bu alan tipinde veritabanında hesaplanamaz.", measure.EffectiveName, measure.Aggregate));
                         count = next++;
                         aggregates.Add(g => CountNotNull(g, item, value));
                         sum = next++;
@@ -460,7 +460,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             }
 
             if (next > ReportSlots.Capacity)
-                return Fallback(out reason, ReportModeReason.Slots, $"Gruplama ve özet sayısı ({next}) veritabanı sınırını ({ReportSlots.Capacity}) aşıyor.");
+                return Fallback(out reason, ReportModeReason.Slots, ReportText.Format("Gruplama ve özet sayısı ({0}) veritabanı sınırını ({1}) aşıyor.", next, ReportSlots.Capacity));
 
             // Anahtar tipi: ReportSlots<k1, k2, ..., int, int ...>
             Type[] keyTypes = Enumerable.Range(0, ReportSlots.Capacity).Select(i => i < keys.Count ? keys[i].Type : typeof(int)).ToArray();

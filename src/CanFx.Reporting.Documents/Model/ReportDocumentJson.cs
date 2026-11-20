@@ -39,26 +39,26 @@ public static class ReportDocumentJson
         }
         catch (JsonException ex)
         {
-            throw new ReportDefinitionException($"Rapor dosyası okunamadı (JSON hatalı): {ex.Message}", ex);
+            throw new ReportDefinitionException(ReportText.Format("Rapor dosyası okunamadı (JSON hatalı): {0}", ex.Message), ex);
         }
 
         if (node is not JsonObject root)
-            throw new ReportDefinitionException("Rapor dosyası bir JSON nesnesi olmalı.");
+            throw new ReportDefinitionException(ReportText.Get("Rapor dosyası bir JSON nesnesi olmalı."));
 
         int version = root.TryGetPropertyValue("schemaVersion", out JsonNode? v) && v is JsonValue value && value.TryGetValue(out int number) ? number : 1;
         if (version > CurrentVersion)
-            throw new ReportDefinitionException($"Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {version}; bu sürüm en çok {CurrentVersion} okur).");
+            throw new ReportDefinitionException(ReportText.Format("Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {0}; bu sürüm en çok {1} okur).", version, CurrentVersion));
         for (; version < CurrentVersion; version++)
             Migrations[version](root);
         root["schemaVersion"] = CurrentVersion;
 
         try
         {
-            return root.Deserialize<ReportDocument>(Options) ?? throw new ReportDefinitionException("Rapor dosyası boş.");
+            return root.Deserialize<ReportDocument>(Options) ?? throw new ReportDefinitionException(ReportText.Get("Rapor dosyası boş."));
         }
         catch (JsonException ex)
         {
-            throw new ReportDefinitionException($"Rapor dosyası okunamadı: {ex.Message}", ex);
+            throw new ReportDefinitionException(ReportText.Format("Rapor dosyası okunamadı: {0}", ex.Message), ex);
         }
     }
 
@@ -80,16 +80,16 @@ public static class ReportDocumentJson
         ArgumentNullException.ThrowIfNull(fields);
         var errors = new List<string>();
         if (document.SchemaVersion > CurrentVersion)
-            errors.Add($"Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {document.SchemaVersion}).");
+            errors.Add(ReportText.Format("Rapor dosyası daha yeni bir CanFx sürümüyle kaydedilmiş (şema {0}).", document.SchemaVersion));
 
         ReportDefinition definition = document.ToDefinition();
         errors.AddRange(definition.Validate(fields, limits, functions));
 
         (double paperWidth, double paperHeight) = document.Page.PaperMillimeters;
         if (paperWidth <= 0 || paperHeight <= 0)
-            errors.Add("Sayfa: kağıt ölçüsü pozitif olmalı (Custom için Width ve Height).");
+            errors.Add(ReportText.Get("Sayfa: kağıt ölçüsü pozitif olmalı (Custom için Width ve Height)."));
         else if (document.Page.ContentWidth <= 0 || paperHeight - document.Page.MarginTop - document.Page.MarginBottom <= 0)
-            errors.Add("Sayfa: kenar boşlukları kağıttan büyük.");
+            errors.Add(ReportText.Get("Sayfa: kenar boşlukları kağıttan büyük."));
 
         DocumentScope scope = DocumentScope.Create(document, fields, ReportParameterResolver.Bindings(document.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions);
 
@@ -102,7 +102,7 @@ public static class ReportDocumentJson
         {
             bool pageBand = name is "PageHeader" or "PageFooter";
             if (band.Height < 0)
-                errors.Add($"{name}: yükseklik negatif olamaz.");
+                errors.Add(ReportText.Format("{0}: yükseklik negatif olamaz.", name));
             if (!string.IsNullOrWhiteSpace(band.Visible))
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
 
@@ -111,9 +111,9 @@ public static class ReportDocumentJson
                 ReportItem item = band.Items[j];
                 string owner = $"{name}.Items[{j}]{(item.Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}";
                 if (item.Width < 0 || item.Height < 0)
-                    errors.Add($"{owner}: genişlik ve yükseklik negatif olamaz.");
+                    errors.Add(ReportText.Format("{0}: genişlik ve yükseklik negatif olamaz.", owner));
                 if (item.Style is { Length: > 0 } style && !document.Styles.ContainsKey(style))
-                    errors.Add($"{owner}: '{style}' biçimi yok.");
+                    errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
                 if (item is TextItem text)
@@ -130,13 +130,53 @@ public static class ReportDocumentJson
             }
         }
 
+        CheckCulture("Culture", document.Culture);
+        foreach ((string language, Dictionary<string, string> texts) in document.Translations)
+        {
+            string owner = $"Translations[{language}]";
+            if (!CheckCulture(owner, language))
+                continue;
+            foreach ((string name, ReportBand band) in document.Bands)
+            {
+                foreach (TextItem text in band.Items.OfType<TextItem>())
+                {
+                    if (!texts.TryGetValue(text.Text, out string? translated))
+                        continue;
+                    try
+                    {
+                        TextTemplate.Parse(translated, scope.Full);
+                    }
+                    catch (ReportDefinitionException ex)
+                    {
+                        errors.Add($"{owner} ({name}): {ex.Message}");
+                    }
+                }
+            }
+        }
+
         return errors;
+
+        bool CheckCulture(string owner, string? culture)
+        {
+            if (string.IsNullOrWhiteSpace(culture))
+                return culture is null;
+            try
+            {
+                _ = System.Globalization.CultureInfo.GetCultureInfo(culture, predefinedOnly: true);
+                return true;
+            }
+            catch (System.Globalization.CultureNotFoundException)
+            {
+                errors.Add(ReportText.Format("{0}: '{1}' geçerli bir dil değil (ör. tr-TR, en).", owner, culture));
+                return false;
+            }
+        }
 
         void Check(string owner, string? text, ReportExpressionScope expressionScope)
         {
             if (string.IsNullOrWhiteSpace(text))
             {
-                errors.Add($"{owner}: ifade boş.");
+                errors.Add(ReportText.Format("{0}: ifade boş.", owner));
                 return;
             }
 

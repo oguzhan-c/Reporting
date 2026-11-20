@@ -22,15 +22,15 @@ public sealed partial class ReportEngine
                 ReportField field = owner.FieldAt(_index);
 
                 if (definition.DateGrouping != DateGrouping.None && field.Type != ReportDataType.Date && !field.IsCalculated)
-                    throw new ReportDefinitionException($"'{field.Name}' tarih değil; tarih aralığı kullanılamaz.");
+                    throw new ReportDefinitionException(ReportText.Format("'{0}' tarih değil; tarih aralığı kullanılamaz.", field.Name));
                 if (definition.RangeSize is { } size && (size <= 0 || (field.Type != ReportDataType.Number && !field.IsCalculated)))
-                    throw new ReportDefinitionException($"'{field.Name}' için aralık genişliği pozitif bir sayı alanında kullanılabilir.");
+                    throw new ReportDefinitionException(ReportText.Format("'{0}' için aralık genişliği pozitif bir sayı alanında kullanılabilir.", field.Name));
 
                 SortMeasureIndex = definition.SortByMeasure is null
                     ? 0
                     : Array.FindIndex(owner._measures, m => m.EffectiveName == definition.SortByMeasure) is var found and >= 0
                         ? found
-                        : throw new ReportDefinitionException($"Sıralama değeri '{definition.SortByMeasure}' yok.");
+                        : throw new ReportDefinitionException(ReportText.Format("Sıralama değeri '{0}' yok.", definition.SortByMeasure));
                 Caption = definition.Caption ?? field.Caption ?? field.Name;
             }
 
@@ -69,8 +69,9 @@ public sealed partial class ReportEngine
                 if (key is null)
                     return options.NullLabel;
 
-                string quarter = culture.TwoLetterISOLanguageName == "tr" ? "Ç" : "Q";
-                string week = culture.TwoLetterISOLanguageName == "tr" ? "H" : "W";
+                // Çeyrek ve hafta kısaltmaları raporun dilinde (tr: Ç1, H05; en: Q1, W05).
+                string quarter = ReportText.Get("Ç", culture);
+                string week = ReportText.Get("H", culture);
 
                 switch (Definition.DateGrouping)
                 {

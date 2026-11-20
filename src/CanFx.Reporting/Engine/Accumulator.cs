@@ -135,7 +135,7 @@ internal sealed class Accumulator
 
                 break;
             default:
-                throw new InvalidOperationException($"{_kind} veritabanında özetlenemez.");
+                throw new InvalidOperationException(ReportText.Format("{0} veritabanında özetlenemez.", _kind));
         }
     }
 

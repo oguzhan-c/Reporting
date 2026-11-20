@@ -60,7 +60,7 @@ internal sealed class TextTemplate
 
             int end = Closing(text, i + 1);
             if (end < 0)
-                throw new ReportDefinitionException($"Metinde '{{' kapanmamış: {text}");
+                throw new ReportDefinitionException(ReportText.Format("Metinde '{{' kapanmamış: {0}", text));
             if (literal.Length > 0)
             {
                 parts.Add((literal.ToString(), null));
@@ -69,7 +69,7 @@ internal sealed class TextTemplate
 
             string expression = text[(i + 1)..end];
             if (string.IsNullOrWhiteSpace(expression))
-                throw new ReportDefinitionException($"Metinde boş ifade ('{{}}'): {text}");
+                throw new ReportDefinitionException(ReportText.Format("Metinde boş ifade ('{{}}'): {0}", text));
             parts.Add((null, ReportExpression.Parse(expression, scope)));
             i = end + 1;
         }
@@ -77,6 +77,30 @@ internal sealed class TextTemplate
         if (literal.Length > 0)
             parts.Add((literal.ToString(), null));
         return new TextTemplate(parts);
+    }
+
+    /// <summary>İfadelerin dışında harf var mı (çevrilecek metin mi): <c>"Toplam: {x}"</c> evet, <c>"{x}"</c> hayır.</summary>
+    public static bool HasLiteralText(string? text)
+    {
+        if (string.IsNullOrEmpty(text))
+            return false;
+        for (int i = 0; i < text.Length; i++)
+        {
+            char c = text[i];
+            if (c == '{' && i + 1 < text.Length && text[i + 1] != '{')
+            {
+                int end = Closing(text, i + 1);
+                if (end < 0)
+                    return true;
+                i = end;
+                continue;
+            }
+
+            if (char.IsLetter(c))
+                return true;
+        }
+
+        return false;
     }
 
     /// <summary>İfadeyi kapatan '}' (tırnak ve köşeli parantez içleri atlanır); yoksa -1.</summary>

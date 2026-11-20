@@ -19,6 +19,17 @@ public sealed class ReportDocument
 
     public string? Title { get; set; }
 
+    /// <summary>
+    /// Raporun dili ve biçim kültürü (<c>tr-TR</c>, <c>en-US</c>): sayı/tarih biçimleri, ay adları, hazır etiketler.
+    /// Basarken başka kültür verilebilir; boşsa uygulamanın kültürü. Metinler bu dilde yazılır, çevirileri <see cref="Translations"/>'ta.
+    /// </summary>
+    public string? Culture { get; set; }
+
+    /// <summary>
+    /// Çeviriler: dil (<c>en</c>, <c>de-DE</c>) → (rapordaki metin → çeviri). Bkz. <see cref="ReportDocumentLocalization"/>.
+    /// </summary>
+    public Dictionary<string, Dictionary<string, string>> Translations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>Veri kaynağı (<c>AddSource</c> ile kayıtlı).</summary>
     public string? DataSource { get; set; }
 

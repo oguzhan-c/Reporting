@@ -47,7 +47,7 @@ public sealed class ReportExpression
     public IReadOnlySet<string> Parameters { get; }
 
     /// <summary>Yerleşik fonksiyonlar (ifade editörü için).</summary>
-    public static IReadOnlyList<ReportFunctionInfo> BuiltInFunctions { get; } = ReportFunctions.Describe(null);
+    public static IReadOnlyList<ReportFunctionInfo> BuiltInFunctions => ReportFunctions.Describe(null);
 
     /// <summary>Yerleşik ve uygulamanın fonksiyonları (ifade editörü, <c>GET /functions</c>).</summary>
     public static IReadOnlyList<ReportFunctionInfo> DescribeFunctions(IEnumerable<ReportFunction>? custom) => ReportFunctions.Describe(custom);
@@ -67,7 +67,7 @@ public sealed class ReportExpression
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         ArgumentNullException.ThrowIfNull(scope);
         if (text.Length > scope.Limits.MaxLength)
-            throw new ReportDefinitionException($"İfade çok uzun ({text.Length:N0} karakter, sınır {scope.Limits.MaxLength:N0}).");
+            throw new ReportDefinitionException(ReportText.Format("İfade çok uzun ({0:N0} karakter, sınır {1:N0}).", text.Length, scope.Limits.MaxLength));
 
         var settings = new Settings(scope.Culture, scope.Limits);
         var parser = new Parser(text, scope);
@@ -424,8 +424,8 @@ public sealed class ReportExpression
 
         private Node Logical(string op, Node left, Node right)
         {
-            RequireType(left, ReportDataType.Boolean, $"'{op}' işlecinin sol tarafı");
-            RequireType(right, ReportDataType.Boolean, $"'{op}' işlecinin sağ tarafı");
+            RequireType(left, ReportDataType.Boolean, ReportText.Format("'{0}' işlecinin sol tarafı", op));
+            RequireType(right, ReportDataType.Boolean, ReportText.Format("'{0}' işlecinin sağ tarafı", op));
             return new Binary(op, left, right) { Type = ReportDataType.Boolean };
         }
 
@@ -436,7 +436,7 @@ public sealed class ReportExpression
                 Enter();
                 Node operand = ParseNot();
                 _depth--;
-                RequireType(operand, ReportDataType.Boolean, "'not' işlecinin değeri");
+                RequireType(operand, ReportDataType.Boolean, ReportText.Get("'not' işlecinin değeri"));
                 return new Unary('!', operand) { Type = ReportDataType.Boolean };
             }
 
@@ -539,11 +539,11 @@ public sealed class ReportExpression
             foreach (Node operand in new[] { left, right })
             {
                 if (operand.Type is ReportDataType.Date)
-                    throw Error($"tarihle '{op}' yapılamaz (AddDays, AddMonths, DateDiffDay kullan)");
+                    throw Error(ReportText.Format("tarihle '{0}' yapılamaz (AddDays, AddMonths, DateDiffDay kullan)", op));
                 if (operand.Type is ReportDataType.Boolean)
-                    throw Error($"evet/hayır değeriyle '{op}' yapılamaz");
+                    throw Error(ReportText.Format("evet/hayır değeriyle '{0}' yapılamaz", op));
                 if (operand.Type is ReportDataType.String)
-                    throw Error($"metinle '{op}' yapılamaz");
+                    throw Error(ReportText.Format("metinle '{0}' yapılamaz", op));
             }
 
             return new Binary(op, left, right) { Type = ReportDataType.Number };
@@ -556,7 +556,7 @@ public sealed class ReportExpression
                 Enter();
                 Node operand = ParseUnary();
                 _depth--;
-                RequireType(operand, ReportDataType.Number, "'-' işlecinin değeri");
+                RequireType(operand, ReportDataType.Number, ReportText.Get("'-' işlecinin değeri"));
                 return new Unary('-', operand) { Type = ReportDataType.Number };
             }
 
@@ -569,7 +569,7 @@ public sealed class ReportExpression
         {
             SkipWhitespace();
             if (_position >= text.Length)
-                throw Error("ifade eksik");
+                throw Error(ReportText.Get("ifade eksik"));
 
             char c = text[_position];
 
@@ -585,12 +585,12 @@ public sealed class ReportExpression
             {
                 int end = text.IndexOf(']', _position + 1);
                 if (end < 0)
-                    throw Error("']' eksik");
+                    throw Error(ReportText.Get("']' eksik"));
                 string name = text[(_position + 1)..end].Trim();
                 _position = end + 1;
                 int index = scope.FieldIndex(name);
                 if (index < 0)
-                    throw Error($"'{name}' alanı yok");
+                    throw Error(ReportText.Format("'{0}' alanı yok", name));
                 return new Field(index) { Type = scope.FieldType?.Invoke(index) };
             }
 
@@ -599,9 +599,9 @@ public sealed class ReportExpression
                 _position++;
                 string name = ReadWord();
                 if (name.Length == 0)
-                    throw Error("'?' sonrasında parametre adı bekleniyordu");
+                    throw Error(ReportText.Get("'?' sonrasında parametre adı bekleniyordu"));
                 if (scope.Parameters is null || !scope.Parameters.TryGetValue(name, out ReportParameterBinding? binding))
-                    throw Error($"'{name}' parametresi yok");
+                    throw Error(ReportText.Format("'{0}' parametresi yok", name));
                 UsedParameters.Add(name);
                 return new Parameter(name, binding) { Type = binding.Type };
             }
@@ -640,7 +640,7 @@ public sealed class ReportExpression
                 ReportFunctions.BuiltIn? builtIn = ReportFunctions.All.GetValueOrDefault(lower);
                 ReportFunction? custom = builtIn is null ? FindCustom(word) : null;
                 if (builtIn is null && custom is null)
-                    throw Error($"'{word}' fonksiyonu yok");
+                    throw Error(ReportText.Format("'{0}' fonksiyonu yok", word));
 
                 Expect('(');
                 Enter();
@@ -659,7 +659,7 @@ public sealed class ReportExpression
                 _depth--;
                 (int min, int max) = builtIn is not null ? (builtIn.Min, builtIn.Max) : (custom!.MinArguments, custom.MaxArguments);
                 if (args.Count < min || (max >= 0 && args.Count > max))
-                    throw Error($"'{word}' {FormatArity(min, max)} argüman alır, {args.Count} verildi");
+                    throw Error(ReportText.Format("'{0}' {1} argüman alır, {2} verildi", word, FormatArity(min, max), args.Count));
 
                 return builtIn is not null ? TypedCall(word, builtIn, args) : new Custom(custom!, Singles(args)) { Type = custom!.ReturnType };
             }
@@ -704,12 +704,12 @@ public sealed class ReportExpression
 
             _depth--;
             if (inner is null && kind != ReportAggregate.Count)
-                throw Error($"'{word}' bir değer ister: {word}([alan])");
+                throw Error(ReportText.Format("'{0}' bir değer ister: {0}([alan])", word));
             if (inner is not null)
             {
                 RequireSingle(inner);
                 if (kind is ReportAggregate.Sum or ReportAggregate.Average)
-                    RequireType(inner, ReportDataType.Number, $"'{word}' değeri");
+                    RequireType(inner, ReportDataType.Number, ReportText.Format("'{0}' değeri", word));
             }
 
             UsesAggregates = true;
@@ -750,7 +750,7 @@ public sealed class ReportExpression
             {
                 case "iif":
                     for (int i = 0; i + 1 < args.Count; i += 2)
-                        RequireType(args[i], ReportDataType.Boolean, $"Iif'in {i + 1}. argümanı (koşul)");
+                        RequireType(args[i], ReportDataType.Boolean, ReportText.Format("Iif'in {0}. argümanı (koşul)", i + 1));
                     returns = Common(args.Where((_, i) => i % 2 == 1 || (i == args.Count - 1 && args.Count % 2 == 1)).Select(a => a.Type));
                     break;
                 case "isnull":
@@ -764,7 +764,7 @@ public sealed class ReportExpression
                     {
                         ReportDataType? expected = function.Args.Length == 0 ? null : function.Args[Math.Min(i, function.Args.Length - 1)];
                         if (expected is { } type)
-                            RequireType(args[i], type, $"'{word}' fonksiyonunun {i + 1}. argümanı");
+                            RequireType(args[i], type, ReportText.Format("'{0}' fonksiyonunun {1}. argümanı", word, i + 1));
                     }
 
                     break;
@@ -797,7 +797,7 @@ public sealed class ReportExpression
                 return;
             if (expected == ReportDataType.Date && actual == ReportDataType.String && node is Literal)
                 return; // '2024-01-01'
-            throw Error($"{what} {TypeName(expected)} olmalı ({TypeName(actual)} verildi)");
+            throw Error(ReportText.Format("{0} {1} olmalı ({2} verildi)", what, TypeName(expected), TypeName(actual)));
         }
 
         private void RequireComparable(Node left, Node right, string op)
@@ -806,31 +806,31 @@ public sealed class ReportExpression
                 return;
             bool dateAndText = (a, b) is (ReportDataType.Date, ReportDataType.String) or (ReportDataType.String, ReportDataType.Date);
             if (!dateAndText)
-                throw Error($"'{op}': {TypeName(a)} ile {TypeName(b)} karşılaştırılamaz");
+                throw Error(ReportText.Format("'{0}': {1} ile {2} karşılaştırılamaz", op, TypeName(a), TypeName(b)));
         }
 
         private void RequireSingle(Node node)
         {
             if (node is Parameter { IsMulti: true } parameter)
-                throw Error($"'?{parameter.Name}' çok değerli; yalnızca 'in (?{parameter.Name})' ya da 'IsNull(?{parameter.Name})' içinde kullanılabilir");
+                throw Error(ReportText.Format("'?{0}' çok değerli; yalnızca 'in (?{0})' ya da 'IsNull(?{0})' içinde kullanılabilir", parameter.Name));
         }
 
         private static string TypeName(ReportDataType type) => type switch
         {
-            ReportDataType.Number => "sayı",
-            ReportDataType.Date => "tarih",
-            ReportDataType.Boolean => "evet/hayır",
-            _ => "metin",
+            ReportDataType.Number => ReportText.Get("sayı"),
+            ReportDataType.Date => ReportText.Get("tarih"),
+            ReportDataType.Boolean => ReportText.Get("evet/hayır"),
+            _ => ReportText.Get("metin"),
         };
 
         private void Enter()
         {
             if (++_depth > scope.Limits.MaxDepth)
-                throw Error($"ifade çok derin (sınır {scope.Limits.MaxDepth})");
+                throw Error(ReportText.Format("ifade çok derin (sınır {0})", scope.Limits.MaxDepth));
         }
 
         private static string FormatArity(int min, int max) =>
-            max < 0 ? $"en az {min}" : min == max ? $"{min}" : $"{min}-{max}";
+            max < 0 ? ReportText.Format("en az {0}", min) : min == max ? $"{min}" : $"{min}-{max}";
 
         private string ReadString()
         {
@@ -854,7 +854,7 @@ public sealed class ReportExpression
                 builder.Append(c);
             }
 
-            throw Error("metin kapanmamış (')");
+            throw Error(ReportText.Get("metin kapanmamış (')"));
         }
 
         private decimal ReadNumber()
@@ -865,7 +865,7 @@ public sealed class ReportExpression
             string number = text[start.._position];
             return decimal.TryParse(number, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out decimal value)
                 ? value
-                : throw Error($"geçersiz sayı '{number}'");
+                : throw Error(ReportText.Format("geçersiz sayı '{0}'", number));
         }
 
         private string ReadWord()
@@ -909,7 +909,7 @@ public sealed class ReportExpression
         private void Expect(char c)
         {
             if (!Match(c.ToString()))
-                throw Error($"'{c}' bekleniyordu");
+                throw Error(ReportText.Format("'{0}' bekleniyordu", c));
         }
 
         private void SkipWhitespace()
@@ -919,7 +919,7 @@ public sealed class ReportExpression
         }
 
         private ReportDefinitionException Error(string message) =>
-            new($"İfade hatalı ({message}, konum {_position + 1}): {text}");
+            new(ReportText.Format("İfade hatalı ({0}, konum {1}): {2}", message, _position + 1, text));
     }
 }
 

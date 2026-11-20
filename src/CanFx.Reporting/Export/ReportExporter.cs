@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.Json.Serialization;
 
@@ -40,11 +41,27 @@ public sealed class ReportExportOptions
     /// <summary>PDF yazı boyutu (sığmazsa 6 pt'ye kadar küçülür, yine sığmazsa sütunlar sayfalara bölünür).</summary>
     public double PdfFontSize { get; set; } = 8;
 
-    /// <summary>Ara toplam sütunu başlığı.</summary>
-    public string TotalLabel { get; set; } = "Toplam";
+    private string? _totalLabel;
+    private string? _pageLabel;
 
-    /// <summary>PDF sayfa altı: <c>{0}</c> sayfa, <c>{1}</c> toplam sayfa.</summary>
-    public string PageLabel { get; set; } = "Sayfa {0} / {1}";
+    /// <summary>Ara toplam sütunu başlığı; verilmezse <see cref="Culture"/> dilinde "Toplam".</summary>
+    [AllowNull]
+    public string TotalLabel
+    {
+        get => _totalLabel ?? ReportText.Get("Toplam", Culture ?? CultureInfo.CurrentCulture);
+        set => _totalLabel = value;
+    }
+
+    /// <summary>PDF sayfa altı: <c>{0}</c> sayfa, <c>{1}</c> toplam sayfa; verilmezse <see cref="Culture"/> dilinde "Sayfa {0} / {1}".</summary>
+    [AllowNull]
+    public string PageLabel
+    {
+        get => _pageLabel ?? ReportText.Get("Sayfa {0} / {1}", Culture ?? CultureInfo.CurrentCulture);
+        set => _pageLabel = value;
+    }
+
+    /// <summary>Başlık boşsa ve raporun başlığı da yoksa kullanılan ad (<see cref="Culture"/> dilinde "Rapor").</summary>
+    internal string DefaultTitle => ReportText.Get("Rapor", Culture ?? CultureInfo.CurrentCulture);
 }
 
 /// <summary>

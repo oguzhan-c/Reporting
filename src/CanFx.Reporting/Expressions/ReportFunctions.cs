@@ -71,11 +71,19 @@ internal static class ReportFunctions
         new("format", 2, 2, [null, T], T, "Format(x, 'N2')", "Raporun kültürüyle biçimler (.NET biçim dizesi)", false),
     }.ToDictionary(f => f.Name, StringComparer.Ordinal);
 
-    /// <summary>Tasarımcı için: yerleşik + uygulamanın fonksiyonları.</summary>
+    /// <summary>
+    /// Tasarımcı için: yerleşik + uygulamanın fonksiyonları. Yazım ve açıklama arayüz dilindedir
+    /// (<see cref="ReportText"/>; uygulamanın fonksiyonları da kendi çevirilerini <see cref="ReportText.AddLanguage(string, IReadOnlyDictionary{string, string})"/> ile ekleyebilir).
+    /// </summary>
     public static IReadOnlyList<ReportFunctionInfo> Describe(IEnumerable<ReportFunction>? custom) =>
         All.Values
-            .Select(f => new ReportFunctionInfo(Display(f.Name), f.Signature, f.Returns, f.Description, f.Database))
-            .Concat((custom ?? []).Select(f => new ReportFunctionInfo(f.Name, f.Signature ?? f.Name + "(...)", f.ReturnType, f.Description ?? string.Empty, false)))
+            .Select(f => new ReportFunctionInfo(Display(f.Name), ReportText.Get(f.Signature), f.Returns, ReportText.Get(f.Description), f.Database))
+            .Concat((custom ?? []).Select(f => new ReportFunctionInfo(
+                f.Name,
+                f.Signature is null ? f.Name + "(...)" : ReportText.Get(f.Signature),
+                f.ReturnType,
+                f.Description is null ? string.Empty : ReportText.Get(f.Description),
+                false)))
             .OrderBy(f => f.Name, StringComparer.OrdinalIgnoreCase)
             .ToArray();
 
@@ -195,7 +203,7 @@ internal static class ReportFunctions
     public static string Limit(string text, ReportExpressionLimits limits) =>
         text.Length <= limits.MaxTextLength
             ? text
-            : throw new ReportDefinitionException($"İfadenin metin sonucu çok uzun ({text.Length:N0} karakter, sınır {limits.MaxTextLength:N0}).");
+            : throw new ReportDefinitionException(ReportText.Format("İfadenin metin sonucu çok uzun ({0:N0} karakter, sınır {1:N0}).", text.Length, limits.MaxTextLength));
 
     private static string? Format(object value, string? format, CultureInfo culture)
     {
@@ -205,7 +213,7 @@ internal static class ReportFunctions
         }
         catch (FormatException)
         {
-            throw new ReportDefinitionException($"Format: '{format}' geçerli bir biçim değil.");
+            throw new ReportDefinitionException(ReportText.Format("Format: '{0}' geçerli bir biçim değil.", format));
         }
     }
 

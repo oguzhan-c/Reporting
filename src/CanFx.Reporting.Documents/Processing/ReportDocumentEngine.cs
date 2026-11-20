@@ -23,24 +23,42 @@ public sealed class ReportDocumentEngine
     public ReportDocumentEngine(ReportEngineOptions? options = null) => _options = options ?? new ReportEngineOptions();
 
     /// <summary>Ham veriden belge üretir (parametreler çözülür, filtreler ve hesaplanmış alanlar burada uygulanır).</summary>
+    /// <param name="document">Rapor.</param>
+    /// <param name="data">Ham satırlar.</param>
+    /// <param name="parameters">Parametre değerleri.</param>
+    /// <param name="culture">
+    /// Basılacak dil ve kültür; boşsa raporun kültürü (<see cref="ReportDocument.Culture"/>), o da boşsa motorun kültürü.
+    /// Metinler raporun çevirilerinden (<see cref="ReportDocument.Translations"/>), biçimler bu kültürden.
+    /// </param>
     /// <exception cref="ReportDefinitionException">Rapor ya da parametre değeri geçersiz.</exception>
-    public PrintedDocument Render(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?>? parameters = null)
+    public PrintedDocument Render(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(data);
         ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions);
 
-        ReportDefinition definition = document.ToDefinition();
+        ReportEngineOptions options = OptionsFor(document, culture);
+        ReportDocument localized = document.Localize(options.Culture);
+        ReportDefinition definition = localized.ToDefinition();
         Dictionary<string, object?> values = ReportParameterResolver
-            .ResolveAsync(definition, parameters, _options, lookupMatches: null, lenient: false, CancellationToken.None)
+            .ResolveAsync(definition, parameters, options, lookupMatches: null, lenient: false, CancellationToken.None)
             .GetAwaiter().GetResult();
-        ReportDataSet filtered = new ReportEngine(_options).Filter(definition.Bind(values), data);
-        return RenderFiltered(document, filtered, values);
+        ReportDataSet filtered = new ReportEngine(options).Filter(definition.Bind(values), data);
+        return new Run(localized, filtered, values, options).Execute();
     }
 
     /// <summary>Süzülmüş satırlardan (hesaplanmış alanlar dahil) belge üretir; <see cref="IReportDocumentService"/> kullanır.</summary>
-    internal PrintedDocument RenderFiltered(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values) =>
-        new Run(document, data, values, _options).Execute();
+    internal PrintedDocument RenderFiltered(ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, CultureInfo? culture = null)
+    {
+        ReportEngineOptions options = OptionsFor(document, culture);
+        return new Run(document.Localize(options.Culture), data, values, options).Execute();
+    }
+
+    private ReportEngineOptions OptionsFor(ReportDocument document, CultureInfo? culture)
+    {
+        CultureInfo target = ReportDocumentLocalization.CultureOf(document, culture, _options.Culture);
+        return target.Equals(_options.Culture) ? _options : _options.WithCulture(target);
+    }
 
     // ================================================================ çalıştırma
 
@@ -93,6 +111,7 @@ public sealed class ReportDocumentEngine
             return new PrintedDocument(_pageWidth, _pageHeight, pages)
             {
                 Title = _document.Title,
+                Culture = _culture.Name,
                 Parameters = _values,
                 RowCount = rows.Count,
             };

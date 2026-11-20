@@ -126,7 +126,7 @@ internal static class ReportParameterResolver
             if (state.GetValueOrDefault(parameter.Name) == 2)
                 return;
             if (state.GetValueOrDefault(parameter.Name) == 1)
-                throw new ReportDefinitionException($"Parametreler birbirine döngüsel bağlı: {string.Join(" → ", path.Reverse().Append(parameter.Name))}.");
+                throw new ReportDefinitionException(ReportText.Format("Parametreler birbirine döngüsel bağlı: {0}.", string.Join(" → ", path.Reverse().Append(parameter.Name))));
 
             state[parameter.Name] = 1;
             path.Push(parameter.Name);
@@ -135,7 +135,7 @@ internal static class ReportParameterResolver
                 if (!string.Equals(dependency, parameter.Name, StringComparison.OrdinalIgnoreCase) && byName.TryGetValue(dependency, out ReportParameter? other))
                     Visit(other, path);
                 else if (string.Equals(dependency, parameter.Name, StringComparison.OrdinalIgnoreCase))
-                    throw new ReportDefinitionException($"'{parameter.Name}' parametresi kendine başvuruyor.");
+                    throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi kendine başvuruyor.", parameter.Name));
             }
 
             path.Pop();
@@ -163,7 +163,7 @@ internal static class ReportParameterResolver
         if (raw is System.Collections.IEnumerable list and not string)
         {
             if (!parameter.MultiValue)
-                throw new ReportDefinitionException($"'{parameter.DisplayName}' parametresi tek değer alır.");
+                throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi tek değer alır.", parameter.DisplayName));
             var values = new List<object?>();
             foreach (object? item in list)
             {
@@ -205,7 +205,7 @@ internal static class ReportParameterResolver
         };
 
         return converted ?? throw new ReportDefinitionException(
-            $"'{parameter.DisplayName}' parametresi: '{ReportValue.ToText(value, CultureInfo.InvariantCulture)}' {TypeName(parameter.Type)} değil.");
+            ReportText.Format("'{0}' parametresi: '{1}' {2} değil.", parameter.DisplayName, ReportValue.ToText(value, CultureInfo.InvariantCulture), TypeName(parameter.Type)));
     }
 
     /// <summary>Seçenek kaynağıyla denetim: verilen değerlerden kaynakta bulunanlar.</summary>
@@ -234,7 +234,7 @@ internal static class ReportParameterResolver
             if (definition.Parameters.Any(p => string.Equals(p.Name, key, StringComparison.OrdinalIgnoreCase)))
                 given[key] = value;
             else if (!lenient)
-                errors.Add($"'{key}' parametresi raporda yok.");
+                errors.Add(ReportText.Format("'{0}' parametresi raporda yok.", key));
         }
 
         Dictionary<string, ReportParameterBinding> types = Bindings(definition.Parameters);
@@ -278,14 +278,14 @@ internal static class ReportParameterResolver
             if (IsEmpty(value))
             {
                 if (!parameter.AllowNull)
-                    errors.Add($"'{parameter.DisplayName}' parametresi zorunlu.");
+                    errors.Add(ReportText.Format("'{0}' parametresi zorunlu.", parameter.DisplayName));
                 values[parameter.Name] = null;
                 continue;
             }
 
             IReadOnlyList<object?> list = AsList(value);
             if (parameter.MultiValue && list.Count > parameter.MaxValues)
-                errors.Add($"'{parameter.DisplayName}' parametresi en çok {parameter.MaxValues:N0} değer alır ({list.Count:N0} verildi).");
+                errors.Add(ReportText.Format("'{0}' parametresi en çok {1:N0} değer alır ({2:N0} verildi).", parameter.DisplayName, parameter.MaxValues, list.Count));
 
             if (parameter.ValidateValues && !lenient)
             {
@@ -298,7 +298,7 @@ internal static class ReportParameterResolver
                 if (allowed is not null && list.Where(v => !allowed.Any(a => ReportValue.AreEqual(a, v))).ToArray() is { Length: > 0 } invalid)
                 {
                     string shown = string.Join(", ", invalid.Take(5).Select(v => $"'{ReportValue.ToText(v, CultureInfo.InvariantCulture)}'"));
-                    errors.Add($"'{parameter.DisplayName}': {shown} geçerli seçeneklerden değil.");
+                    errors.Add(ReportText.Format("'{0}': {1} geçerli seçeneklerden değil.", parameter.DisplayName, shown));
                 }
             }
 
@@ -328,7 +328,7 @@ internal static class ReportParameterResolver
             }
             catch (ReportDefinitionException ex)
             {
-                throw new ReportDefinitionException($"'{parameter.DisplayName}' parametresinin varsayılanı hesaplanamadı: {ex.Message}");
+                throw new ReportDefinitionException(ReportText.Format("'{0}' parametresinin varsayılanı hesaplanamadı: {1}", parameter.DisplayName, ex.Message));
             }
 
             return Convert(parameter, value);
@@ -348,9 +348,9 @@ internal static class ReportParameterResolver
 
     private static string TypeName(ReportDataType type) => type switch
     {
-        ReportDataType.Number => "sayı",
-        ReportDataType.Date => "tarih (ör. 2026-01-31)",
+        ReportDataType.Number => ReportText.Get("sayı"),
+        ReportDataType.Date => ReportText.Get("tarih (ör. 2026-01-31)"),
         ReportDataType.Boolean => "true / false",
-        _ => "metin",
+        _ => ReportText.Get("metin"),
     };
 }
