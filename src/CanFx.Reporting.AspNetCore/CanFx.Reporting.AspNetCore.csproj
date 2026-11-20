@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <RootNamespace>CanFx.Reporting.AspNetCore</RootNamespace>
-    <Description>Raporlama HTTP uçları: veri kaynakları ve alanları, rapor çalıştırma, CSV/Excel/PDF dışa aktarma, kaydedilmiş raporlar. Yetki: ICurrentUser (yetki/rol), tenant: ICurrentTenant.</Description>
+    <Description>Raporlama HTTP uçları: veri kaynakları ve alanları, rapor çalıştırma, CSV/Excel/PDF dışa aktarma, kaydedilmiş raporlar, belge raporları (görüntüleyici sayfaları ve dışa aktarma). Yetki: ICurrentUser (yetki/rol), tenant: ICurrentTenant.</Description>
   </PropertyGroup>
 
   <ItemGroup>
@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <ProjectReference Include="..\CanFx.Reporting\CanFx.Reporting.csproj" />
+    <ProjectReference Include="..\CanFx.Reporting.Documents\CanFx.Reporting.Documents.csproj" />
+    <ProjectReference Include="..\CanFx.Reporting.Jobs\CanFx.Reporting.Jobs.csproj" />
     <ProjectReference Include="..\CanFx.Application.Abstractions\CanFx.Application.Abstractions.csproj" />
   </ItemGroup>
 

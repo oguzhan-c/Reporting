@@ -76,7 +76,7 @@ internal sealed class ReportingHost : IAsyncDisposable
 
     public HttpClient Client { get; }
 
-    public static async Task<ReportingHost> StartAsync(Action<CanReportingEndpointOptions>? configure = null)
+    public static async Task<ReportingHost> StartAsync(Action<CanReportingEndpointOptions>? configure = null, Action<CanReportingBuilder>? reporting = null)
     {
         CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("tr-TR");
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
@@ -90,7 +90,8 @@ internal sealed class ReportingHost : IAsyncDisposable
         builder.Services.AddAuthentication("Test").AddScheme<AuthenticationSchemeOptions, TestAuthHandler>("Test", null);
         builder.Services.AddAuthorization();
 
-        builder.Services.AddCanReporting(o => o.Culture = CultureInfo.GetCultureInfo("tr-TR"))
+        CanReportingBuilder reports = builder.Services.AddCanReporting(o => o.Culture = CultureInfo.GetCultureInfo("tr-TR"));
+        reports
             .AddSource("sales", _ => Sales.AsQueryable(), o =>
             {
                 o.Caption = "Satışlar";
@@ -104,6 +105,7 @@ internal sealed class ReportingHost : IAsyncDisposable
                 o.Permission = "reports.payroll";
                 o.DatabaseMode = false;
             });
+        reporting?.Invoke(reports);
 
         WebApplication app = builder.Build();
         app.UseRequestLocalization("tr-TR");

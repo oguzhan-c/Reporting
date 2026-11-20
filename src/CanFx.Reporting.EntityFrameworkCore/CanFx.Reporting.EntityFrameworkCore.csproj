@@ -2,11 +2,13 @@
 
   <PropertyGroup>
     <RootNamespace>CanFx.Reporting.EntityFrameworkCore</RootNamespace>
-    <Description>Kaydedilmiş raporlar için EF Core deposu ve tablo yapılandırması (SavedReports).</Description>
+    <Description>Raporlama için EF Core depoları ve tablo yapılandırması: kaydedilmiş raporlar (SavedReports), belge raporları (ReportDocuments), dışa aktarma işleri (ReportExports), abonelikler (ReportSubscriptions).</Description>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\CanFx.Reporting\CanFx.Reporting.csproj" />
+    <ProjectReference Include="..\CanFx.Reporting.Documents\CanFx.Reporting.Documents.csproj" />
+    <ProjectReference Include="..\CanFx.Reporting.Jobs\CanFx.Reporting.Jobs.csproj" />
   </ItemGroup>
 
   <ItemGroup>

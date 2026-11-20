@@ -23,11 +23,27 @@ public sealed class CanReportingEndpointOptions
 
     /// <summary>Kullanıcı başına en fazla kayıtlı rapor.</summary>
     public int MaxSavedReportsPerUser { get; set; } = 200;
+
+    /// <summary>
+    /// Belge raporlarını veritabanına kaydetmek / silmek (web tasarımcısı, tenant'a özel rapor) için yetki; boşsa yalnızca
+    /// <see cref="AdminRole"/>.
+    /// </summary>
+    public string? DesignPermission { get; set; }
+
+    /// <summary>Zamanlanmış gönderim (abonelik) oluşturmak için yetki; boşsa raporlamayı kullanan herkes.</summary>
+    public string? SubscribePermission { get; set; }
+
+    /// <summary>Bir abonelikte en fazla alıcı.</summary>
+    public int MaxSubscriptionRecipients { get; set; } = 20;
 }
 
 public sealed record ReportSourceDto(string Name, string Caption);
 
-public sealed record ReportSourceDetailDto(string Name, string Caption, IReadOnlyList<ReportField> Fields);
+public sealed record ReportSourceDetailDto(string Name, string Caption, IReadOnlyList<ReportField> Fields)
+{
+    /// <summary>Adıyla kullanılan ölçüler (anlam katmanı): tasarımcıda değer olarak seçilir.</summary>
+    public IReadOnlyList<ReportMetric> Metrics { get; init; } = [];
+}
 
 /// <param name="Definition">Rapor.</param>
 public sealed record ReportRunRequest(ReportDefinition Definition)
@@ -105,7 +121,7 @@ public sealed record SavedReportDto(
     DateTimeOffset UpdatedAt,
     ReportDefinition Definition);
 
-public static class ReportingEndpoints
+public static partial class ReportingEndpoints
 {
     /// <summary>
     /// Raporlama uçları (hepsi giriş ister):
@@ -116,6 +132,12 @@ public static class ReportingEndpoints
     /// <item><c>POST /validate</c>: tanımı denetler, tüm hataları döner (tasarımcı).</item>
     /// <item><c>POST /parameters/{name}/options</c>: parametrenin seçenekleri (kademeli: diğer parametrelerin değerleriyle).</item>
     /// <item><c>GET /functions</c>: ifade fonksiyonları (ifade editörü).</item>
+    /// <item><c>GET /documents</c>, <c>/documents/{name}</c>: belge raporları (<c>.cfxreport</c>); <c>POST /documents/{name}/pages</c>
+    /// sayfalar (görüntüleyici), <c>POST /documents/{name}/export</c> PDF / HTML / Excel / CSV; <c>PUT/DELETE /documents/{name}</c>
+    /// veritabanına kaydetme (tasarım yetkisiyle).</item>
+    /// <item><c>POST /exports</c>: kuyruklu dışa aktarma (büyük raporlar), <c>GET /exports/{id}</c> durum, <c>/file</c> dosya.</item>
+    /// <item><c>GET/POST /subscriptions</c>, <c>PUT/DELETE /subscriptions/{id}</c>: zamanlanmış e-posta gönderimi.</item>
+    /// <item><c>GET /dashboards</c>, <c>/dashboards/{name}</c>, <c>POST /dashboards/{name}/run</c>: gösterge panelleri.</item>
     /// <item><c>GET/POST /saved</c>, <c>GET/PUT/DELETE /saved/{id}</c>: kaydedilmiş raporlar (kendi + paylaşılan);
     /// <c>POST /saved/{id}/run</c>, <c>POST /saved/{id}/export</c>: parametrelerle çalıştırma.</item>
     /// </list>
@@ -151,7 +173,7 @@ public static class ReportingEndpoints
             var scope = new Scope(http, options);
             if (Source(scope, name, out IReportDataSource? source) is { } error)
                 return error;
-            return TypedResults.Ok(new ReportSourceDetailDto(source!.Name, source.Caption, source.Fields));
+            return TypedResults.Ok(new ReportSourceDetailDto(source!.Name, source.Caption, source.Fields) { Metrics = source.Metrics });
         });
 
         group.MapPost("/run", async (ReportRunRequest request, HttpContext http) =>
@@ -216,6 +238,9 @@ public static class ReportingEndpoints
         });
 
         MapSaved(group.MapGroup("/saved"), options);
+        MapDocuments(group.MapGroup("/documents"), options);
+        MapJobs(group, options);
+        MapDashboards(group.MapGroup("/dashboards"), options);
         return group;
     }
 
@@ -553,8 +578,12 @@ public static class ReportingEndpoints
             TenantId = (services.GetService<ICurrentTenant>() ?? NullCurrentTenant.Instance).Id?.ToString();
             Clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
             ReportingOptions = services.GetService<CanReportingOptions>() ?? new CanReportingOptions();
+            Jobs = services.GetService<CanFx.Reporting.Jobs.ReportJobOptions>();
             Access = new Access(User, options);
         }
+
+        /// <summary>Arka plan işlerinin ayarları (AddReportJobs çağrılmadıysa boş).</summary>
+        public CanFx.Reporting.Jobs.ReportJobOptions? Jobs { get; }
 
         public CanReportingOptions ReportingOptions { get; }
 
@@ -580,6 +609,10 @@ public static class ReportingEndpoints
         public bool CanUseReporting => user.IsAuthenticated && (IsAdmin || options.Permission is null || user.HasPermission(options.Permission));
 
         public bool CanShare => IsAdmin || options.SharePermission is null || user.HasPermission(options.SharePermission);
+
+        public bool CanSubscribe => CanUseReporting && (IsAdmin || options.SubscribePermission is null || user.HasPermission(options.SubscribePermission));
+
+        public bool CanDesign => CanUseReporting && (IsAdmin || (options.DesignPermission is { Length: > 0 } permission && user.HasPermission(permission)));
 
         public bool CanUse(IReportDataSource source) =>
             CanUseReporting && (IsAdmin || string.IsNullOrEmpty(source.Permission) || user.HasPermission(source.Permission));
