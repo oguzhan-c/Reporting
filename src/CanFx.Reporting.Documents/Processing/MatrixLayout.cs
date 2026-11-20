@@ -53,7 +53,11 @@ internal static class MatrixLayout
                     continue;
                 int last = spans.TryGetValue((r, c), out int end) ? end : c;
                 double cellWidth = lefts[last] + widths[last] - lefts[c];
-                elements.Add(Cell(matrix, line[c], c < grid.RowHeaderColumns, lefts[c], r * rowHeight, cellWidth, rowHeight, lineHeight, padding));
+                elements.Add(Cell(matrix, line[c], c < grid.RowHeaderColumns, lefts[c], r * rowHeight, cellWidth, rowHeight, lineHeight, padding) with
+                {
+                    RepeatGroup = 0,
+                    IsRepeatHeader = r < grid.HeaderRows, // bölünen tabloda başlık satırları her sayfada
+                });
             }
         }
 

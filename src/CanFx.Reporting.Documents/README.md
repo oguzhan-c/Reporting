@@ -25,7 +25,7 @@ ReportDocument (.cfxreport) ──► IReportDocumentService.RenderAsync
 
 | Klasör | İçerik |
 | --- | --- |
-| `Model/` | Rapor tanımı (`ReportDocument`, bantlar, gruplar, öğeler: metin, çizgi, dikdörtgen, matrix; biçimler, sayfa ayarları) ve `.cfxreport` JSON biçimi + denetimi |
+| `Model/` | Rapor tanımı (`ReportDocument`, bantlar, gruplar, öğeler: metin, çizgi, dikdörtgen, tablo, matrix; biçimler, sayfa ayarları) ve `.cfxreport` JSON biçimi + denetimi |
 | `Processing/` | Motor (`ReportDocumentEngine`: işleme, ölçme, sayfalama), sayfa sonunda bant bölme (`BandSplitter`), Matrix hücreleri (`MatrixLayout`), metin şablonu ve kaydırma, ifade ortamları |
 | `Output/` | Sayfalanmış belge (`PrintedDocument`: sayfalar ve konumlu öğeler, pt) ve HTML/PDF çıktısı |
 | `Localization/` | İçerik çevirisi: aynı raporu başka dilde basmak (`Localize`, `Translate`, `TranslatableTexts`) |

@@ -129,6 +129,30 @@ public static class ReportDocumentJson
                     }
                 }
 
+                if (item is TableItem table)
+                {
+                    if (table.Columns.Any(w => w <= 0))
+                        errors.Add(ReportText.Format("{0}: sütun genişlikleri pozitif olmalı.", owner));
+                    for (int r = 0; r < table.Rows.Count; r++)
+                    {
+                        for (int c = 0; c < table.Rows[r].Cells.Count; c++)
+                        {
+                            TableCell cell = table.Rows[r].Cells[c];
+                            string cellOwner = $"{owner}.Rows[{r}].Cells[{c}]";
+                            if (cell.ColSpan < 1)
+                                errors.Add(ReportText.Format("{0}: ColSpan en az 1 olmalı.", cellOwner));
+                            try
+                            {
+                                TextTemplate.Parse(cell.Text, scope.Full);
+                            }
+                            catch (ReportDefinitionException ex)
+                            {
+                                errors.Add($"{cellOwner}: {ex.Message}");
+                            }
+                        }
+                    }
+                }
+
                 if (item is MatrixItem matrix)
                 {
                     // Matrix raporun hesaplanmış alanlarını da kullanabilir; onların hataları yukarıda bir kez yazıldı.
@@ -148,9 +172,10 @@ public static class ReportDocumentJson
                 continue;
             foreach ((string name, ReportBand band) in document.Bands)
             {
-                foreach (TextItem text in band.Items.OfType<TextItem>())
+                foreach (string source in band.Items.OfType<TextItem>().Select(t => t.Text)
+                             .Concat(band.Items.OfType<TableItem>().SelectMany(t => t.Rows).SelectMany(r => r.Cells).Select(c => c.Text)))
                 {
-                    if (!texts.TryGetValue(text.Text, out string? translated))
+                    if (!texts.TryGetValue(source, out string? translated))
                         continue;
                     try
                     {

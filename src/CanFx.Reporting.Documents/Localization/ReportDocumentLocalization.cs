@@ -9,7 +9,7 @@ namespace CanFx.Reporting.Documents;
 /// (<c>"Toplam: {Sum([tutar])}"</c> → <c>"Total: {Sum([tutar])}"</c>), böylece çeviride ifadelerin yeri değişebilir.
 /// </summary>
 /// <remarks>
-/// Çevrilenler: başlık, metin öğeleri, Matrix başlıkları (grup ve değer adları), parametrelerin adı (Caption), açıklaması ve
+/// Çevrilenler: başlık, metin öğeleri, tablo hücreleri, Matrix başlıkları (grup ve değer adları), parametrelerin adı (Caption), açıklaması ve
 /// sabit seçeneklerinin adları.
 /// Sayı ve tarih biçimleri, ay/gün adları ve hazır etiketler (<c>(Boş)</c>, <c>Evet</c>) basılan dilin kültürüyle gelir.
 /// </remarks>
@@ -79,6 +79,10 @@ public static class ReportDocumentLocalization
         ReportItem Item(ReportItem item) => item switch
         {
             TextItem t => t with { Text = T(t.Text) },
+            TableItem t => t with
+            {
+                Rows = t.Rows.Select(r => r with { Cells = r.Cells.Select(c => c with { Text = T(c.Text) }).ToList() }).ToList(),
+            },
             MatrixItem m => m with
             {
                 Rows = m.Rows.Select(d => d with { Caption = Tn(d.Caption) }).ToList(),
@@ -148,6 +152,11 @@ public static class ReportDocumentLocalization
             {
                 if (item is TextItem text && TextTemplate.HasLiteralText(text.Text))
                     Add(text.Text);
+                if (item is TableItem table)
+                {
+                    foreach (TableCell cell in table.Rows.SelectMany(r => r.Cells).Where(c => TextTemplate.HasLiteralText(c.Text)))
+                        Add(cell.Text);
+                }
                 if (item is MatrixItem matrix)
                 {
                     foreach (string? caption in matrix.Rows.Select(d => d.Caption).Concat(matrix.Columns.Select(d => d.Caption)).Concat(matrix.Measures.Select(v => v.Caption)))

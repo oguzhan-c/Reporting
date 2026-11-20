@@ -294,6 +294,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(LineItem), "line")]
 [JsonDerivedType(typeof(RectangleItem), "rectangle")]
 [JsonDerivedType(typeof(MatrixItem), "matrix")]
+[JsonDerivedType(typeof(TableItem), "table")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -433,4 +434,71 @@ public sealed record MatrixItem : ReportItem
         ShowRowGrandTotal = ShowRowGrandTotal,
         ShowColumnGrandTotal = ShowColumnGrandTotal,
     };
+}
+
+/// <summary>
+/// Tablo (FastReport'taki Table): sabit sütunlar ve satırlar, hücrelerde metin şablonu (<see cref="TextItem.Text"/> gibi).
+/// Satırlar hücrelerin metnine göre büyür. <see cref="TableRow.Repeat"/> satırı bandın her satırı için tekrarlanır
+/// (ör. grup altlığında grubun kalemleri); <see cref="TableRow.Header"/> satırları tablo sayfalara bölününce her
+/// sayfada tekrar basılır.
+/// </summary>
+public sealed record TableItem : ReportItem
+{
+    /// <summary>Sütun genişlikleri (mm). Toplamı öğeden genişse orantılı daraltılır; boşsa sütunlar eşit bölünür.</summary>
+    public List<double> Columns { get; init; } = [];
+
+    public List<TableRow> Rows { get; init; } = [];
+
+    /// <summary>Yazı boyutu (pt).</summary>
+    public double FontSize { get; init; } = 9;
+
+    public string BorderColor { get; init; } = "#000000";
+
+    /// <summary>Hücre kenarlığı (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; } = 0.5;
+
+    /// <summary>Hücre iç boşluğu (mm).</summary>
+    public double Padding { get; init; } = 1;
+}
+
+/// <summary>Tablo satırı.</summary>
+public sealed record TableRow
+{
+    /// <summary>En az yükseklik (mm); hücrelerin metni sığmazsa satır büyür.</summary>
+    public double Height { get; init; } = 6;
+
+    /// <summary>Başlık satırı: tablo bölününce yeni sayfada tekrar basılır (tablonun başındaki satırlar).</summary>
+    public bool Header { get; init; }
+
+    /// <summary>Bandın her satırı için bir kez basılır (toplama fonksiyonları yine bandın bütün satırları üzerinde).</summary>
+    public bool Repeat { get; init; }
+
+    public string? Background { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public List<TableCell> Cells { get; init; } = [];
+}
+
+/// <summary>Tablo hücresi.</summary>
+public sealed record TableCell
+{
+    /// <summary>Metin şablonu: <c>{[product]}</c>, <c>Toplam: {Sum([amount])}</c>.</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>İfade değerlerinin biçimi (.NET biçim dizesi).</summary>
+    public string? Format { get; init; }
+
+    /// <summary>Kaç sütun kaplar.</summary>
+    public int ColSpan { get; init; } = 1;
+
+    public TextAlign? Align { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public string? Color { get; init; }
+
+    public string? Background { get; init; }
+
+    public bool WordWrap { get; init; } = true;
 }

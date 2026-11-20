@@ -33,7 +33,17 @@ public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Eleme
 [JsonDerivedType(typeof(PrintedText), "text")]
 [JsonDerivedType(typeof(PrintedLine), "line")]
 [JsonDerivedType(typeof(PrintedRectangle), "rectangle")]
-public abstract record PrintedElement(double X, double Y, double Width, double Height);
+public abstract record PrintedElement(double X, double Y, double Width, double Height)
+{
+    /// <summary>
+    /// Tablonun kimliği (bant içinde öğe sırası): sayfa sonunda bölünen tablo (Table, Matrix) yeni sayfada başlık
+    /// satırlarını tekrar basar. Yalnızca motorun içinde kullanılır, JSON'a yazılmaz.
+    /// </summary>
+    internal int? RepeatGroup { get; init; }
+
+    /// <summary>Tablonun tekrar basılan başlık hücresi.</summary>
+    internal bool IsRepeatHeader { get; init; }
+}
 
 /// <summary>Metin kutusu: satırlar kaydırılmış olarak gelir.</summary>
 public sealed record PrintedText(double X, double Y, double Width, double Height, IReadOnlyList<string> Lines) : PrintedElement(X, Y, Width, Height)

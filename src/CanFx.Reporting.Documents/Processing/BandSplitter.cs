@@ -64,8 +64,45 @@ internal static class BandSplitter
             }
         }
 
-        double restHeight = Math.Max(height - cut, rest.Count == 0 ? 0 : rest.Max(e => e.Y + e.Height));
+        double inserted = RepeatHeaders(elements, first, rest);
+        double restHeight = Math.Max(height - cut + inserted, rest.Count == 0 ? 0 : rest.Max(e => e.Y + e.Height));
         return new Split(first, cut, rest, restHeight, forced);
+    }
+
+    /// <summary>
+    /// Bölünen tablolar (Table, Matrix) sonraki parçada başlık satırlarıyla başlar: tablonun gövdesi kesimin iki yanında
+    /// da varsa başlık hücreleri kalan parçada tablonun en üstüne kopyalanır, altındaki öğeler başlık kadar aşağı itilir.
+    /// </summary>
+    /// <returns>Eklenen toplam yükseklik.</returns>
+    private static double RepeatHeaders(IReadOnlyList<PrintedElement> elements, List<PrintedElement> first, List<PrintedElement> rest)
+    {
+        var groups = first.Where(e => e is { RepeatGroup: not null, IsRepeatHeader: false }).Select(e => e.RepeatGroup!.Value)
+            .Intersect(rest.Where(e => e is { RepeatGroup: not null, IsRepeatHeader: false }).Select(e => e.RepeatGroup!.Value))
+            .ToArray();
+        double inserted = 0;
+        foreach (int group in groups)
+        {
+            // Başlık: bölmeden önceki öğelerde (önceki kopyalar dahil) bu tablonun en üstteki başlık hücreleri.
+            List<PrintedElement> headers = elements.Where(e => e.RepeatGroup == group && e.IsRepeatHeader).ToList();
+            if (headers.Count == 0)
+                continue;
+            double headerTop = headers.Min(e => e.Y);
+            double headerHeight = headers.Max(e => e.Y + e.Height) - headerTop;
+            double top = rest.Where(e => e.RepeatGroup == group).Min(e => e.Y);
+
+            for (int i = 0; i < rest.Count; i++)
+            {
+                if (rest[i].Y >= top - Tolerance)
+                    rest[i] = rest[i] with { Y = rest[i].Y + headerHeight };
+                else if (rest[i].Y + rest[i].Height > top + Tolerance)
+                    rest[i] = rest[i] with { Height = rest[i].Height + headerHeight }; // tabloyu saran arka plan da uzar
+            }
+
+            rest.AddRange(headers.Select(h => h with { Y = top + (h.Y - headerTop) }));
+            inserted += headerHeight;
+        }
+
+        return inserted;
     }
 
     /// <summary>

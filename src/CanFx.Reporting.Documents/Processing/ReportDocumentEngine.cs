@@ -266,7 +266,7 @@ public sealed class ReportDocumentEngine
                     foreach (PrintedElement part in parts)
                     {
                         if (part.Y + part.Height <= height + 0.01)
-                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y });
+                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y, RepeatGroup = part.RepeatGroup is null ? null : j });
                     }
 
                     continue;
@@ -360,6 +360,7 @@ public sealed class ReportDocumentEngine
             private readonly TextTemplate? _template;
             private readonly ReportStyle _style;
             private readonly ReportDefinition? _matrix;
+            private readonly TextTemplate[][]? _cells; // Table: satır → hücre şablonları
 
             // Matrix bir bant örneği için birkaç kez ölçülür (yerleştirme, grup yüksekliği, basma): sonuç satır kümesine göre saklanır.
             private readonly Dictionary<IReadOnlyList<object?[]>, ItemLayout> _matrices = new(ReferenceEqualityComparer.Instance);
@@ -379,6 +380,8 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is TableItem table)
+                    _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
             }
 
             public double X { get; }
@@ -391,7 +394,7 @@ public sealed class ReportDocumentEngine
 
             public ReportExpression? Visible { get; }
 
-            public bool UsesPageInfo => _template?.UsesPageInfo == true;
+            public bool UsesPageInfo => _template?.UsesPageInfo == true || _cells?.Any(r => r.Any(t => t.UsesPageInfo)) == true;
 
             public ItemLayout Layout(object?[] row, ReportEvaluationContext context)
             {
@@ -403,6 +406,8 @@ public sealed class ReportDocumentEngine
                         return new ItemLayout(new PrintedRectangle(X, Y, Width, DesignHeight) { Fill = rectangle.Fill, BorderColor = rectangle.BorderColor, BorderWidth = rectangle.BorderWidth }, null, DesignHeight);
                     case MatrixItem matrix:
                         return Matrix(matrix, context.Rows ?? _run._data.Rows);
+                    case TableItem table:
+                        return Table(table, row, context);
                 }
 
                 var text = (TextItem)_item;
@@ -454,6 +459,99 @@ public sealed class ReportDocumentEngine
                 _matrices[rows] = layout;
                 return layout;
             }
+
+            /// <summary>Tabloyu basar: satırlar sırayla, tekrarlanan satır bandın her satırı için; hücreler satırın yüksekliğinde.</summary>
+            private ItemLayout Table(TableItem table, object?[] row, ReportEvaluationContext context)
+            {
+                double[] widths = ColumnWidths(table, Width);
+                var lefts = new double[widths.Length];
+                for (int c = 1; c < widths.Length; c++)
+                    lefts[c] = lefts[c - 1] + widths[c - 1];
+
+                IReadOnlyList<object?[]> scope = context.Rows ?? _run._data.Rows;
+                var parts = new List<PrintedElement>();
+                double y = 0;
+                for (int r = 0; r < table.Rows.Count; r++)
+                {
+                    TableRow tableRow = table.Rows[r];
+                    if (tableRow.Repeat)
+                    {
+                        foreach (object?[] source in scope)
+                            y += TableRowCells(table, tableRow, _cells![r], source, context, widths, lefts, y, parts);
+                    }
+                    else
+                    {
+                        y += TableRowCells(table, tableRow, _cells![r], row, context, widths, lefts, y, parts);
+                    }
+                }
+
+                return new ItemLayout(null, parts, y);
+            }
+
+            private double TableRowCells(
+                TableItem table, TableRow tableRow, TextTemplate[] templates, object?[] row, ReportEvaluationContext context,
+                double[] widths, double[] lefts, double y, List<PrintedElement> parts)
+            {
+                double size = table.FontSize;
+                double padding = TextLayout.Millimeters(table.Padding);
+                double lineHeight = size * TextLayout.LineFactor;
+                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold)>();
+                int column = 0;
+                for (int i = 0; i < tableRow.Cells.Count && column < widths.Length; i++)
+                {
+                    TableCell cell = tableRow.Cells[i];
+                    int last = Math.Min(widths.Length, column + Math.Max(1, cell.ColSpan)) - 1;
+                    double width = lefts[last] + widths[last] - lefts[column];
+                    bool bold = cell.Bold ?? tableRow.Bold ?? tableRow.Header;
+                    string value = templates[i].Evaluate(row, context, v => _run.Format(v, cell.Format));
+                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), bold, size, cell.WordWrap), bold));
+                    column = last + 1;
+                }
+
+                double height = Math.Max(TextLayout.Millimeters(tableRow.Height), cells.Select(c => (c.Lines.Count * lineHeight) + (2 * padding)).DefaultIfEmpty(0).Max());
+                bool border = table.BorderWidth > 0;
+                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold) in cells)
+                {
+                    parts.Add(new PrintedText(x, y, width, height, lines)
+                    {
+                        FontSize = size,
+                        Bold = bold,
+                        Color = cell.Color ?? "#000000",
+                        Background = cell.Background ?? tableRow.Background,
+                        Align = cell.Align ?? TextAlign.Left,
+                        LineHeight = lineHeight,
+                        Padding = padding,
+                        BorderWidth = table.BorderWidth,
+                        BorderColor = table.BorderColor,
+                        BorderTop = border,
+                        BorderRight = border,
+                        BorderBottom = border,
+                        BorderLeft = border,
+                        RepeatGroup = 0,
+                        IsRepeatHeader = tableRow.Header,
+                    });
+                }
+
+                return height;
+            }
+        }
+
+        // ------------------------------------------------------------ Table
+
+        private static double[] ColumnWidths(TableItem table, double width)
+        {
+            int count = table.Columns.Count > 0 ? table.Columns.Count : Math.Max(1, table.Rows.Select(r => r.Cells.Sum(c => Math.Max(1, c.ColSpan))).DefaultIfEmpty(1).Max());
+            double[] widths = table.Columns.Count > 0
+                ? table.Columns.Select(TextLayout.Millimeters).ToArray()
+                : Enumerable.Repeat(width / count, count).ToArray();
+            double total = widths.Sum();
+            if (width > 0 && total > width)
+            {
+                for (int c = 0; c < widths.Length; c++)
+                    widths[c] *= width / total;
+            }
+
+            return widths;
         }
 
         /// <summary>Öğenin ölçüsü: tek öğe (<see cref="Element"/>) ya da öğenin içinde konumlu parçalar (<see cref="Parts"/>).</summary>
