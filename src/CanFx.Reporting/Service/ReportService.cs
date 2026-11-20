@@ -365,6 +365,19 @@ public sealed class CanReportingBuilder
     ///     .Hide("id", "tenantId"))
     /// </code>
     /// </example>
+    /// <summary>
+    /// Satır tipi <see cref="ReportSourceAttribute"/> ile işaretli kaynak: ad ve başlık işaretten alınır (Rider tasarımcısı
+    /// da aynı adı görür).
+    /// </summary>
+    /// <exception cref="InvalidOperationException"><typeparamref name="T"/> işaretli değil.</exception>
+    public CanReportingBuilder AddSource<T>(Func<IServiceProvider, IQueryable<T>> query, Action<ReportSourceOptions>? configure = null)
+        where T : class
+    {
+        ReportSourceAttribute attribute = typeof(T).GetCustomAttributes(typeof(ReportSourceAttribute), inherit: false).OfType<ReportSourceAttribute>().FirstOrDefault()
+            ?? throw new InvalidOperationException(ReportText.Format("{0} [ReportSource(\"ad\")] ile işaretli değil; adı verilerek ekle: AddSource(\"ad\", ...).", typeof(T).Name));
+        return AddSource(attribute.Name, query, configure);
+    }
+
     public CanReportingBuilder AddSource<T>(string name, Func<IServiceProvider, IQueryable<T>> query, Action<ReportSourceOptions>? configure = null)
         where T : class
     {

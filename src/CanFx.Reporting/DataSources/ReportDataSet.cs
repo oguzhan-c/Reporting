@@ -77,6 +77,13 @@ public sealed class ReportDataSet
     public static ReportDataSet From(IEnumerable<(string Name, ReportDataType Type)> fields, IEnumerable<object?[]> rows) =>
         new(fields.Select(f => new ReportField(f.Name, f.Type)).ToArray(), rows.ToArray());
 
+    /// <summary>Özelliğin alanı: ad camelCase, tip, <see cref="ReportFieldAttribute"/>'taki başlık ve biçim.</summary>
+    internal static ReportField Describe(PropertyInfo property)
+    {
+        ReportFieldAttribute? attribute = property.GetCustomAttribute<ReportFieldAttribute>();
+        return new ReportField(CamelCase(property.Name), ReportField.TypeOf(property.PropertyType)) { Caption = attribute?.Caption, Format = attribute?.Format };
+    }
+
     internal static string CamelCase(string name) =>
         string.IsNullOrEmpty(name) || char.IsLower(name[0]) ? name : char.ToLowerInvariant(name[0]) + name[1..];
 
@@ -90,6 +97,7 @@ public sealed class ReportDataSet
             PropertyInfo[] properties = typeof(T)
                 .GetProperties(BindingFlags.Public | BindingFlags.Instance)
                 .Where(p => p.CanRead && p.GetIndexParameters().Length == 0)
+                .Where(p => p.GetCustomAttribute<ReportFieldAttribute>()?.Hidden != true)
                 .ToArray();
 
             ParameterExpression item = Expression.Parameter(typeof(T), "item");
@@ -99,7 +107,7 @@ public sealed class ReportDataSet
             );
 
             return (
-                properties.Select(p => new ReportField(CamelCase(p.Name), ReportField.TypeOf(p.PropertyType))).ToArray(),
+                properties.Select(Describe).ToArray(),
                 Expression.Lambda<Func<T, object?[]>>(values, item).Compile()
             );
         }

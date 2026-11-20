@@ -199,6 +199,7 @@
   "tarih": "date",
   "tarih (ör. 2026-01-31)": "date (e.g. 2026-01-31)",
   "tarihle '{0}' yapılamaz (AddDays, AddMonths, DateDiffDay kullan)": "cannot use '{0}' with a date (use AddDays, AddMonths, DateDiffDay)",
+  "{0} [ReportSource(\"ad\")] ile işaretli değil; adı verilerek ekle: AddSource(\"ad\", ...).": "{0} is not marked with [ReportSource(\"name\")]; add it with a name: AddSource(\"name\", ...).",
   "{0} birden fazla kez tanımlı.": "{0} is defined more than once.",
   "{0} bu filtrede kullanılamaz.": "{0} cannot be used in this filter.",
   "{0} seçenek filtresi: {1}": "{0} option filter: {1}",

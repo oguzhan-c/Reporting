@@ -101,11 +101,15 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         Name = name;
         _query = query;
         _options = options ?? new ReportSourceOptions();
-        _visible = Properties.Where(p => !_options.IsHidden(p.Name) && !_options.IsHidden(ReportDataSet.CamelCase(p.Name))).ToArray();
-        Fields = _visible
-            .Select(p => _options.Describe(new ReportField(ReportDataSet.CamelCase(p.Name), ReportField.TypeOf(p.PropertyType))))
+        // Önce satır tipindeki işaretler ([ReportField]), sonra koddaki ayarlar (Field, Hide) geçerli.
+        _visible = Properties
+            .Where(p => p.GetCustomAttribute<ReportFieldAttribute>()?.Hidden != true)
+            .Where(p => !_options.IsHidden(p.Name) && !_options.IsHidden(ReportDataSet.CamelCase(p.Name)))
             .ToArray();
-        Caption = _options.Caption ?? name;
+        Fields = _visible
+            .Select(p => _options.Describe(ReportDataSet.Describe(p)))
+            .ToArray();
+        Caption = _options.Caption ?? typeof(T).GetCustomAttribute<ReportSourceAttribute>()?.Caption ?? name;
     }
 
     public string Name { get; }
