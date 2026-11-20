@@ -7,11 +7,58 @@ using CanFx.Reporting.Export;
 
 namespace CanFx.Reporting.Documents;
 
-/// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta) ve PDF.</summary>
+/// <summary>Belgenin dosya biçimi.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ReportDocumentFormat>))]
+public enum ReportDocumentFormat
+{
+    Pdf,
+    Html,
+    Xlsx,
+    Csv,
+}
+
+/// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel ve CSV.</summary>
 public static class ReportDocumentExporter
 {
+    /// <summary>Belgeyi istenen biçimde dosyaya çevirir.</summary>
+    /// <param name="document">Belge.</param>
+    /// <param name="format">Biçim.</param>
+    /// <param name="fonts">Belgeyi basan motorun yazı tipleri (PDF'e gömülür, HTML'e eklenir).</param>
+    /// <param name="created">PDF'in oluşturma zamanı.</param>
+    public static byte[] Export(PrintedDocument document, ReportDocumentFormat format, ReportFontCollection? fonts = null, DateTimeOffset? created = null) => format switch
+    {
+        ReportDocumentFormat.Pdf => ToPdf(document, created, fonts),
+        ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(document, fonts)),
+        ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(document),
+        ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(document),
+        _ => throw new ArgumentOutOfRangeException(nameof(format)),
+    };
+
+    public static string ContentType(ReportDocumentFormat format) => format switch
+    {
+        ReportDocumentFormat.Pdf => "application/pdf",
+        ReportDocumentFormat.Html => "text/html; charset=utf-8",
+        ReportDocumentFormat.Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        ReportDocumentFormat.Csv => "text/csv; charset=utf-8",
+        _ => "application/octet-stream",
+    };
+
+    public static string FileExtension(ReportDocumentFormat format) => format switch
+    {
+        ReportDocumentFormat.Pdf => ".pdf",
+        ReportDocumentFormat.Html => ".html",
+        ReportDocumentFormat.Xlsx => ".xlsx",
+        ReportDocumentFormat.Csv => ".csv",
+        _ => string.Empty,
+    };
+
     /// <summary>Tek başına açılabilen HTML sayfası: her sayfa bir kutu, öğeler mutlak konumlu (pt). Yazdırırken sayfa sonları korunur.</summary>
-    public static string ToHtml(PrintedDocument document)
+    /// <param name="document">Belge.</param>
+    /// <param name="fonts">
+    /// Belgenin yazı tipleri: verilirse kullanılan kesimler sayfaya gömülür (<c>@font-face</c>, base64), böylece satırlar PDF'teki
+    /// gibi kırılır. Verilmezse aile adı yazılır, tarayıcıda yoksa Helvetica/Arial.
+    /// </param>
+    public static string ToHtml(PrintedDocument document, ReportFontCollection? fonts = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var html = new StringBuilder();
@@ -23,8 +70,10 @@ public static class ReportDocumentExporter
             .Append("body{margin:0;background:#e9eaee;font-family:Helvetica,Arial,sans-serif}")
             .Append(".cfx-page{position:relative;overflow:hidden;background:#fff;margin:16pt auto;box-shadow:0 1pt 4pt rgba(0,0,0,.25)}")
             .Append(".cfx-page>div{position:absolute;box-sizing:border-box;overflow:hidden;white-space:pre}")
-            .Append("@media print{body{background:#fff}.cfx-page{margin:0;box-shadow:none;page-break-after:always}}")
-            .Append("</style></head><body>");
+            .Append("@media print{body{background:#fff}.cfx-page{margin:0;box-shadow:none;page-break-after:always}}");
+        if (fonts is not null)
+            AppendFontFaces(html, document, fonts);
+        html.Append("</style></head><body>");
 
         foreach (PrintedPage page in document.Pages)
         {
@@ -44,6 +93,8 @@ public static class ReportDocumentExporter
         {
             case PrintedText text:
                 var style = new StringBuilder(box);
+                if (FamilyName(text.FontFamily) is { } family)
+                    style.Append(";font-family:'").Append(family).Append("',Helvetica,Arial,sans-serif");
                 style.Append(CultureInfo.InvariantCulture, $";font-size:{N(text.FontSize)}pt;line-height:{N(text.LineHeight)}pt;padding:{N(text.Padding)}pt;color:{Color(text.Color)}");
                 if (text.Bold)
                     style.Append(";font-weight:bold");
@@ -81,6 +132,19 @@ public static class ReportDocumentExporter
                     $"<div style=\"left:{N(line.X)}pt;top:{N(line.Y)}pt;width:{N(length)}pt;height:0;border-top:{N(line.Thickness)}pt solid {Color(line.Color)};transform-origin:0 0;transform:rotate({N(angle)}deg)\"></div>");
                 break;
 
+            case PrintedPath path when path.Points.Count > 1:
+                // Grafik yolu: kutunun boyutunda SVG (birim pt)
+                html.Append(CultureInfo.InvariantCulture, $"<svg style=\"position:absolute;left:{N(path.X)}pt;top:{N(path.Y)}pt;overflow:visible\" width=\"{N(path.Width)}pt\" height=\"{N(path.Height)}pt\" viewBox=\"0 0 {N(path.Width)} {N(path.Height)}\"><path d=\"");
+                for (int i = 0; i < path.Points.Count; i++)
+                    html.Append(i == 0 ? 'M' : 'L').Append(N(path.Points[i].X)).Append(' ').Append(N(path.Points[i].Y)).Append(' ');
+                if (path.Closed)
+                    html.Append('Z');
+                html.Append("\" fill=\"").Append(path.Fill is null ? "none" : Color(path.Fill)).Append('"');
+                if (path.Stroke is not null && path.StrokeWidth > 0)
+                    html.Append(" stroke=\"").Append(Color(path.Stroke)).Append(CultureInfo.InvariantCulture, $"\" stroke-width=\"{N(path.StrokeWidth)}\" stroke-linejoin=\"round\"");
+                html.Append("/></svg>");
+                break;
+
             case PrintedRectangle rectangle:
                 html.Append("<div style=\"").Append(box);
                 if (rectangle.Fill is { } fill)
@@ -92,6 +156,27 @@ public static class ReportDocumentExporter
         }
     }
 
+    /// <summary>Kullanılan kesimler (aile, kalın, eğik) @font-face olarak: dosya base64.</summary>
+    private static void AppendFontFaces(StringBuilder html, PrintedDocument document, ReportFontCollection fonts)
+    {
+        var used = document.Pages.SelectMany(p => p.Elements).OfType<PrintedText>()
+            .Where(t => t.FontFamily is not null)
+            .Select(t => (Family: t.FontFamily!, t.Bold, t.Italic))
+            .Distinct();
+        foreach ((string family, bool bold, bool italic) in used)
+        {
+            if (FamilyName(family) is not { } name || fonts.Face(family, bold, italic) is not { } face)
+                continue;
+            html.Append("@font-face{font-family:'").Append(name).Append("';src:url(data:font/ttf;base64,")
+                .Append(Convert.ToBase64String(face.Data)).Append(") format('truetype');font-weight:")
+                .Append(bold ? "bold" : "normal").Append(";font-style:").Append(italic ? "italic" : "normal").Append('}');
+        }
+    }
+
+    /// <summary>CSS'e yazılabilir aile adı (harf, rakam, boşluk, - ve _); değilse yazılmaz.</summary>
+    private static string? FamilyName(string? family) =>
+        family is { Length: > 0 } && family.All(c => char.IsLetterOrDigit(c) || c is ' ' or '-' or '_') ? family : null;
+
     /// <summary>Renk yalnızca #RRGGBB olarak yazılır (stil enjeksiyonuna karşı).</summary>
     private static string Color(string? color)
     {
@@ -102,27 +187,32 @@ public static class ReportDocumentExporter
     private static string N(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// PDF (1.7, dış paket yok): standart Helvetica yazı tipleri (düz, kalın, eğik, kalın eğik), Türkçe harfler WinAnsi
-    /// üzerinde (pivot PDF'iyle aynı kodlama). Yazı tipi gömme ve tam Unicode Faz 2'de.
+    /// PDF (1.7, dış paket yok). Yazı tipi ailesi olan metinler (<see cref="PrintedText.FontFamily"/>) TrueType olarak
+    /// gömülür: yalnızca kullanılan glifler (alt küme), Type0 / Identity-H, ToUnicode (tam Unicode; metin kopyalanabilir).
+    /// Ailesi olmayanlar standart Helvetica (gömülmez; Türkçe harfler WinAnsi üzerinde).
     /// </summary>
-    public static byte[] ToPdf(PrintedDocument document, DateTimeOffset? created = null)
+    /// <param name="document">Belge.</param>
+    /// <param name="created">Oluşturma zamanı (bilgi sözlüğü).</param>
+    /// <param name="fonts">Belgeyi basan motorun yazı tipleri; verilmezse aileler Helvetica'ya düşer.</param>
+    public static byte[] ToPdf(PrintedDocument document, DateTimeOffset? created = null, ReportFontCollection? fonts = null)
     {
         ArgumentNullException.ThrowIfNull(document);
+        var embedded = new PdfFonts(fonts ?? ReportFontCollection.None);
         var pages = new List<string>(document.Pages.Count);
         foreach (PrintedPage page in document.Pages)
         {
             var content = new StringBuilder();
             foreach (PrintedElement element in page.Elements)
-                PdfElement(content, element, document.PageHeight);
+                PdfElement(content, element, document.PageHeight, embedded);
             pages.Add(content.ToString());
         }
 
         if (pages.Count == 0)
             pages.Add(string.Empty);
-        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow);
+        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded);
     }
 
-    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight)
+    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts)
     {
         // PDF'te başlangıç sol alt köşe: y = sayfa yüksekliği - üstten uzaklık.
         double Flip(double y) => pageHeight - y;
@@ -135,6 +225,30 @@ public static class ReportDocumentExporter
                 if (rectangle.BorderWidth > 0 && rectangle.BorderColor is { } border)
                     Rect(pdf, rectangle.X, Flip(rectangle.Y + rectangle.Height), rectangle.Width, rectangle.Height, border, fillOnly: false, rectangle.BorderWidth);
                 break;
+
+            case PrintedPath path when path.Points.Count > 1:
+            {
+                var d = new StringBuilder();
+                for (int i = 0; i < path.Points.Count; i++)
+                    d.Append(CultureInfo.InvariantCulture, $"{N(path.X + path.Points[i].X)} {N(Flip(path.Y + path.Points[i].Y))} {(i == 0 ? "m" : "l")} ");
+                if (path.Closed)
+                    d.Append("h ");
+                bool filled = path.Fill is not null;
+                bool stroked = path.Stroke is not null && path.StrokeWidth > 0;
+                if (!filled && !stroked)
+                    break;
+                pdf.Append("q 1 J 1 j ");
+                if (filled)
+                {
+                    (double r, double g, double b) = TextLayout.Rgb(path.Fill);
+                    pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} rg ");
+                }
+
+                if (stroked)
+                    Stroke(pdf, path.Stroke!, path.StrokeWidth);
+                pdf.Append(d).Append(filled && stroked ? "B" : filled ? "f" : "S").Append(" Q\n");
+                break;
+            }
 
             case PrintedLine line:
                 Stroke(pdf, line.Color, line.Thickness);
@@ -159,18 +273,20 @@ public static class ReportDocumentExporter
                     // Kutu dışına taşan metin kesilir.
                     pdf.Append("q ").Append(CultureInfo.InvariantCulture, $"{N(text.X)} {N(Flip(text.Y + text.Height))} {N(text.Width)} {N(text.Height)} re W n\n");
                     (double r, double g, double b) = TextLayout.Rgb(text.Color);
-                    string font = (text.Bold, text.Italic) switch
+                    EmbeddedFont? embedded = fonts.For(text);
+                    string font = embedded?.Resource ?? (text.Bold, text.Italic) switch
                     {
                         (true, true) => "F4",
                         (true, false) => "F2",
                         (false, true) => "F3",
                         _ => "F1",
                     };
+                    double ascent = embedded?.AscentRatio ?? 0.8;
 
                     for (int i = 0; i < text.Lines.Count; i++)
                     {
-                        string content = PdfFont.Prepare(text.Lines[i]);
-                        double width = PdfFont.Width(content, text.Bold, text.FontSize);
+                        string content = embedded is null ? PdfFont.Prepare(text.Lines[i]) : text.Lines[i];
+                        double width = embedded?.Face.Width(content, text.FontSize) ?? PdfFont.Width(content, text.Bold, text.FontSize);
                         double x = text.Align switch
                         {
                             TextAlign.Center => text.X + ((text.Width - width) / 2),
@@ -179,9 +295,9 @@ public static class ReportDocumentExporter
                         };
 
                         // Taban çizgisi: satırın üstünden yazı boyutunun ~%80'i (Helvetica'nın yükselişi) + satır aralığının yarısı.
-                        double baseline = top + (i * text.LineHeight) + ((text.LineHeight - text.FontSize) / 2) + (text.FontSize * 0.8);
+                        double baseline = top + (i * text.LineHeight) + ((text.LineHeight - text.FontSize) / 2) + (text.FontSize * ascent);
                         pdf.Append(CultureInfo.InvariantCulture, $"BT /{font} {N(text.FontSize)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(Flip(baseline))} Td ")
-                            .Append(PdfString(content)).Append(" Tj ET\n");
+                            .Append(embedded is null ? PdfString(content) : embedded.Encode(content)).Append(" Tj ET\n");
                     }
 
                     pdf.Append("Q\n");
@@ -238,7 +354,7 @@ public static class ReportDocumentExporter
     }
 
     /// <summary>Nesneler, çapraz başvuru tablosu ve trailer.</summary>
-    private static byte[] PdfFile(List<string> pages, double width, double height, string title, DateTimeOffset created)
+    private static byte[] PdfFile(List<string> pages, double width, double height, string title, DateTimeOffset created, PdfFonts embedded)
     {
         using var output = new MemoryStream();
         var offsets = new List<long> { 0 };
@@ -253,12 +369,12 @@ public static class ReportDocumentExporter
             Write($"{number} 0 obj\n{body}\nendobj\n");
         }
 
-        void Stream(int number, byte[] data)
+        void Stream(int number, byte[] data, string extra = "")
         {
             while (offsets.Count <= number)
                 offsets.Add(0);
             offsets[number] = output.Position;
-            Write($"{number} 0 obj\n<< /Length {data.Length} /Filter /FlateDecode >>\nstream\n");
+            Write($"{number} 0 obj\n<< /Length {data.Length} /Filter /FlateDecode{extra} >>\nstream\n");
             output.Write(data);
             Write("\nendstream\nendobj\n");
         }
@@ -267,7 +383,8 @@ public static class ReportDocumentExporter
 
         const int catalog = 1, pagesObject = 2, info = 3, firstFont = 4; // 4 yazı tipi: 4-7
         string[] fonts = ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"];
-        int firstPage = firstFont + fonts.Length;
+        int firstEmbedded = firstFont + fonts.Length; // gömülü yazı tipi başına 5 nesne
+        int firstPage = firstEmbedded + (embedded.Used.Count * 5);
         string kids = string.Join(' ', Enumerable.Range(0, pages.Count).Select(i => $"{firstPage + (i * 2)} 0 R"));
 
         Object(catalog, $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
@@ -276,8 +393,12 @@ public static class ReportDocumentExporter
         for (int f = 0; f < fonts.Length; f++)
             Object(firstFont + f, $"<< /Type /Font /Subtype /Type1 /BaseFont /{fonts[f]} /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences {PdfFont.Differences} >> >>");
 
+        for (int e = 0; e < embedded.Used.Count; e++)
+            WriteEmbedded(embedded.Used[e], firstEmbedded + (e * 5), Object, Stream);
+
         string mediaBox = $"[0 0 {N(width)} {N(height)}]";
-        string resources = string.Join(' ', fonts.Select((_, f) => $"/F{f + 1} {firstFont + f} 0 R"));
+        string resources = string.Join(' ', fonts.Select((_, f) => $"/F{f + 1} {firstFont + f} 0 R")
+            .Concat(embedded.Used.Select((font, e) => $"/{font.Resource} {firstEmbedded + (e * 5)} 0 R")));
         for (int i = 0; i < pages.Count; i++)
         {
             int page = firstPage + (i * 2);
@@ -294,6 +415,123 @@ public static class ReportDocumentExporter
         table.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {offsets.Count} /Root {catalog} 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF\n");
         Write(table.ToString());
         return output.ToArray();
+    }
+
+    /// <summary>
+    /// Gömülü TrueType: Type0 (Identity-H) → CIDFontType2 (genişlikler /W, CIDToGIDMap /Identity) → FontDescriptor →
+    /// FontFile2 (alt küme) ve ToUnicode CMap.
+    /// </summary>
+    private static void WriteEmbedded(EmbeddedFont font, int first, Action<int, string> obj, Action<int, byte[], string> stream)
+    {
+        TrueTypeFont face = font.Face;
+        int type0 = first, cid = first + 1, descriptor = first + 2, file = first + 3, toUnicode = first + 4;
+        byte[] subset = face.Subset(font.Glyphs.Keys);
+        string baseFont = $"{SubsetTag(font)}+{face.PostScriptName}";
+        double scale = 1000.0 / face.UnitsPerEm;
+        string W(int glyph) => N(face.Advance(glyph) * scale);
+
+        obj(type0, $"<< /Type /Font /Subtype /Type0 /BaseFont /{baseFont} /Encoding /Identity-H /DescendantFonts [{cid} 0 R] /ToUnicode {toUnicode} 0 R >>");
+        string widths = string.Join(' ', font.Glyphs.Keys.Select(g => $"{g} [{W(g)}]"));
+        obj(cid, $"<< /Type /Font /Subtype /CIDFontType2 /BaseFont /{baseFont} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor {descriptor} 0 R /DW {W(0)} /W [{widths}] /CIDToGIDMap /Identity >>");
+        int flags = 32 | (face.IsItalic || face.ItalicAngle != 0 ? 64 : 0);
+        obj(descriptor, string.Create(CultureInfo.InvariantCulture,
+            $"<< /Type /FontDescriptor /FontName /{baseFont} /Flags {flags} /FontBBox [{N(face.XMin * scale)} {N(face.YMin * scale)} {N(face.XMax * scale)} {N(face.YMax * scale)}] /ItalicAngle {N(face.ItalicAngle)} /Ascent {N(face.Ascender * scale)} /Descent {N(face.Descender * scale)} /CapHeight {N(face.CapHeight * scale)} /StemV {(face.IsBold ? 120 : 80)} /FontFile2 {file} 0 R >>"));
+        stream(file, Compress(subset), $" /Length1 {subset.Length}");
+        stream(toUnicode, Compress(Encoding.ASCII.GetBytes(ToUnicode(font))), string.Empty);
+    }
+
+    /// <summary>Glif → Unicode eşlemesi (metin seçme, kopyalama, arama).</summary>
+    private static string ToUnicode(EmbeddedFont font)
+    {
+        var cmap = new StringBuilder()
+            .Append("/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n")
+            .Append("/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n")
+            .Append("/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n")
+            .Append("1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+        var entries = font.Glyphs.Where(p => p.Key > 0).ToList();
+        for (int start = 0; start < entries.Count; start += 100)
+        {
+            List<KeyValuePair<int, int>> block = entries.GetRange(start, Math.Min(100, entries.Count - start));
+            cmap.Append(CultureInfo.InvariantCulture, $"{block.Count} beginbfchar\n");
+            foreach ((int glyph, int codePoint) in block)
+            {
+                cmap.Append(CultureInfo.InvariantCulture, $"<{glyph:X4}> <");
+                foreach (char c in char.ConvertFromUtf32(codePoint))
+                    cmap.Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+                cmap.Append(">\n");
+            }
+
+            cmap.Append("endbfchar\n");
+        }
+
+        return cmap.Append("endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n").ToString();
+    }
+
+    /// <summary>Alt küme etiketi: altı büyük harf (gliflerden; aynı alt küme aynı etiketi alır).</summary>
+    private static string SubsetTag(EmbeddedFont font)
+    {
+        uint hash = 2166136261;
+        foreach (char c in font.Face.PostScriptName)
+            hash = unchecked((hash ^ c) * 16777619);
+        foreach (int glyph in font.Glyphs.Keys)
+            hash = unchecked((hash ^ (uint)glyph) * 16777619);
+        var tag = new char[6];
+        for (int i = 0; i < 6; i++)
+        {
+            tag[i] = (char)('A' + (hash % 26));
+            hash /= 26;
+        }
+
+        return new string(tag);
+    }
+
+    /// <summary>Belgede kullanılan gömülü yazı tipleri (kesim başına bir tane; kaynak adı /E1, /E2 ...).</summary>
+    private sealed class PdfFonts(ReportFontCollection fonts)
+    {
+        private readonly Dictionary<TrueTypeFont, EmbeddedFont> _faces = new();
+
+        public List<EmbeddedFont> Used { get; } = [];
+
+        public EmbeddedFont? For(PrintedText text)
+        {
+            if (fonts.Face(text.FontFamily, text.Bold, text.Italic) is not { } face)
+                return null;
+            if (!_faces.TryGetValue(face, out EmbeddedFont? font))
+            {
+                font = new EmbeddedFont(face, $"E{Used.Count + 1}");
+                _faces[face] = font;
+                Used.Add(font);
+            }
+
+            return font;
+        }
+    }
+
+    private sealed class EmbeddedFont(TrueTypeFont face, string resource)
+    {
+        public TrueTypeFont Face => face;
+
+        public string Resource => resource;
+
+        /// <summary>Kullanılan glifler → karakter (ToUnicode).</summary>
+        public SortedDictionary<int, int> Glyphs { get; } = new();
+
+        /// <summary>Taban çizgisinin yazı boyutuna oranı (yükseliş / (yükseliş + iniş)).</summary>
+        public double AscentRatio => face.Ascender - face.Descender > 0 ? (double)face.Ascender / (face.Ascender - face.Descender) : 0.8;
+
+        /// <summary>Metin → glif numaraları (iki bayt, onaltılık).</summary>
+        public string Encode(string text)
+        {
+            var hex = new StringBuilder("<");
+            foreach (Rune rune in text.EnumerateRunes())
+            {
+                int glyph = face.GlyphId(rune.Value);
+                Glyphs.TryAdd(glyph, rune.Value);
+                hex.Append(glyph.ToString("X4", CultureInfo.InvariantCulture));
+            }
+
+            return hex.Append('>').ToString();
+        }
     }
 
     private static byte[] Compress(byte[] data)

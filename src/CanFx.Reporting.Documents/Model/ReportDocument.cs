@@ -17,7 +17,16 @@ public sealed class ReportDocument
     /// <summary>Raporun adı (kayıtlı raporlarda anahtar: <c>Fatura</c>).</summary>
     public string? Name { get; set; }
 
+    /// <summary>Veritabanında saklanan raporun sürümü (gömülüde 0); önbellek anahtarında.</summary>
+    internal int StoredVersion { get; set; }
+
     public string? Title { get; set; }
+
+    /// <summary>
+    /// Varsayılan yazı tipi ailesi (<see cref="ReportFontCollection"/>'a eklenmiş ad, ör. <c>Noto Sans</c>); boşsa ya da
+    /// eklenmemişse standart Helvetica. Biçim ve öğe kendi ailesini seçebilir.
+    /// </summary>
+    public string? Font { get; set; }
 
     /// <summary>
     /// Raporun dili ve biçim kültürü (<c>tr-TR</c>, <c>en-US</c>): sayı/tarih biçimleri, ay adları, hazır etiketler.
@@ -286,6 +295,9 @@ public sealed record ReportStyle
 
     /// <summary>İç boşluk (mm).</summary>
     public double? Padding { get; init; }
+
+    /// <summary>Yazı tipi ailesi (<see cref="ReportFontCollection"/>).</summary>
+    public string? FontFamily { get; init; }
 }
 
 /// <summary>Bant öğesi (konum bandın sol üst köşesine göre, mm).</summary>
@@ -296,6 +308,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(MatrixItem), "matrix")]
 [JsonDerivedType(typeof(TableItem), "table")]
 [JsonDerivedType(typeof(SubreportItem), "subreport")]
+[JsonDerivedType(typeof(ChartItem), "chart")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -313,6 +326,23 @@ public abstract record ReportItem
 
     /// <summary>Adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
     public string? Style { get; init; }
+
+    /// <summary>
+    /// Biçimlendirme kuralları (DevExpress'teki Formatting Rules): koşulu doğru olan kuralın biçimi öğenin kendi
+    /// değerlerinin önüne geçer; birden çok kural tutarsa sonraki öncekini ezer. Yalnızca metin öğelerinde uygulanır.
+    /// Tek/çift satır: <c>RowNumber() % 2 = 0</c>.
+    /// </summary>
+    public List<FormattingRule> Rules { get; init; } = [];
+}
+
+/// <summary>Biçimlendirme kuralı: <see cref="Condition"/> doğruysa <see cref="Style"/> uygulanır.</summary>
+public sealed record FormattingRule
+{
+    /// <summary>Koşul (ifade; toplama fonksiyonları ve <c>RowNumber()</c> kullanılabilir): <c>[amount] &gt; 1000</c>.</summary>
+    public string Condition { get; init; } = string.Empty;
+
+    /// <summary>Uygulanacak adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
+    public string Style { get; init; } = string.Empty;
 }
 
 /// <summary>
@@ -334,6 +364,9 @@ public sealed record TextItem : ReportItem
 
     /// <summary>Satır kaydırma; kapalıysa tek satır, taşan kısım kesilir.</summary>
     public bool WordWrap { get; init; } = true;
+
+    /// <summary>Yazı tipi ailesi; boşsa biçimin, o da boşsa raporun (<see cref="ReportDocument.Font"/>).</summary>
+    public string? FontFamily { get; init; }
 
     public double? FontSize { get; init; }
 
@@ -453,6 +486,9 @@ public sealed record TableItem : ReportItem
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 9;
 
+    /// <summary>Yazı tipi ailesi; boşsa raporun (<see cref="ReportDocument.Font"/>).</summary>
+    public string? FontFamily { get; init; }
+
     public string BorderColor { get; init; } = "#000000";
 
     /// <summary>Hücre kenarlığı (pt); 0 yok.</summary>
@@ -524,4 +560,72 @@ public sealed record SubreportItem : ReportItem
 
     /// <summary>Alt raporun parametreleri ← ana raporun ifadeleri (ana satırda hesaplanır; toplama fonksiyonları kullanılabilir).</summary>
     public Dictionary<string, string> Parameters { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Grafik türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartKind>))]
+public enum ChartKind
+{
+    /// <summary>Dikey sütunlar.</summary>
+    Column,
+
+    /// <summary>Yatay çubuklar.</summary>
+    Bar,
+
+    Line,
+
+    Area,
+
+    Pie,
+
+    Doughnut,
+}
+
+/// <summary>
+/// Grafik (vektör: HTML'de SVG, PDF'te yol çizimi). Bandın satırları (grup altlığında grubun, rapor altlığında hepsi)
+/// <see cref="Category"/> değerine göre gruplanır; her serinin <see cref="ChartSeries.Value"/> ifadesi grubun satırları
+/// üzerinde toplanır (<c>Sum([tutar])</c>). Kategoriler satırların sırasıyla gelir (raporun sıralaması).
+/// </summary>
+public sealed record ChartItem : ReportItem
+{
+    public ChartKind Kind { get; init; } = ChartKind.Column;
+
+    /// <summary>Kategori ifadesi (satır başına): <c>[category]</c>, <c>Year([orderDate])</c>.</summary>
+    public string Category { get; init; } = string.Empty;
+
+    /// <summary>Kategorinin biçimi (.NET biçim dizesi).</summary>
+    public string? CategoryFormat { get; init; }
+
+    /// <summary>Seriler; boşsa tek seri: <c>Count()</c>. Pasta ve halkada yalnızca ilk seri.</summary>
+    public List<ChartSeries> Series { get; init; } = [];
+
+    public string? Title { get; init; }
+
+    /// <summary>Gösterge (birden çok seride ya da pastada).</summary>
+    public bool ShowLegend { get; init; } = true;
+
+    /// <summary>Değerler grafiğin üstünde (pastada yüzde).</summary>
+    public bool ShowValues { get; init; }
+
+    /// <summary>Değer biçimi (eksen ve etiketler); boşsa ölçeğe göre.</summary>
+    public string? Format { get; init; }
+
+    /// <summary>En çok kategori (fazlası atılır; sıralamayla "ilk N" yapılır).</summary>
+    public int MaxCategories { get; init; } = 30;
+
+    /// <summary>Yazı boyutu (pt).</summary>
+    public double FontSize { get; init; } = 7;
+}
+
+/// <summary>Grafik serisi.</summary>
+public sealed record ChartSeries
+{
+    /// <summary>Toplama ifadesi: <c>Sum([amount])</c>, <c>Count()</c>, <c>Avg([price])</c>.</summary>
+    public string Value { get; init; } = "Count()";
+
+    /// <summary>Göstergedeki adı; boşsa ifade.</summary>
+    public string? Caption { get; init; }
+
+    /// <summary>Renk (#RRGGBB); boşsa paletten.</summary>
+    public string? Color { get; init; }
 }

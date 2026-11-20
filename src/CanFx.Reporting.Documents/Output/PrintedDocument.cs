@@ -33,6 +33,7 @@ public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Eleme
 [JsonDerivedType(typeof(PrintedText), "text")]
 [JsonDerivedType(typeof(PrintedLine), "line")]
 [JsonDerivedType(typeof(PrintedRectangle), "rectangle")]
+[JsonDerivedType(typeof(PrintedPath), "path")]
 public abstract record PrintedElement(double X, double Y, double Width, double Height)
 {
     /// <summary>
@@ -42,12 +43,27 @@ public abstract record PrintedElement(double X, double Y, double Width, double H
     internal int? RepeatGroup { get; init; }
 
     /// <summary>Tablonun tekrar basılan başlık hücresi.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool IsRepeatHeader { get; init; }
+
+    /// <summary>Sayfa başlığı ya da altlığından (Excel / CSV'de her sayfada tekrarlanmaz).</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool IsPageBand { get; init; }
+
+    /// <summary>Grafiğin parçası (eksen etiketi, gösterge): Excel / CSV'ye alınmaz.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool IsDecoration { get; init; }
 }
 
 /// <summary>Metin kutusu: satırlar kaydırılmış olarak gelir.</summary>
 public sealed record PrintedText(double X, double Y, double Width, double Height, IReadOnlyList<string> Lines) : PrintedElement(X, Y, Width, Height)
 {
+    /// <summary>Yazı tipi ailesi (<see cref="ReportFontCollection"/>); boşsa Helvetica. Satırlar bu ailenin ölçüleriyle kaydırıldı.</summary>
+    public string? FontFamily { get; init; }
+
     public double FontSize { get; init; } = 9;
 
     public bool Bold { get; init; }
@@ -97,3 +113,22 @@ public sealed record PrintedRectangle(double X, double Y, double Width, double H
 
     public double BorderWidth { get; init; }
 }
+
+/// <summary>Noktası (pt), yolun kutusuna göre.</summary>
+public readonly record struct PrintedPoint(double X, double Y);
+
+/// <summary>Çoklu çizgi ya da çokgen (grafikler): noktalar kutunun sol üst köşesine göre.</summary>
+public sealed record PrintedPath(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
+{
+    public IReadOnlyList<PrintedPoint> Points { get; init; } = [];
+
+    /// <summary>Son nokta ilkine bağlanır (çokgen).</summary>
+    public bool Closed { get; init; }
+
+    public string? Fill { get; init; }
+
+    public string? Stroke { get; init; }
+
+    public double StrokeWidth { get; init; } = 1;
+}
+

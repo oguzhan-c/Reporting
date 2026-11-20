@@ -19,8 +19,15 @@ namespace CanFx.Reporting.Documents;
 public sealed class ReportDocumentEngine
 {
     private readonly ReportEngineOptions _options;
+    private readonly ReportFontCollection _fonts;
 
-    public ReportDocumentEngine(ReportEngineOptions? options = null) => _options = options ?? new ReportEngineOptions();
+    /// <param name="options">Kültür, sınırlar, fonksiyonlar.</param>
+    /// <param name="fonts">TrueType yazı tipleri (<see cref="ReportDocument.Font"/>); yoksa yalnızca Helvetica.</param>
+    public ReportDocumentEngine(ReportEngineOptions? options = null, ReportFontCollection? fonts = null)
+    {
+        _options = options ?? new ReportEngineOptions();
+        _fonts = fonts ?? ReportFontCollection.None;
+    }
 
     /// <summary>Ham veriden belge üretir (parametreler çözülür, filtreler ve hesaplanmış alanlar burada uygulanır).</summary>
     /// <param name="document">Rapor.</param>
@@ -51,7 +58,7 @@ public sealed class ReportDocumentEngine
             .ResolveAsync(definition, parameters, options, lookupMatches: null, lenient: false, CancellationToken.None)
             .GetAwaiter().GetResult();
         ReportDataSet filtered = new ReportEngine(options).Filter(definition.Bind(values), data);
-        return new Run(localized, filtered, values, options, sources).Execute();
+        return new Run(localized, filtered, values, options, sources, _fonts).Execute();
     }
 
     /// <summary>Süzülmüş satırlardan (hesaplanmış alanlar dahil) belge üretir; <see cref="IReportDocumentService"/> kullanır.</summary>
@@ -59,7 +66,7 @@ public sealed class ReportDocumentEngine
         ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, CultureInfo? culture = null, ReportDocumentSources? sources = null)
     {
         ReportEngineOptions options = OptionsFor(document, culture);
-        return new Run(document.Localize(options.Culture), data, values, options, sources ?? new ReportDocumentSources()).Execute();
+        return new Run(document.Localize(options.Culture), data, values, options, sources ?? new ReportDocumentSources(), _fonts).Execute();
     }
 
     private ReportEngineOptions OptionsFor(ReportDocument document, CultureInfo? culture)
@@ -81,6 +88,7 @@ public sealed class ReportDocumentEngine
         private readonly Dictionary<ReportBand, CompiledBand> _bands = new(ReferenceEqualityComparer.Instance);
         private readonly object?[] _emptyRow;
         private readonly ReportDocumentSources _sources;
+        private readonly ReportFontCollection _fonts;
         private readonly int _depth; // alt rapor derinliği (ana rapor 0)
         private readonly double? _contentWidth; // alt raporda öğenin genişliği
 
@@ -93,8 +101,9 @@ public sealed class ReportDocumentEngine
 
         public Run(
             ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options,
-            ReportDocumentSources sources, int depth = 0, double? contentWidth = null)
+            ReportDocumentSources sources, ReportFontCollection fonts, int depth = 0, double? contentWidth = null)
         {
+            _fonts = fonts;
             if (depth > ReportDocumentSources.MaxDepth)
                 throw new ReportDefinitionException(ReportText.Format("Alt raporlar çok derin iç içe (sınır {0}): rapor kendini çağırıyor olabilir.", ReportDocumentSources.MaxDepth));
             _sources = sources;
@@ -114,6 +123,18 @@ public sealed class ReportDocumentEngine
             _left = TextLayout.Millimeters(document.Page.MarginLeft);
             _top = TextLayout.Millimeters(document.Page.MarginTop);
             _bottom = _pageHeight - TextLayout.Millimeters(document.Page.MarginBottom);
+        }
+
+        /// <summary>
+        /// Metin ölçüsü: ailenin (yoksa raporun varsayılanı) TrueType ölçüleri; aile eklenmemişse Helvetica. İkinci değer
+        /// basılan aile (Helvetica için boş).
+        /// </summary>
+        internal (Func<string, double> Measure, string? Family) Measurer(string? family, bool bold, bool italic, double size)
+        {
+            string? name = string.IsNullOrWhiteSpace(family) ? _document.Font : family;
+            if (_fonts.Face(name, bold, italic) is { } face)
+                return (text => face.Width(text, size), name!.Trim());
+            return (text => TextLayout.Width(text, bold, size), null);
         }
 
         public PrintedDocument Execute()
@@ -231,8 +252,8 @@ public sealed class ReportDocumentEngine
                 if (_document.Detail is { } detail)
                 {
                     CompiledBand band = Compiled(detail);
-                    foreach (object?[] row in rows)
-                        list.Add(Instance.ForBand(band, BandKind.Detail, row, rows) with { IsDetailRow = true });
+                    for (int i = 0; i < rows.Count; i++)
+                        list.Add(Instance.ForBand(band, BandKind.Detail, rows[i], rows) with { IsDetailRow = true, RowNumber = i + 1 });
                 }
 
                 return;
@@ -277,6 +298,7 @@ public sealed class ReportDocumentEngine
         private Measured Measure(Instance instance, ReportEvaluationContext context)
         {
             CompiledBand band = instance.Band!;
+            context = context with { RowNumber = instance.RowNumber };
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
@@ -415,9 +437,12 @@ public sealed class ReportDocumentEngine
             private readonly Run _run;
             private readonly TextTemplate? _template;
             private readonly ReportStyle _style;
+            private readonly (ReportExpression Condition, ReportStyle Style)[] _rules;
             private readonly ReportDefinition? _matrix;
             private readonly TextTemplate[][]? _cells; // Table: satır → hücre şablonları
             private readonly ReportDocument? _subreport;
+            private readonly ReportExpression? _chartCategory;
+            private readonly ReportExpression[]? _chartValues;
             private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
             private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
 
@@ -435,12 +460,26 @@ public sealed class ReportDocumentEngine
                 _style = item.Style is { Length: > 0 } name && run._document.Styles.TryGetValue(name, out ReportStyle? style) ? style : new ReportStyle();
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
+                _rules = item.Rules
+                    .Where(r => !string.IsNullOrWhiteSpace(r.Condition) && run._document.Styles.ContainsKey(r.Style))
+                    .Select(r => (ReportExpression.Parse(r.Condition, run._scope.Full), run._document.Styles[r.Style]))
+                    .ToArray();
                 if (item is TextItem text)
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
                 if (item is TableItem table)
                     _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
+                if (item is ChartItem chart)
+                {
+                    if (!string.IsNullOrWhiteSpace(chart.Category))
+                        _chartCategory = ReportExpression.Parse(chart.Category, run._scope.Plain);
+                    List<ChartSeries> series = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
+                    _chartValues = series
+                        .Select(s => ReportExpression.Parse(string.IsNullOrWhiteSpace(s.Value) ? "Count()" : s.Value, run._scope.Aggregates))
+                        .ToArray();
+                }
+
                 if (item is SubreportItem subreport)
                 {
                     _subreport = run._sources.Resolve(subreport).Localize(run._culture);
@@ -474,19 +513,23 @@ public sealed class ReportDocumentEngine
                         return Table(table, row, context);
                     case SubreportItem:
                         return Subreport(row, context);
+                    case ChartItem chart:
+                        return Chart(chart, context.Rows ?? _run._data.Rows, context);
                 }
 
                 var text = (TextItem)_item;
-                double size = text.FontSize ?? _style.FontSize ?? 9;
-                bool bold = text.Bold ?? _style.Bold ?? false;
-                bool italic = text.Italic ?? _style.Italic ?? false;
-                double padding = TextLayout.Millimeters(text.Padding ?? _style.Padding ?? 0.5);
-                double borderWidth = text.BorderWidth ?? _style.BorderWidth ?? 0;
-                string sides = text.BorderSides ?? _style.BorderSides ?? "All";
+                ReportStyle rule = MatchedRules(row, context);
+                double size = rule.FontSize ?? text.FontSize ?? _style.FontSize ?? 9;
+                bool bold = rule.Bold ?? text.Bold ?? _style.Bold ?? false;
+                bool italic = rule.Italic ?? text.Italic ?? _style.Italic ?? false;
+                double padding = TextLayout.Millimeters(rule.Padding ?? text.Padding ?? _style.Padding ?? 0.5);
+                double borderWidth = rule.BorderWidth ?? text.BorderWidth ?? _style.BorderWidth ?? 0;
+                (Func<string, double> measure, string? family) = _run.Measurer(rule.FontFamily ?? text.FontFamily ?? _style.FontFamily, bold, italic, size);
+                string sides = rule.BorderSides ?? text.BorderSides ?? _style.BorderSides ?? "All";
                 bool Side(string name) => sides.Contains("All", StringComparison.OrdinalIgnoreCase) || sides.Contains(name, StringComparison.OrdinalIgnoreCase);
 
                 string value = _template!.Evaluate(row, context, v => _run.Format(v, text.Format));
-                List<string> lines = TextLayout.Wrap(value, Width - (2 * padding), bold, size, text.WordWrap);
+                List<string> lines = TextLayout.Wrap(value, Width - (2 * padding), measure, text.WordWrap);
                 double lineHeight = size * TextLayout.LineFactor;
                 double needed = (lines.Count * lineHeight) + (2 * padding);
                 double height = text.CanGrow ? Math.Max(DesignHeight, needed) : DesignHeight;
@@ -495,17 +538,18 @@ public sealed class ReportDocumentEngine
 
                 var element = new PrintedText(X, Y, Width, height, lines)
                 {
+                    FontFamily = family,
                     FontSize = size,
                     Bold = bold,
                     Italic = italic,
-                    Color = text.Color ?? _style.Color ?? "#000000",
-                    Background = text.Background ?? _style.Background,
-                    Align = text.Align ?? _style.Align ?? TextAlign.Left,
-                    VerticalAlign = text.VerticalAlign ?? _style.VerticalAlign ?? VerticalAlign.Top,
+                    Color = rule.Color ?? text.Color ?? _style.Color ?? "#000000",
+                    Background = rule.Background ?? text.Background ?? _style.Background,
+                    Align = rule.Align ?? text.Align ?? _style.Align ?? TextAlign.Left,
+                    VerticalAlign = rule.VerticalAlign ?? text.VerticalAlign ?? _style.VerticalAlign ?? VerticalAlign.Top,
                     LineHeight = lineHeight,
                     Padding = padding,
                     BorderWidth = borderWidth,
-                    BorderColor = text.BorderColor ?? _style.BorderColor ?? "#000000",
+                    BorderColor = rule.BorderColor ?? text.BorderColor ?? _style.BorderColor ?? "#000000",
                     BorderTop = borderWidth > 0 && Side("Top"),
                     BorderRight = borderWidth > 0 && Side("Right"),
                     BorderBottom = borderWidth > 0 && Side("Bottom"),
@@ -513,6 +557,92 @@ public sealed class ReportDocumentEngine
                 };
                 return new ItemLayout(element, null, height);
             }
+
+            /// <summary>
+            /// Grafik: satırlar kategoriye göre (ilk görülme sırasıyla) gruplanır, her seri grubun satırları üzerinde toplanır.
+            /// </summary>
+            private ItemLayout Chart(ChartItem chart, IReadOnlyList<object?[]> rows, ReportEvaluationContext context)
+            {
+                var groups = new List<(string Label, List<object?[]> Rows)>();
+                var index = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (object?[] source in rows)
+                {
+                    string label = string.Empty;
+                    if (_chartCategory is not null)
+                    {
+                        object? key = ReportValue.Normalize(_chartCategory.Evaluate(source, context));
+                        label = key is null ? _run._options.NullLabel : _run.Format(key, chart.CategoryFormat);
+                    }
+
+                    if (!index.TryGetValue(label, out int i))
+                    {
+                        if (groups.Count >= Math.Max(1, chart.MaxCategories))
+                            continue;
+                        i = groups.Count;
+                        index[label] = i;
+                        groups.Add((label, new List<object?[]>()));
+                    }
+
+                    groups[i].Rows.Add(source);
+                }
+
+                List<ChartSeries> definitions = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
+                var series = new List<ChartLayout.Series>(definitions.Count);
+                for (int s = 0; s < definitions.Count; s++)
+                {
+                    var values = new double?[groups.Count];
+                    for (int g = 0; g < groups.Count; g++)
+                        values[g] = Number(_chartValues![s].Evaluate(groups[g].Rows[0], context with { Rows = groups[g].Rows }));
+                    string color = definitions[s].Color is { Length: 7 } c && c[0] == '#' ? c : ChartLayout.Palette[s % ChartLayout.Palette.Length];
+                    series.Add(new ChartLayout.Series(definitions[s].Caption ?? definitions[s].Value, color, values));
+                }
+
+                List<PrintedElement> parts = ChartLayout.Build(
+                    chart, groups.Select(g => g.Label).ToArray(), series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format));
+                return new ItemLayout(null, parts, DesignHeight);
+            }
+
+            private static double? Number(object? value) => ReportValue.Normalize(value) switch
+            {
+                decimal d => (double)d,
+                double d => double.IsFinite(d) ? d : null,
+                float f => f,
+                int i => i,
+                long l => l,
+                short s => s,
+                byte b => b,
+                _ => null,
+            };
+
+            /// <summary>Koşulu tutan kuralların biçimleri birleşik (sonraki kural öncekini ezer); kural yoksa boş biçim.</summary>
+            private ReportStyle MatchedRules(object?[] row, ReportEvaluationContext context)
+            {
+                ReportStyle merged = Empty;
+                foreach ((ReportExpression condition, ReportStyle style) in _rules)
+                {
+                    if (!ReportValue.IsTrue(condition.Evaluate(row, context)))
+                        continue;
+                    merged = new ReportStyle
+                    {
+                        FontSize = style.FontSize ?? merged.FontSize,
+                        Bold = style.Bold ?? merged.Bold,
+                        Italic = style.Italic ?? merged.Italic,
+                        Color = style.Color ?? merged.Color,
+                        Background = style.Background ?? merged.Background,
+                        Align = style.Align ?? merged.Align,
+                        VerticalAlign = style.VerticalAlign ?? merged.VerticalAlign,
+                        BorderWidth = style.BorderWidth ?? merged.BorderWidth,
+                        BorderColor = style.BorderColor ?? merged.BorderColor,
+                        BorderSides = style.BorderSides ?? merged.BorderSides,
+                        Padding = style.Padding ?? merged.Padding,
+                        FontFamily = style.FontFamily ?? merged.FontFamily,
+                    };
+                }
+
+                return merged;
+            }
+
+            private static readonly ReportStyle Empty = new();
 
             private ItemLayout Matrix(MatrixItem matrix, IReadOnlyList<object?[]> rows)
             {
@@ -551,7 +681,7 @@ public sealed class ReportDocumentEngine
                     .ResolveAsync(definition, supplied, _run._options, lookupMatches: null, lenient: false, CancellationToken.None)
                     .GetAwaiter().GetResult();
                 ReportDataSet filtered = new ReportEngine(_run._options).Filter(definition.Bind(values), data);
-                (List<PrintedElement> parts, double height) = new Run(sub, filtered, values, _run._options, _run._sources, _run._depth + 1, Width).Flow();
+                (List<PrintedElement> parts, double height) = new Run(sub, filtered, values, _run._options, _run._sources, _run._fonts, _run._depth + 1, Width).Flow();
 
                 var layout = new ItemLayout(null, parts, height);
                 _subreports[row] = layout;
@@ -593,7 +723,7 @@ public sealed class ReportDocumentEngine
                 double size = table.FontSize;
                 double padding = TextLayout.Millimeters(table.Padding);
                 double lineHeight = size * TextLayout.LineFactor;
-                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold)>();
+                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold, string? Family)>();
                 int column = 0;
                 for (int i = 0; i < tableRow.Cells.Count && column < widths.Length; i++)
                 {
@@ -602,16 +732,18 @@ public sealed class ReportDocumentEngine
                     double width = lefts[last] + widths[last] - lefts[column];
                     bool bold = cell.Bold ?? tableRow.Bold ?? tableRow.Header;
                     string value = templates[i].Evaluate(row, context, v => _run.Format(v, cell.Format));
-                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), bold, size, cell.WordWrap), bold));
+                    (Func<string, double> measure, string? family) = _run.Measurer(table.FontFamily, bold, false, size);
+                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family));
                     column = last + 1;
                 }
 
                 double height = Math.Max(TextLayout.Millimeters(tableRow.Height), cells.Select(c => (c.Lines.Count * lineHeight) + (2 * padding)).DefaultIfEmpty(0).Max());
                 bool border = table.BorderWidth > 0;
-                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold) in cells)
+                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold, string? family) in cells)
                 {
                     parts.Add(new PrintedText(x, y, width, height, lines)
                     {
+                        FontFamily = family,
                         FontSize = size,
                         Bold = bold,
                         Color = cell.Color ?? "#000000",
@@ -681,6 +813,9 @@ public sealed class ReportDocumentEngine
             public IReadOnlyList<object?[]> Rows { get; init; } = [];
 
             public bool IsDetailRow { get; init; }
+
+            /// <summary>Detay satırının sırası (1'den; <c>RowNumber()</c>).</summary>
+            public int RowNumber { get; init; }
 
             public int Level { get; init; }
 
@@ -968,8 +1103,9 @@ public sealed class ReportDocumentEngine
             {
                 Measured measured = _run.Measure(instance, Context(instance.Rows, number, total));
                 IReadOnlyList<PrintedElement> part = slice is null ? measured.Elements : slice.Of(measured);
+                bool pageBand = instance.Kind is BandKind.PageHeader or BandKind.PageFooter;
                 foreach (PrintedElement element in part)
-                    elements.Add(element with { X = element.X + _run._left, Y = element.Y + y });
+                    elements.Add(element with { X = element.X + _run._left, Y = element.Y + y, IsPageBand = pageBand });
             }
 
             /// <summary>Bölünmüş bandın bir parçası: <see cref="Index"/> kesimden sonraki kısım (son parçada kesim yok).</summary>

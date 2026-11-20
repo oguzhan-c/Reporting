@@ -89,6 +89,11 @@ public static class ReportDocumentLocalization
                 Columns = m.Columns.Select(d => d with { Caption = Tn(d.Caption) }).ToList(),
                 Measures = m.Measures.Select(v => v with { Caption = Tn(v.Caption) }).ToList(),
             },
+            ChartItem c => c with
+            {
+                Title = Tn(c.Title),
+                Series = c.Series.Select(s => s with { Caption = Tn(s.Caption) }).ToList(),
+            },
             _ => item,
         };
 
@@ -97,6 +102,7 @@ public static class ReportDocumentLocalization
             SchemaVersion = document.SchemaVersion,
             Name = document.Name,
             Title = Tn(document.Title),
+            Font = document.Font,
             Culture = culture.Name,
             DataSource = document.DataSource,
             Parameters = document.Parameters.Select(p => p with
@@ -161,6 +167,13 @@ public static class ReportDocumentLocalization
                 {
                     foreach (string? caption in matrix.Rows.Select(d => d.Caption).Concat(matrix.Columns.Select(d => d.Caption)).Concat(matrix.Measures.Select(v => v.Caption)))
                         Add(caption);
+                }
+
+                if (item is ChartItem chart)
+                {
+                    Add(chart.Title);
+                    foreach (ChartSeries series in chart.Series)
+                        Add(series.Caption);
                 }
             }
         }

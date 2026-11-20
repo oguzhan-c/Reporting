@@ -15,6 +15,9 @@ public interface IReportDocumentService
     /// <summary>Adı verilen kayıtlı rapor (büyük/küçük harf duyarsız); yoksa <see langword="null"/>.</summary>
     ReportDocument? Find(string name);
 
+    /// <summary>Raporların yazı tipleri (<c>AddFonts</c>); dışa aktarırken PDF'e gömülür.</summary>
+    ReportFontCollection Fonts { get; }
+
     /// <summary>Raporu çalıştırıp sayfalar.</summary>
     /// <exception cref="ReportDefinitionException">Rapor ya da parametre değeri geçersiz.</exception>
     /// <exception cref="ReportAccessDeniedException">Kayıtlı politika kaynağa izin vermedi.</exception>
@@ -23,6 +26,23 @@ public interface IReportDocumentService
     /// <param name="culture">Basılacak dil ve kültür; boşsa raporun kültürü, o da boşsa <see cref="CanReportingOptions.Culture"/> ya da isteğin kültürü.</param>
     /// <param name="cancellationToken">İptal.</param>
     Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Raporu <paramref name="context"/> adına çalıştırır: alt raporlar tenant'ın saklanan raporlarından da bulunur,
+    /// önbellek (<c>AddDocumentCache</c>) kayıtlıysa sonuç tenant + kullanıcı + parametrelere göre saklanır.
+    /// </summary>
+    Task<PrintedDocument> RenderAsync(
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default);
+
+    /// <summary>Gömülü raporlar + tenant'ın saklanan raporları (aynı adda saklanan geçerli).</summary>
+    Task<IReadOnlyList<ReportDocument>> ListAsync(ReportRenderContext? context = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Rapor: önce tenant'ın saklananı, sonra gömülü; yoksa <see langword="null"/>.</summary>
+    /// <exception cref="ReportDefinitionException">Saklanan raporun içeriği okunamadı.</exception>
+    Task<ReportDocument?> FindAsync(string name, ReportRenderContext? context = null, CancellationToken cancellationToken = default);
+
+    /// <summary>Saklanan raporlar (yoksa yalnızca gömülüler); web tasarımcısı ve <c>PUT /documents/{name}</c>.</summary>
+    IReportDocumentStore? Store { get; }
 }
 
 /// <summary>Kayıtlı belge raporları (uygulama açılırken yüklenir).</summary>
@@ -78,33 +98,102 @@ public sealed class ReportDocumentLibrary
     }
 }
 
-internal sealed class ReportDocumentService(IReportService reports, ReportDocumentLibrary library, TimeProvider? timeProvider = null) : IReportDocumentService
+internal sealed class ReportDocumentService(
+    IReportService reports,
+    ReportDocumentLibrary library,
+    TimeProvider? timeProvider = null,
+    ReportFontCollection? fonts = null,
+    IReportDocumentStore? store = null,
+    IReportSnapshotCache? cache = null,
+    ReportDocumentCacheOptions? cacheOptions = null) : IReportDocumentService
 {
     public IReadOnlyList<ReportDocument> Documents => library.Documents;
 
+    public ReportFontCollection Fonts { get; } = fonts ?? ReportFontCollection.None;
+
+    public IReportDocumentStore? Store => store;
+
     public ReportDocument? Find(string name) => library.Find(name);
 
-    public async Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ReportDocument>> ListAsync(ReportRenderContext? context = null, CancellationToken cancellationToken = default)
+    {
+        var result = new Dictionary<string, ReportDocument>(StringComparer.OrdinalIgnoreCase);
+        foreach (ReportDocument document in library.Documents.Where(d => d.Name is { Length: > 0 }))
+            result[document.Name!] = document;
+        foreach (ReportDocument document in await StoredAsync(context, cancellationToken).ConfigureAwait(false))
+            result[document.Name!] = document;
+        return result.Values.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<ReportDocument?> FindAsync(string name, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (store is not null && await store.FindAsync(context?.TenantId, name, cancellationToken).ConfigureAwait(false) is { } stored)
+            return Read(stored);
+        return library.Find(name);
+    }
+
+    public Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default) =>
+        RenderAsync(document, parameters, culture, null, cancellationToken);
+
+    public async Task<PrintedDocument> RenderAsync(
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
+
+        // Önbellek: yalnızca kimin adına çalıştığı biliniyorsa (anahtarda tenant ve kullanıcı var).
+        string? key = null;
+        if (cache is not null && context is not null && document.Name is { Length: > 0 })
+        {
+            key = ReportSnapshotKey.For(document, document.StoredVersion, parameters, culture, context);
+            if (await cache.GetAsync(key, cancellationToken).ConfigureAwait(false) is { } cached)
+                return cached;
+        }
+
+        PrintedDocument printed = await RenderCoreAsync(document, parameters, culture, context, cancellationToken).ConfigureAwait(false);
+        if (key is not null)
+            await cache!.SetAsync(key, printed, (cacheOptions ?? new ReportDocumentCacheOptions()).Duration, cancellationToken).ConfigureAwait(false);
+        return printed;
+    }
+
+    private async Task<PrintedDocument> RenderCoreAsync(
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken)
+    {
         CanReportingOptions options = reports.Options;
         IReportDataSource source = (string.IsNullOrWhiteSpace(document.DataSource) ? null : reports.Find(document.DataSource))
             ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", document.DataSource));
 
+        // Alt raporlar adıyla: önce tenant'ın saklanan raporları, sonra gömülüler.
+        Dictionary<string, ReportDocument> stored = (await StoredAsync(context, cancellationToken).ConfigureAwait(false))
+            .ToDictionary(d => d.Name!, StringComparer.OrdinalIgnoreCase);
+        ReportDocument? Resolve(string name) => stored.GetValueOrDefault(name) ?? library.Find(name);
+
         // Alt raporların kaynakları: her biri bir kez okunur (yetki denetimiyle), ana satırlara göre motorda süzülür.
-        var sources = new ReportDocumentSources { Reports = library.Find };
+        var sources = new ReportDocumentSources { Reports = Resolve };
         var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
-        foreach (string name in ReportDocumentSources.Subreports(document, library.Find).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
+        foreach (string name in ReportDocumentSources.Subreports(document, Resolve).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
             IReportDataSource subSource = reports.Find(name) ?? throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı yok.", name));
             sourceFields[name] = subSource.Fields;
         }
 
-        ReportDocumentJson.EnsureValid(document, source.Fields, options.ExpressionLimits, options.Functions, sourceFields, library.Find);
+        // Anlam katmanı: raporda [ad] olarak geçen metrikler alan gibi görünür, satırlarda hesaplanmış alan olarak gelir.
+        IReadOnlyList<ReportMetric> metrics = ReportSemantics.Referenced(source, ReportDocumentJson.Serialize(document))
+            .Where(m => !source.Fields.Any(f => string.Equals(f.Name, m.Name, StringComparison.OrdinalIgnoreCase))
+                && !document.CalculatedFields.Any(c => string.Equals(c.Name, m.Name, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        IReadOnlyList<ReportField> fields = metrics.Count == 0
+            ? source.Fields
+            : [.. source.Fields, .. metrics.Select(m => new ReportField(m.Name, m.Type) { Caption = m.Caption, Format = m.Format })];
+
+        ReportDocumentJson.EnsureValid(document, fields, options.ExpressionLimits, options.Functions, sourceFields, Resolve);
         foreach (string name in sourceFields.Keys)
             sources.Data[name] = (await reports.ReadRowsAsync(new ReportDefinition { DataSource = name }, null, cancellationToken).ConfigureAwait(false)).Data;
 
-        ReportRows rows = await reports.ReadRowsAsync(document.ToDefinition(), parameters, cancellationToken).ConfigureAwait(false);
+        ReportDefinition definition = document.ToDefinition();
+        if (metrics.Count > 0) // ToDefinition listeleri paylaşır: raporun kendi listesi değişmesin
+            definition.CalculatedFields = [.. metrics.Select(m => new ReportCalculatedField(m.Name, m.Expression) { Caption = m.Caption }), .. definition.CalculatedFields];
+        ReportRows rows = await reports.ReadRowsAsync(definition, parameters, cancellationToken).ConfigureAwait(false);
         var engine = new ReportDocumentEngine(new ReportEngineOptions
         {
             Culture = options.Culture ?? CultureInfo.CurrentCulture,
@@ -117,8 +206,38 @@ internal sealed class ReportDocumentService(IReportService reports, ReportDocume
             FalseLabel = options.FalseLabel,
             ExpressionLimits = options.ExpressionLimits,
             Functions = options.Functions,
-        });
+        }, Fonts);
         return engine.RenderFiltered(document, rows.Data, rows.Parameters, culture, sources);
+    }
+
+    /// <summary>Tenant'ın saklanan raporları (aynı ad: tenant'ınki host'unkinin önünde); okunamayanlar atlanır.</summary>
+    private async Task<IReadOnlyList<ReportDocument>> StoredAsync(ReportRenderContext? context, CancellationToken cancellationToken)
+    {
+        if (store is null)
+            return [];
+        var result = new Dictionary<string, ReportDocument>(StringComparer.OrdinalIgnoreCase);
+        foreach (StoredReportDocument stored in await store.ListAsync(context?.TenantId, cancellationToken).ConfigureAwait(false))
+        {
+            if (result.ContainsKey(stored.Name))
+                continue;
+            try
+            {
+                result[stored.Name] = Read(stored);
+            }
+            catch (ReportDefinitionException)
+            {
+                // bozuk kayıt listelenmez; açılmak istenirse FindAsync hatayı gösterir
+            }
+        }
+
+        return result.Values.ToArray();
+    }
+
+    private static ReportDocument Read(StoredReportDocument stored)
+    {
+        ReportDocument document = stored.Read();
+        document.StoredVersion = Math.Max(1, stored.Version);
+        return document;
     }
 }
 
@@ -144,6 +263,41 @@ public static class ReportDocumentServiceCollectionExtensions
         return builder;
     }
 
+    /// <summary>Raporların TrueType yazı tipleri (<see cref="ReportDocument.Font"/>): metin bu ölçülerle kaydırılır, PDF'e gömülür.</summary>
+    public static CanReportingBuilder AddFonts(this CanReportingBuilder builder, ReportFontCollection fonts)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(fonts);
+        builder.Services.AddSingleton(fonts);
+        return builder;
+    }
+
+    /// <summary>
+    /// Basılmış belgelerin önbelleği: aynı rapor, parametre, dil, tenant ve kullanıcı için süre dolana kadar yeniden
+    /// çalıştırılmaz (görüntüleyicide sayfa yenileme, dışa aktarma). Varsayılan bellekte; <see cref="IReportSnapshotCache"/>
+    /// kaydedilmişse o kullanılır.
+    /// </summary>
+    public static CanReportingBuilder AddDocumentCache(this CanReportingBuilder builder, Action<ReportDocumentCacheOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var options = new ReportDocumentCacheOptions();
+        configure?.Invoke(options);
+        builder.Services.AddSingleton(options);
+        builder.Services.TryAddSingleton<IReportSnapshotCache>(sp => new InMemoryReportSnapshotCache(options, sp.GetService<TimeProvider>()));
+        return builder;
+    }
+
+    /// <summary>
+    /// Raporların veritabanında da saklanması (tenant'a özel raporlar, gömülüyü özelleştirme). EF Core için
+    /// <c>UseEntityFrameworkStore</c> kendisi kaydeder; bu yöntem bellekteki depoyu (test) ekler.
+    /// </summary>
+    public static CanReportingBuilder AddInMemoryDocumentStore(this CanReportingBuilder builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        builder.Services.TryAddSingleton<IReportDocumentStore, InMemoryReportDocumentStore>();
+        return builder;
+    }
+
     /// <summary>Kodla kurulmuş belge raporu ekler.</summary>
     public static CanReportingBuilder AddDocument(this CanReportingBuilder builder, ReportDocument document)
     {
@@ -161,7 +315,13 @@ public static class ReportDocumentServiceCollectionExtensions
         }
 
         services.TryAddScoped<IReportDocumentService>(sp => new ReportDocumentService(
-            sp.GetRequiredService<IReportService>(), sp.GetRequiredService<ReportDocumentLibrary>(), sp.GetService<TimeProvider>()));
+            sp.GetRequiredService<IReportService>(),
+            sp.GetRequiredService<ReportDocumentLibrary>(),
+            sp.GetService<TimeProvider>(),
+            sp.GetService<ReportFontCollection>(),
+            sp.GetService<IReportDocumentStore>(),
+            sp.GetService<IReportSnapshotCache>(),
+            sp.GetService<ReportDocumentCacheOptions>()));
         return library;
     }
 }

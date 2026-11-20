@@ -16,7 +16,16 @@ public static class ReportDocumentJson
     public const string Extension = ".cfxreport";
 
     /// <remarks>Elle yazılmış dosyada öğenin <c>type</c> alanı başta olmak zorunda değil.</remarks>
-    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web) { WriteIndented = true, AllowOutOfOrderMetadataProperties = true };
+    /// <summary>
+    /// JSON ayarları: camelCase, girintili; Türkçe karakterler kaçışsız yazılır (<c>"Müşteri"</c>, <c>"M\u00FC..."</c> değil),
+    /// dosya VCS diff'inde okunur kalır. Dosya HTML'e gömülmediği için gevşek kaçış güvenlidir.
+    /// </summary>
+    public static JsonSerializerOptions Options { get; } = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        AllowOutOfOrderMetadataProperties = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
 
     /// <summary>Sürüm n'den n+1'e taşıma adımları.</summary>
     private static readonly SortedDictionary<int, Action<JsonObject>> Migrations = new();
@@ -136,6 +145,17 @@ public static class ReportDocumentJson
                     errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
+                for (int r = 0; r < item.Rules.Count; r++)
+                {
+                    FormattingRule rule = item.Rules[r];
+                    if (string.IsNullOrWhiteSpace(rule.Condition))
+                        errors.Add(ReportText.Format("{0}: koşul boş olamaz.", $"{owner}.Rules[{r}]"));
+                    else
+                        Check($"{owner}.Rules[{r}].Condition", rule.Condition, pageBand ? scope.Full : scope.Aggregates);
+                    if (!document.Styles.ContainsKey(rule.Style))
+                        errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", $"{owner}.Rules[{r}]", rule.Style));
+                }
+
                 if (item is TextItem text)
                 {
                     try
@@ -174,6 +194,22 @@ public static class ReportDocumentJson
 
                 if (item is SubreportItem subreport)
                     CheckSubreport(owner, subreport);
+
+                if (item is ChartItem chart)
+                {
+                    if (!string.IsNullOrWhiteSpace(chart.Category))
+                        Check($"{owner}.Category", chart.Category, scope.Plain);
+                    for (int s = 0; s < chart.Series.Count; s++)
+                    {
+                        if (string.IsNullOrWhiteSpace(chart.Series[s].Value))
+                            errors.Add(ReportText.Format("{0}: seri değeri boş olamaz.", $"{owner}.Series[{s}]"));
+                        else
+                            Check($"{owner}.Series[{s}].Value", chart.Series[s].Value, scope.Aggregates);
+                    }
+
+                    if (chart.MaxCategories < 1)
+                        errors.Add(ReportText.Format("{0}: MaxCategories en az 1 olmalı.", owner));
+                }
 
                 if (item is MatrixItem matrix)
                 {

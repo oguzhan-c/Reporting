@@ -156,8 +156,12 @@ internal static class TextLayout
 
     public static double Width(string text, bool bold, double size) => PdfFont.Width(PdfFont.Prepare(text), bold, size);
 
+    /// <summary>Genişliğe sığacak satırlar (Helvetica ölçüleriyle).</summary>
+    public static List<string> Wrap(string text, double width, bool bold, double size, bool wordWrap) =>
+        Wrap(text, width, t => Width(t, bold, size), wordWrap);
+
     /// <summary>Genişliğe sığacak satırlar (kelime sınırında; tek kelime sığmazsa harf harf bölünür).</summary>
-    public static List<string> Wrap(string text, double width, bool bold, double size, bool wordWrap)
+    public static List<string> Wrap(string text, double width, Func<string, double> measure, bool wordWrap)
     {
         var lines = new List<string>();
         foreach (string paragraph in text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'))
@@ -172,7 +176,7 @@ internal static class TextLayout
             foreach (string word in paragraph.Split(' '))
             {
                 string candidate = current.Length == 0 ? word : current + " " + word;
-                if (Width(candidate, bold, size) <= width)
+                if (measure(candidate) <= width)
                 {
                     current.Clear().Append(candidate);
                     continue;
@@ -186,10 +190,10 @@ internal static class TextLayout
 
                 // Kelime tek başına sığmıyorsa bölünür.
                 string rest = word;
-                while (rest.Length > 0 && Width(rest, bold, size) > width)
+                while (rest.Length > 0 && measure(rest) > width)
                 {
                     int take = 1;
-                    while (take < rest.Length && Width(rest[..(take + 1)], bold, size) <= width)
+                    while (take < rest.Length && measure(rest[..(take + 1)]) <= width)
                         take++;
                     lines.Add(rest[..take]);
                     rest = rest[take..];
