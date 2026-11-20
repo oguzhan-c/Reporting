@@ -1,17 +1,14 @@
-using System.Text.Json;
-
 namespace CanFx.Reporting;
 
 /// <summary>
 /// Kaydedilmiş rapor tanımı. Sahibine aittir; <see cref="IsShared"/> ise aynı tenant'taki herkes görür ve çalıştırır
-/// (değiştirme/silme sahibe ya da yöneticiye kalır). Tanım JSON olarak saklanır: motor geliştikçe şema değişmez.
+/// (değiştirme/silme sahibe ya da yöneticiye kalır). Tanım JSON olarak saklanır (<see cref="ReportDefinitionJson"/>):
+/// eski sürümle kaydedilmiş tanım okunurken güncel sürüme taşınır, tablo şeması değişmez.
 /// </summary>
 public sealed class SavedReport
 {
     public const int NameMaxLength = 200;
     public const int DescriptionMaxLength = 1000;
-
-    internal static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public Guid Id { get; set; } = Guid.CreateVersion7();
 
@@ -22,7 +19,7 @@ public sealed class SavedReport
     /// <summary>Veri kaynağının adı (listelerde tanımı açmadan yetki denetimi için).</summary>
     public string DataSource { get; set; } = string.Empty;
 
-    /// <summary><see cref="ReportDefinition"/>'ın JSON'u.</summary>
+    /// <summary><see cref="ReportDefinition"/>'ın JSON'u (<c>schemaVersion</c> içerir).</summary>
     public string Definition { get; set; } = "{}";
 
     /// <summary>Tenant (çok kiracılı olmayan uygulamalarda boş).</summary>
@@ -38,13 +35,14 @@ public sealed class SavedReport
 
     public DateTimeOffset UpdatedAt { get; set; }
 
-    public ReportDefinition ReadDefinition() => JsonSerializer.Deserialize<ReportDefinition>(Definition, Json) ?? new ReportDefinition();
+    /// <exception cref="ReportDefinitionException">Tanım bozuk ya da bu CanFx sürümünden yeni.</exception>
+    public ReportDefinition ReadDefinition() => ReportDefinitionJson.Deserialize(Definition);
 
     public void WriteDefinition(ReportDefinition definition)
     {
         ArgumentNullException.ThrowIfNull(definition);
         DataSource = definition.DataSource ?? string.Empty;
-        Definition = JsonSerializer.Serialize(definition, Json);
+        Definition = ReportDefinitionJson.Serialize(definition);
     }
 }
 

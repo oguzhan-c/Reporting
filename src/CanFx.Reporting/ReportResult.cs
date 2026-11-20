@@ -66,6 +66,9 @@ public sealed record ReportResult(
     /// </summary>
     public ReportModeReason? ModeReason { get; init; }
 
+    /// <summary>Raporun çalıştığı parametre değerleri (tiplerine çevrilmiş, varsayılanlar uygulanmış; çok değerlide liste).</summary>
+    public IReadOnlyDictionary<string, object?>? Parameters { get; init; }
+
     public object? Value(int row, int column, int measure) => Values[row][(column * Measures.Count) + measure];
 
     /// <summary>Adı verilen değerin hücresi.</summary>

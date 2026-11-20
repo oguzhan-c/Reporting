@@ -117,6 +117,32 @@ internal sealed class LinqTranslator(Func<int, Expression?> field)
         }
     }
 
+    /// <summary><c>x in (a, b, ...)</c>: eşitliklerin VEYA'sı; boş x yanlış (not in dahil, bellekteki gibi).</summary>
+    public Expression? In(Expression value, IReadOnlyList<Expression> candidates, bool negate)
+    {
+        // Metin sabitleri: tek Contains (SQL'de IN); uzun listede iç içe OR'dan kaçınır.
+        if (value.Type == typeof(string) && candidates.Count > 1 && candidates.All(c => c is ConstantExpression { Value: string }))
+        {
+            string[] texts = candidates.Select(c => (string)((ConstantExpression)c).Value!).ToArray();
+            Expression contains = Expression.Call(typeof(Enumerable), nameof(Enumerable.Contains), [typeof(string)], Expression.Constant(texts), value);
+            Expression notNull = Expression.NotEqual(value, Expression.Constant(null, typeof(string)));
+            return negate ? Expression.AndAlso(notNull, Expression.Not(contains)) : Expression.AndAlso(notNull, contains);
+        }
+
+        Expression? any = null;
+        foreach (Expression candidate in candidates)
+        {
+            if (Compare("=", value, candidate) is not { } equal)
+                return null;
+            any = any is null ? equal : Expression.OrElse(any, equal);
+        }
+
+        any ??= Expression.Constant(false);
+        if (!negate)
+            return any;
+        return IsNullCheck(value) is { } isNull ? Expression.AndAlso(Expression.Not(isNull), Expression.Not(any)) : null;
+    }
+
     // ---------------------------------------------------------------- filtreler ve gruplama anahtarları
 
     /// <summary>Yapısal filtre; değerler alanın tipine çevrilir.</summary>

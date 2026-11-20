@@ -208,7 +208,7 @@ export function ReportDesigner({
     setRunning(true);
     setError(null);
     try {
-      const value = await client.run(prepare(definition, sourceName, fields, labels), controller.signal);
+      const value = await client.run(prepare(definition, sourceName, fields, labels), undefined, controller.signal);
       if (!controller.signal.aborted) {
         setResult(value);
         setChartMeasure((m) => (m < value.measures.length ? m : 0));

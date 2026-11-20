@@ -105,6 +105,43 @@ export interface ReportFilter {
   field: string;
   operator: FilterOperator;
   values: ReportScalar[];
+  /** Değerler bu parametreden alınır; parametre boşsa filtre uygulanmaz. */
+  parameter?: string | null;
+}
+
+/** Parametre değeri: tek değer ya da (çok değerlide) dizi. */
+export type ReportParameterValue = ReportScalar | ReportScalar[];
+
+export type ReportParameterValues = Record<string, ReportParameterValue>;
+
+export interface ReportParameterOption {
+  value: ReportScalar;
+  label?: string | null;
+}
+
+export interface ReportParameterLookup {
+  valueField: string;
+  dataSource?: string | null;
+  labelField?: string | null;
+  /** Seçenek filtresi; ?diger ile önceki parametrelere bağlanır (kademeli). */
+  filterExpression?: string | null;
+}
+
+export interface ReportParameter {
+  name: string;
+  type: ReportDataType;
+  caption?: string | null;
+  description?: string | null;
+  multiValue?: boolean;
+  allowNull?: boolean;
+  defaultValue?: ReportParameterValue;
+  /** Varsayılanı hesaplayan ifade, ör. "AddMonths(Today(), -1)". */
+  defaultExpression?: string | null;
+  options?: ReportParameterOption[];
+  lookup?: ReportParameterLookup | null;
+  validateValues?: boolean;
+  maxValues?: number;
+  hidden?: boolean;
 }
 
 export interface ReportHaving {
@@ -114,8 +151,11 @@ export interface ReportHaving {
 }
 
 export interface ReportDefinition {
+  /** Şema sürümü (sunucu yazar; eski tanımlar okunurken taşınır). */
+  schemaVersion?: number;
   dataSource?: string | null;
   title?: string | null;
+  parameters?: ReportParameter[];
   calculatedFields?: ReportCalculatedField[];
   filters?: ReportFilter[];
   filterExpression?: string | null;
@@ -165,6 +205,27 @@ export interface ReportResult {
   matchedRowCount: number;
   /** "database" (GROUP BY) ya da "memory". */
   mode: string;
+  /** Çalıştığı parametre değerleri (varsayılanlar uygulanmış). */
+  parameters?: Record<string, ReportParameterValue | string> | null;
+}
+
+export interface ReportRunRequest {
+  definition: ReportDefinition;
+  parameters?: ReportParameterValues;
+}
+
+export interface ReportValidation {
+  valid: boolean;
+  errors: string[];
+}
+
+export interface ReportFunctionInfo {
+  name: string;
+  signature: string;
+  returnType?: ReportDataType | null;
+  description: string;
+  /** Veritabanına çevrilebilir mi (değilse rapor bellekte hesaplanır). */
+  database: boolean;
 }
 
 export interface ReportSource {
@@ -182,6 +243,7 @@ export type PdfPageSize = "A4Landscape" | "A4Portrait" | "A3Landscape";
 
 export interface ReportExportRequest {
   definition: ReportDefinition;
+  parameters?: ReportParameterValues;
   format: ReportExportFormat;
   title?: string | null;
   subtitle?: string | null;

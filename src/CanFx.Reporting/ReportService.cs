@@ -23,6 +23,15 @@ public sealed class CanReportingOptions
     public string TrueLabel { get; set; } = "Evet";
 
     public string FalseLabel { get; set; } = "Hayır";
+
+    /// <summary>İfade sınırları (uzunluk, derinlik, metin sonucu); kullanıcının yazdığı ifadeler için.</summary>
+    public ReportExpressionLimits ExpressionLimits { get; set; } = ReportExpressionLimits.Default;
+
+    /// <summary>Uygulamanın ifade fonksiyonları (<see cref="CanReportingBuilder.AddFunction"/>); yalnızca bellekte hesaplanır.</summary>
+    public Dictionary<string, ReportFunction> Functions { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Kaynaktan okunan parametre seçeneklerinin en fazla sayısı (liste kutusu için).</summary>
+    public int MaxParameterOptions { get; set; } = 1_000;
 }
 
 /// <summary>Raporları çalıştırır: tanımdaki veri kaynağını bulur, veritabanında ya da bellekte hesaplar.</summary>
@@ -34,11 +43,39 @@ public interface IReportService
 
     /// <summary>
     /// Tanımı denetler (<see cref="ReportDefinition.EnsureValid"/>), yetkiyi sorar (<see cref="IReportAccessPolicy"/>
-    /// kayıtlıysa) ve raporu çalıştırır.
+    /// kayıtlıysa), parametreleri çözer (<see cref="ResolveParametersAsync"/>) ve raporu çalıştırır.
     /// </summary>
-    /// <exception cref="ReportDefinitionException">Veri kaynağı yok ya da tanım geçersiz.</exception>
+    /// <param name="definition">Tanım.</param>
+    /// <param name="parameters">Parametre değerleri (ad → değer; JSON değerleri de olur). Verilmeyenlere varsayılan uygulanır.</param>
+    /// <param name="cancellationToken">İptal.</param>
+    /// <exception cref="ReportDefinitionException">Veri kaynağı yok, tanım ya da parametre değeri geçersiz.</exception>
     /// <exception cref="ReportAccessDeniedException">Kayıtlı politika kaynağa izin vermedi.</exception>
-    Task<ReportResult> RunAsync(ReportDefinition definition, CancellationToken cancellationToken = default);
+    Task<ReportResult> RunAsync(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Parametre değerlerini çözer: tipine çevirir, verilmeyenlere varsayılanı uygular, zorunluluğu ve seçenekleri denetler
+    /// (kaynaktan seçenekli parametrede değerin kaynakta olması gerekir).
+    /// </summary>
+    /// <exception cref="ReportDefinitionException">Değerlerden biri geçersiz (tüm hatalar <see cref="ReportDefinitionException.Errors"/>'ta).</exception>
+    Task<IReadOnlyDictionary<string, object?>> ResolveParametersAsync(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Parametrenin seçenekleri (liste kutusu): sabit seçenekler ya da kaynaktaki farklı değerler. Seçenek filtresi diğer
+    /// parametrelere bağlıysa (kademeli) onların <paramref name="parameters"/>'taki değerleri kullanılır.
+    /// </summary>
+    /// <exception cref="ReportDefinitionException">Parametre yok ya da tanım geçersiz.</exception>
+    Task<IReadOnlyList<ReportParameterOption>> GetParameterOptionsAsync(
+        ReportDefinition definition, string parameter, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
+}
+
+public static class ReportServiceExtensions
+{
+    /// <summary>Parametresiz (ya da varsayılanlarla) çalıştırır.</summary>
+    public static Task<ReportResult> RunAsync(this IReportService reports, ReportDefinition definition, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(reports);
+        return reports.RunAsync(definition, null, cancellationToken);
+    }
 }
 
 internal sealed partial class ReportService : IReportService
@@ -61,11 +98,10 @@ internal sealed partial class ReportService : IReportService
 
     public IReportDataSource? Find(string name) => DataSources.FirstOrDefault(s => string.Equals(s.Name, name, StringComparison.OrdinalIgnoreCase));
 
-    public async Task<ReportResult> RunAsync(ReportDefinition definition, CancellationToken cancellationToken = default)
+    public async Task<ReportResult> RunAsync(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(definition);
-        IReportDataSource source = (string.IsNullOrWhiteSpace(definition.DataSource) ? null : Find(definition.DataSource))
-            ?? throw new ReportDefinitionException($"'{definition.DataSource}' veri kaynağı yok.");
+        IReportDataSource source = SourceOf(definition);
 
         using Activity? activity = ReportingTelemetry.Source.StartActivity("report.run");
         activity?.SetTag("can.report.source", source.Name);
@@ -73,12 +109,13 @@ internal sealed partial class ReportService : IReportService
         var tags = new TagList { { "can.report.source", source.Name } };
         try
         {
-            if (_services.GetService<IReportAccessPolicy>() is { } policy && !policy.CanUse(source))
-                throw new ReportAccessDeniedException($"'{source.Name}' veri kaynağını kullanma yetkin yok.");
+            Authorize(source);
+            definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
 
-            definition.EnsureValid(source.Fields);
-
-            ReportResult result = await source.RunAsync(definition, CreateEngine(), _services, cancellationToken).ConfigureAwait(false);
+            ReportEngine engine = CreateEngine();
+            Dictionary<string, object?> values = await ResolveAsync(definition, parameters, engine, cancellationToken).ConfigureAwait(false);
+            ReportResult result = await source.RunAsync(definition.Bind(values), engine, _services, cancellationToken).ConfigureAwait(false);
+            result = result with { Parameters = values };
 
             tags.Add("can.report.mode", result.Mode);
             activity?.SetTag("can.report.mode", result.Mode);
@@ -115,6 +152,134 @@ internal sealed partial class ReportService : IReportService
         }
     }
 
+    public async Task<IReadOnlyDictionary<string, object?>> ResolveParametersAsync(
+        ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        IReportDataSource source = SourceOf(definition);
+        Authorize(source);
+        definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
+        return await ResolveAsync(definition, parameters, CreateEngine(), cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<ReportParameterOption>> GetParameterOptionsAsync(
+        ReportDefinition definition, string parameter, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentException.ThrowIfNullOrWhiteSpace(parameter);
+        IReportDataSource source = SourceOf(definition);
+        Authorize(source);
+        definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
+
+        ReportParameter target = definition.Parameters.FirstOrDefault(p => string.Equals(p.Name, parameter, StringComparison.OrdinalIgnoreCase))
+            ?? throw new ReportDefinitionException($"'{parameter}' parametresi raporda yok.");
+        if (target.Options.Count > 0)
+        {
+            ReportParameter single = target with { MultiValue = false };
+            return target.Options
+                .Select(o =>
+                {
+                    object? value = ReportParameterResolver.Convert(single, o.Value);
+                    return new ReportParameterOption(value, o.Label ?? Label(value));
+                })
+                .ToArray();
+        }
+
+        if (target.Lookup is null)
+            return [];
+
+        ReportEngine engine = CreateEngine();
+        Dictionary<string, object?> values = await ReportParameterResolver
+            .ResolveAsync(definition, parameters, engine.Options, lookupMatches: null, lenient: true, cancellationToken)
+            .ConfigureAwait(false);
+        return await LookupAsync(definition, target, values, only: null, engine, cancellationToken).ConfigureAwait(false);
+    }
+
+    private Task<Dictionary<string, object?>> ResolveAsync(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters, ReportEngine engine, CancellationToken cancellationToken) =>
+        ReportParameterResolver.ResolveAsync(
+            definition,
+            parameters,
+            engine.Options,
+            async (parameter, resolved, values, ct) =>
+                (await LookupAsync(definition, parameter, resolved, values, engine, ct).ConfigureAwait(false)).Select(o => o.Value).ToArray(),
+            lenient: false,
+            cancellationToken);
+
+    /// <summary>
+    /// Kaynaktan seçenekler: değer (ve görünen ad) alanına göre gruplayan küçük bir rapor (veritabanında GROUP BY).
+    /// <paramref name="only"/> verilirse yalnızca o değerler aranır (gelen değerin kaynakta olup olmadığı denetimi).
+    /// </summary>
+    private async Task<IReadOnlyList<ReportParameterOption>> LookupAsync(
+        ReportDefinition definition, ReportParameter parameter, IReadOnlyDictionary<string, object?> resolved, IReadOnlyList<object?>? only,
+        ReportEngine engine, CancellationToken cancellationToken)
+    {
+        ReportParameterLookup lookup = parameter.Lookup!;
+        string sourceName = lookup.DataSource ?? definition.DataSource ?? string.Empty;
+        IReportDataSource source = Find(sourceName) ?? throw new ReportDefinitionException($"'{parameter.DisplayName}' parametresi: '{sourceName}' veri kaynağı yok.");
+        Authorize(source);
+
+        const string check = "__values";
+        bool labelled = lookup.LabelField is { Length: > 0 } labelField && !string.Equals(labelField, lookup.ValueField, StringComparison.OrdinalIgnoreCase);
+        string? filter = lookup.FilterExpression;
+        if (only is not null)
+            filter = string.IsNullOrWhiteSpace(filter) ? $"[{lookup.ValueField}] in (?{check})" : $"({filter}) and [{lookup.ValueField}] in (?{check})";
+
+        var query = new ReportDefinition
+        {
+            DataSource = source.Name,
+            // Yalnızca tipler gerekli (filtredeki ?ad'lar için); seçenekler ve varsayılanlar bu sorguda yok.
+            Parameters =
+            [
+                .. definition.Parameters.Select(p => p with { Lookup = null, Options = [], DefaultExpression = null, DefaultValue = null }),
+                new ReportParameter(check, parameter.Type) { MultiValue = true, AllowNull = true, MaxValues = int.MaxValue },
+            ],
+            FilterExpression = filter,
+            Measures = { new ReportMeasure(null, ReportAggregate.Count) { Name = "count" } },
+            ShowSubtotals = false,
+            ShowRowGrandTotal = false,
+            ShowColumnGrandTotal = false,
+        };
+
+        // Görünen ad varsa ona göre sıralanır: önce ad, sonra değer.
+        int limit = only is null ? _options.MaxParameterOptions : Math.Max(1, only.Count);
+        if (labelled)
+        {
+            query.Rows.Add(new ReportDimension(lookup.LabelField!) { Top = limit, ShowOthers = false });
+            query.Rows.Add(new ReportDimension(lookup.ValueField));
+        }
+        else
+        {
+            query.Rows.Add(new ReportDimension(lookup.ValueField) { Top = limit, ShowOthers = false });
+        }
+
+        query.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
+        var values = new Dictionary<string, object?>(resolved, StringComparer.OrdinalIgnoreCase) { [check] = only?.ToArray() };
+        ReportResult result = await source.RunAsync(query.Bind(values), engine, _services, cancellationToken).ConfigureAwait(false);
+
+        int depth = query.Rows.Count;
+        return result.Rows
+            .Where(r => r.Kind == ReportHeaderKind.Item && r.Keys.Count == depth)
+            .Select(r => labelled
+                ? new ReportParameterOption(r.Keys[1], r.Labels[0])
+                : new ReportParameterOption(r.Keys[0], r.Labels[0]))
+            .Where(o => o.Value is not null)
+            .Take(limit)
+            .ToArray();
+    }
+
+    private string Label(object? value) =>
+        ReportValue.ToText(value, _options.Culture ?? CultureInfo.CurrentCulture) ?? string.Empty;
+
+    private IReportDataSource SourceOf(ReportDefinition definition) =>
+        (string.IsNullOrWhiteSpace(definition.DataSource) ? null : Find(definition.DataSource))
+            ?? throw new ReportDefinitionException($"'{definition.DataSource}' veri kaynağı yok.");
+
+    private void Authorize(IReportDataSource source)
+    {
+        if (_services.GetService<IReportAccessPolicy>() is { } policy && !policy.CanUse(source))
+            throw new ReportAccessDeniedException($"'{source.Name}' veri kaynağını kullanma yetkin yok.");
+    }
+
     private ReportEngine CreateEngine() => new(new ReportEngineOptions
     {
         Culture = _options.Culture ?? CultureInfo.CurrentCulture,
@@ -125,6 +290,8 @@ internal sealed partial class ReportService : IReportService
         GrandTotalLabel = _options.GrandTotalLabel,
         TrueLabel = _options.TrueLabel,
         FalseLabel = _options.FalseLabel,
+        ExpressionLimits = _options.ExpressionLimits,
+        Functions = _options.Functions,
     });
 
     [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "'{Source}' raporu bellekte hesaplandı ({Code}, {Rows} satır): {Reason}")]
@@ -137,7 +304,13 @@ internal sealed partial class ReportService : IReportService
 /// <summary>Veri kaynaklarının kaydı.</summary>
 public sealed class CanReportingBuilder
 {
-    internal CanReportingBuilder(IServiceCollection services) => Services = services;
+    private readonly CanReportingOptions _options;
+
+    internal CanReportingBuilder(IServiceCollection services, CanReportingOptions options)
+    {
+        Services = services;
+        _options = options;
+    }
 
     public IServiceCollection Services { get; }
 
@@ -158,6 +331,20 @@ public sealed class CanReportingBuilder
         configure?.Invoke(options);
         var source = new QueryableReportSource<T>(name, query, options);
         Services.AddSingleton<IReportDataSource>(source);
+        return this;
+    }
+
+    /// <summary>
+    /// İfade fonksiyonu ekler (ör. <c>KdvDahil([tutar])</c>). Veritabanına çevrilmez: kullanan rapor bellekte hesaplanır.
+    /// Yerleşik bir fonksiyonla aynı adı taşıyamaz.
+    /// </summary>
+    public CanReportingBuilder AddFunction(ReportFunction function)
+    {
+        ArgumentNullException.ThrowIfNull(function);
+        ArgumentException.ThrowIfNullOrWhiteSpace(function.Name);
+        if (ReportExpression.BuiltInFunctions.Any(f => string.Equals(f.Name, function.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new ArgumentException($"'{function.Name}' yerleşik bir fonksiyon.", nameof(function));
+        _options.Functions[function.Name] = function;
         return this;
     }
 
@@ -191,6 +378,6 @@ public static class ReportingServiceCollectionExtensions
             sp,
             sp.GetService<TimeProvider>(),
             sp.GetService<ILogger<ReportService>>()));
-        return new CanReportingBuilder(services);
+        return new CanReportingBuilder(services, options);
     }
 }

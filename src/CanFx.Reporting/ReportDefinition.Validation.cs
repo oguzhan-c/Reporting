@@ -4,19 +4,47 @@ public sealed partial class ReportDefinition
 {
     /// <summary>
     /// Tanımı verilen alanlara göre denetler ve TÜM hataları döndürür (tasarımcıda hepsini birden göstermek için).
-    /// Boş liste: tanım geçerli. Motorun çalışırken yaptığı denetimlerin aynısıdır; çalıştırmadan önce erken hata verir.
+    /// Boş liste: tanım geçerli. İfadelerin söz dizimi ve tipleri, parametreler (adlar, varsayılanlar, seçenekler,
+    /// döngüsel bağımlılık) ve motorun çalışırken yaptığı denetimler; çalıştırmadan önce erken hata verir.
     /// </summary>
     /// <param name="fields">Veri kaynağının alanları (<see cref="IReportDataSource.Fields"/>).</param>
-    public IReadOnlyList<string> Validate(IReadOnlyList<ReportField> fields)
+    /// <param name="limits">İfade sınırları (boşsa varsayılanlar).</param>
+    /// <param name="functions">Uygulamanın fonksiyonları (<see cref="CanReportingOptions.Functions"/>).</param>
+    public IReadOnlyList<string> Validate(
+        IReadOnlyList<ReportField> fields,
+        ReportExpressionLimits? limits = null,
+        IReadOnlyDictionary<string, ReportFunction>? functions = null)
     {
         ArgumentNullException.ThrowIfNull(fields);
+        limits ??= ReportExpressionLimits.Default;
         var errors = new List<string>();
-        var known = new Dictionary<string, ReportField>(StringComparer.OrdinalIgnoreCase);
-        foreach (ReportField field in fields)
-            known.TryAdd(field.Name, field);
+        if (SchemaVersion > ReportDefinitionJson.CurrentVersion)
+            errors.Add(ReportDefinitionJson.TooNew(SchemaVersion).Message);
 
-        var order = known.Keys.ToList();
-        int IndexOf(string name) => order.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+        var known = new Dictionary<string, ReportField>(StringComparer.OrdinalIgnoreCase);
+        var order = new List<string>();
+        var types = new List<ReportDataType?>();
+        foreach (ReportField field in fields)
+        {
+            if (known.TryAdd(field.Name, field))
+            {
+                order.Add(field.Name);
+                types.Add(field.Type);
+            }
+        }
+
+        // Hesaplanmış alanların tipi ifadeden bulunur; bilinmiyorsa (ör. Iif'in dalları farklı) tip denetimi yapılmaz.
+        var calculatedTypes = new Dictionary<string, ReportDataType?>(StringComparer.OrdinalIgnoreCase);
+        Dictionary<string, ReportParameterBinding> bindings = ParameterBindings();
+        ReportExpressionScope FieldScope() => new(name => order.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+        {
+            FieldType = index => index >= 0 && index < types.Count ? types[index] : null,
+            Parameters = bindings,
+            Limits = limits,
+            Functions = functions,
+        };
+
+        ValidateParameters(errors, known, limits, functions, bindings);
 
         // Hesaplanmış alanlar: sırayla, yalnızca öncekilere başvurabilir.
         foreach (ReportCalculatedField calculated in CalculatedFields)
@@ -27,13 +55,16 @@ public sealed partial class ReportDefinition
                 continue;
             }
 
+            ReportDataType? type = null;
             if (string.IsNullOrWhiteSpace(calculated.Expression))
                 errors.Add($"'{calculated.Name}' hesaplanmış alanının ifadesi boş.");
             else
-                Parse($"'{calculated.Name}' hesaplanmış alanı", calculated.Expression);
+                type = Parse($"'{calculated.Name}' hesaplanmış alanı", calculated.Expression, FieldScope())?.ResultType;
 
-            known[calculated.Name] = new ReportField(calculated.Name, ReportDataType.Number) { IsCalculated = true };
+            known[calculated.Name] = new ReportField(calculated.Name, type ?? ReportDataType.Number) { IsCalculated = true };
+            calculatedTypes[calculated.Name] = type;
             order.Add(calculated.Name);
+            types.Add(type);
         }
 
         // Filtreler.
@@ -42,6 +73,18 @@ public sealed partial class ReportDefinition
             if (!known.ContainsKey(filter.Field))
             {
                 errors.Add($"Filtre: '{filter.Field}' alanı yok.");
+                continue;
+            }
+
+            if (filter.Parameter is { Length: > 0 } parameterName)
+            {
+                ReportParameter? parameter = Parameters.FirstOrDefault(p => string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase));
+                if (parameter is null)
+                    errors.Add($"'{filter.Field}' filtresi: '{parameterName}' parametresi yok.");
+                else if (parameter.MultiValue && filter.Operator is not (FilterOperator.In or FilterOperator.NotIn))
+                    errors.Add($"'{filter.Field}' filtresi: çok değerli '{parameterName}' parametresi yalnızca In / NotIn ile kullanılabilir.");
+                else if (filter.Operator == FilterOperator.Between)
+                    errors.Add($"'{filter.Field}' filtresi: Between parametreyle kullanılamaz; GreaterThanOrEqual ve LessThanOrEqual ile iki filtre kur.");
                 continue;
             }
 
@@ -56,8 +99,9 @@ public sealed partial class ReportDefinition
                 errors.Add($"'{filter.Field}' filtresi ({filter.Operator}) {required} değer ister.");
         }
 
-        if (!string.IsNullOrWhiteSpace(FilterExpression))
-            Parse("Filtre ifadesi", FilterExpression);
+        if (!string.IsNullOrWhiteSpace(FilterExpression)
+            && Parse("Filtre ifadesi", FilterExpression, FieldScope()) is { ResultType: { } filterType } && filterType != ReportDataType.Boolean)
+            errors.Add("Filtre ifadesi evet/hayır (koşul) sonuç vermeli.");
 
         // Değerler.
         ReportMeasure[] measures = Measures.Count > 0 ? [.. Measures] : [new ReportMeasure(null, ReportAggregate.Count) { Name = "count" }];
@@ -83,9 +127,10 @@ public sealed partial class ReportDefinition
                 continue;
             }
 
-            if (dimension.DateGrouping != DateGrouping.None && field.Type != ReportDataType.Date && !field.IsCalculated)
+            bool unknownType = field.IsCalculated && calculatedTypes.GetValueOrDefault(field.Name) is null;
+            if (dimension.DateGrouping != DateGrouping.None && field.Type != ReportDataType.Date && !unknownType)
                 errors.Add($"'{field.Name}' tarih değil; tarih aralığı kullanılamaz.");
-            if (dimension.RangeSize is { } size && (size <= 0 || (field.Type != ReportDataType.Number && !field.IsCalculated)))
+            if (dimension.RangeSize is { } size && (size <= 0 || (field.Type != ReportDataType.Number && !unknownType)))
                 errors.Add($"'{field.Name}' için aralık genişliği pozitif bir sayı alanında kullanılabilir.");
             if (dimension.SortByMeasure is { } sortBy && !names.Contains(sortBy))
                 errors.Add($"Sıralama değeri '{sortBy}' yok.");
@@ -109,11 +154,137 @@ public sealed partial class ReportDefinition
 
         return errors;
 
-        void Parse(string owner, string text)
+        ReportExpression? Parse(string owner, string text, ReportExpressionScope scope)
         {
             try
             {
-                ReportExpression.Parse(text, IndexOf);
+                return ReportExpression.Parse(text, scope);
+            }
+            catch (ReportDefinitionException ex)
+            {
+                errors.Add($"{owner}: {ex.Message}");
+                return null;
+            }
+        }
+    }
+
+    /// <summary>Parametrelerin adları, varsayılanları, seçenekleri ve bağımlılık döngüsü.</summary>
+    private void ValidateParameters(
+        List<string> errors,
+        Dictionary<string, ReportField> fields,
+        ReportExpressionLimits limits,
+        IReadOnlyDictionary<string, ReportFunction>? functions,
+        Dictionary<string, ReportParameterBinding> bindings)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var dependencies = new Dictionary<string, HashSet<string>>(StringComparer.OrdinalIgnoreCase);
+        var fieldNames = fields.Keys.ToList();
+        bool SameSource(ReportParameterLookup lookup) => lookup.DataSource is null || string.Equals(lookup.DataSource, DataSource, StringComparison.OrdinalIgnoreCase);
+
+        foreach (ReportParameter parameter in Parameters)
+        {
+            string label = $"'{parameter.Name}' parametresi";
+            if (!ReportParameterResolver.IsValidName(parameter.Name))
+            {
+                errors.Add($"Parametre adı geçersiz: '{parameter.Name}' (harf, rakam ve alt çizgi; harfle başlar).");
+                continue;
+            }
+
+            if (!names.Add(parameter.Name))
+                errors.Add($"{label} birden fazla kez tanımlı.");
+            if (parameter.MaxValues <= 0)
+                errors.Add($"{label}: MaxValues pozitif olmalı.");
+
+            var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            dependencies[parameter.Name] = used;
+
+            if (!string.IsNullOrWhiteSpace(parameter.DefaultExpression))
+            {
+                try
+                {
+                    ReportExpression expression = ReportExpression.Parse(parameter.DefaultExpression, new ReportExpressionScope(_ => -1)
+                    {
+                        Parameters = bindings,
+                        Limits = limits,
+                        Functions = functions,
+                    });
+                    used.UnionWith(expression.Parameters);
+                    if (expression.ResultType is { } type && type != parameter.Type && !(type == ReportDataType.String && parameter.Type == ReportDataType.Date))
+                        errors.Add($"{label}: varsayılan ifadenin sonucu parametrenin tipinde değil ({type}, beklenen {parameter.Type}).");
+                }
+                catch (ReportDefinitionException ex)
+                {
+                    errors.Add($"{label} varsayılanı: {ex.Message}");
+                }
+            }
+            else if (parameter.DefaultValue is not null)
+            {
+                Check(() => ReportParameterResolver.Convert(parameter, parameter.DefaultValue), $"{label} varsayılanı");
+            }
+
+            foreach (ReportParameterOption option in parameter.Options)
+                Check(() => ReportParameterResolver.Convert(parameter with { MultiValue = false }, option.Value), $"{label} seçeneği");
+
+            if (parameter.Lookup is { } lookup)
+            {
+                if (parameter.Options.Count > 0)
+                    errors.Add($"{label}: sabit seçenekler (Options) ya da kaynaktan seçenekler (Lookup), ikisinden biri.");
+                if (string.IsNullOrWhiteSpace(lookup.ValueField))
+                    errors.Add($"{label}: Lookup.ValueField zorunlu.");
+                else if (SameSource(lookup))
+                {
+                    if (!fields.ContainsKey(lookup.ValueField))
+                        errors.Add($"{label}: '{lookup.ValueField}' alanı yok.");
+                    if (lookup.LabelField is { Length: > 0 } labelField && !fields.ContainsKey(labelField))
+                        errors.Add($"{label}: '{labelField}' alanı yok.");
+                }
+
+                if (!string.IsNullOrWhiteSpace(lookup.FilterExpression))
+                {
+                    try
+                    {
+                        // Başka kaynakta alanlar burada bilinmez: yalnızca söz dizimi ve parametreler (alanlar çalışırken denetlenir).
+                        Func<string, int> index = _ => 0;
+                        Func<int, ReportDataType?>? fieldType = null;
+                        if (SameSource(lookup))
+                        {
+                            index = name => fieldNames.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase));
+                            fieldType = i => i >= 0 && i < fieldNames.Count ? fields[fieldNames[i]].Type : (ReportDataType?)null;
+                        }
+
+                        ReportExpression expression = ReportExpression.Parse(lookup.FilterExpression, new ReportExpressionScope(index)
+                        {
+                            FieldType = fieldType,
+                            Parameters = bindings,
+                            Limits = limits,
+                            Functions = functions,
+                        });
+                        used.UnionWith(expression.Parameters);
+                    }
+                    catch (ReportDefinitionException ex)
+                    {
+                        errors.Add($"{label} seçenek filtresi: {ex.Message}");
+                    }
+                }
+            }
+        }
+
+        try
+        {
+            ReportParameterResolver.Order(
+                Parameters.Where(p => ReportParameterResolver.IsValidName(p.Name)).ToList(),
+                p => dependencies.GetValueOrDefault(p.Name) ?? []);
+        }
+        catch (ReportDefinitionException ex)
+        {
+            errors.Add(ex.Message);
+        }
+
+        void Check(Action action, string owner)
+        {
+            try
+            {
+                action();
             }
             catch (ReportDefinitionException ex)
             {
@@ -124,9 +295,12 @@ public sealed partial class ReportDefinition
 
     /// <summary><see cref="Validate"/> hata bulursa hepsini tek mesajda fırlatır.</summary>
     /// <exception cref="ReportDefinitionException">Tanım geçersiz.</exception>
-    public void EnsureValid(IReadOnlyList<ReportField> fields)
+    public void EnsureValid(
+        IReadOnlyList<ReportField> fields,
+        ReportExpressionLimits? limits = null,
+        IReadOnlyDictionary<string, ReportFunction>? functions = null)
     {
-        IReadOnlyList<string> errors = Validate(fields);
+        IReadOnlyList<string> errors = Validate(fields, limits, functions);
         if (errors.Count > 0)
             throw new ReportDefinitionException(string.Join(Environment.NewLine, errors)) { Errors = errors };
     }

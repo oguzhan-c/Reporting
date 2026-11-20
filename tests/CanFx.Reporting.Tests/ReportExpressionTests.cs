@@ -66,6 +66,110 @@ public class ReportExpressionTests
         Assert.Equal(true, Eval("[d] > '2024-01-01'", d: date)); // metin tarih olarak karşılaştırılır
     }
 
+    private static readonly ReportDataType?[] Types = [ReportDataType.Number, ReportDataType.Number, ReportDataType.Date, ReportDataType.String];
+
+    /// <summary>Tipli alanlar ve parametrelerle ayrıştırma.</summary>
+    private static ReportExpression Typed(string text, Dictionary<string, ReportParameterBinding>? parameters = null, string culture = "tr-TR") =>
+        ReportExpression.Parse(text, new ReportExpressionScope(name => Array.IndexOf(Names, name.ToLowerInvariant()))
+        {
+            FieldType = i => Types[i],
+            Parameters = parameters,
+            Culture = System.Globalization.CultureInfo.GetCultureInfo(culture),
+        });
+
+    private static Dictionary<string, ReportParameterBinding> Params(params (string Name, ReportDataType Type, bool Multi, object? Value)[] items) =>
+        items.ToDictionary(i => i.Name, i => new ReportParameterBinding(i.Type, i.Multi, i.Value), StringComparer.OrdinalIgnoreCase);
+
+    [Fact]
+    public void In_and_between()
+    {
+        Assert.Equal(true, Eval("[s] in ('TR', 'DE')", s: "DE"));
+        Assert.Equal(false, Eval("[s] not in ('TR', 'DE')", s: "DE"));
+        Assert.Equal(false, Eval("[n] in (1, 2)")); // boş: yanlış
+        Assert.Equal(false, Eval("[n] not in (1, 2)"));
+        Assert.Equal(true, Eval("[a] between (1, 5)", a: 5));
+        Assert.Equal(false, Eval("[a] between (6, 9)", a: 5));
+        Assert.Equal(true, Eval("not [a] between (6, 9)", a: 5));
+    }
+
+    [Fact]
+    public void Parameters_are_bound_and_multi_values_only_inside_in()
+    {
+        Dictionary<string, ReportParameterBinding> parameters = Params(("limit", ReportDataType.Number, false, 3m), ("codes", ReportDataType.String, true, new object?[] { "A", "B" }), ("none", ReportDataType.String, true, null));
+
+        ReportExpression expression = Typed("[a] > ?limit and [s] in (?codes)", parameters);
+        Assert.Equal(true, expression.Evaluate([5m, null, null, "B"]));
+        Assert.Equal(false, expression.Evaluate([5m, null, null, "C"]));
+        Assert.Equal(["codes", "limit"], expression.Parameters.Order(StringComparer.Ordinal));
+        Assert.Equal(true, Typed("IsNull(?none) or [s] in (?none)", parameters).Evaluate([null, null, null, "X"]));
+
+        ReportDefinitionException multi = Assert.Throws<ReportDefinitionException>(() => Typed("[s] = ?codes", parameters));
+        Assert.Contains("çok değerli", multi.Message, StringComparison.Ordinal);
+        Assert.Contains("'yok' parametresi yok", Assert.Throws<ReportDefinitionException>(() => Typed("?yok > 1", parameters)).Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("[a] * 'x'", "metinle '*' yapılamaz")]
+    [InlineData("[d] + 1", "tarihle '+' yapılamaz")]
+    [InlineData("[a] = 'x'", "sayı ile metin karşılaştırılamaz")]
+    [InlineData("Year([a])", "'Year' fonksiyonunun 1. argümanı tarih olmalı (sayı verildi)")]
+    [InlineData("Upper([a])", "metin olmalı")]
+    [InlineData("[a] and true", "'and' işlecinin sol tarafı evet/hayır olmalı")]
+    [InlineData("Iif([a], 1, 2)", "koşul")]
+    public void Types_are_checked_while_parsing(string text, string message)
+    {
+        ReportDefinitionException ex = Assert.Throws<ReportDefinitionException>(() => Typed(text));
+        Assert.Contains(message, ex.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Result_type_is_inferred()
+    {
+        Assert.Equal(ReportDataType.Number, Typed("[a] * 2").ResultType);
+        Assert.Equal(ReportDataType.String, Typed("'x' + [s]").ResultType);
+        Assert.Equal(ReportDataType.Date, Typed("AddMonths([d], 1)").ResultType);
+        Assert.Equal(ReportDataType.Boolean, Typed("[s] in ('a')").ResultType);
+        Assert.Equal(ReportDataType.String, Typed("Iif([a] > 1, 'büyük', 'küçük')").ResultType);
+        Assert.Null(Typed("Iif([a] > 1, 'büyük', 0)").ResultType); // dallar farklı: bilinmiyor
+        Assert.Equal(ReportDataType.Number, Typed("Coalesce([n], [a])").ResultType);
+    }
+
+    [Fact]
+    public void Text_functions_use_the_culture()
+    {
+        Assert.Equal("İSTANBUL", Typed("Upper([s])").Evaluate([null, null, null, "istanbul"]));
+        Assert.Equal("ısparta", Typed("Lower([s])").Evaluate([null, null, null, "ISPARTA"]));
+        Assert.Equal(true, Typed("Contains([s], 'İST')").Evaluate([null, null, null, "istanbul"]));
+        Assert.Equal("1.234,50", Typed("Format([a], 'N2')").Evaluate([1234.5m, null, null, null]));
+        Assert.Equal("Merhaba dünya", Typed("Replace([s], 'Selam', 'Merhaba')").Evaluate([null, null, null, "Selam dünya"]));
+        Assert.Equal("ba", Typed("Right([s], 2)").Evaluate([null, null, null, "Merhaba"]));
+        Assert.Equal(new DateTime(2024, 5, 1), Typed("StartOfMonth([d])").Evaluate([null, null, new DateTime(2024, 5, 17, 9, 0, 0), null]));
+    }
+
+    [Fact]
+    public void Limits_protect_the_server()
+    {
+        var limits = new ReportExpressionLimits { MaxLength = 50, MaxDepth = 5, MaxTextLength = 10 };
+        ReportExpression Limited(string text) => ReportExpression.Parse(text, new ReportExpressionScope(name => Array.IndexOf(Names, name)) { Limits = limits });
+
+        Assert.Contains("çok uzun", Assert.Throws<ReportDefinitionException>(() => Limited(new string('1', 60))).Message, StringComparison.Ordinal);
+        Assert.Contains("çok derin", Assert.Throws<ReportDefinitionException>(() => Limited("((((((((1))))))))")).Message, StringComparison.Ordinal);
+        Assert.Contains("metin sonucu çok uzun", Assert.Throws<ReportDefinitionException>(() => Limited("Concat([s], [s], [s])").Evaluate([null, null, null, "abcdef"])).Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Custom_functions_are_called()
+    {
+        var vat = new ReportFunction("KdvDahil", 1, 2, ReportDataType.Number, (args, _) => (decimal?)args[0] * (1 + ((decimal?)args.ElementAtOrDefault(1) ?? 0.2m)));
+        ReportExpression expression = ReportExpression.Parse("KdvDahil([a]) + kdvdahil([a], 0.1)", new ReportExpressionScope(name => Array.IndexOf(Names, name))
+        {
+            Functions = new Dictionary<string, ReportFunction>(StringComparer.OrdinalIgnoreCase) { [vat.Name] = vat },
+        });
+
+        Assert.Equal(230m, expression.Evaluate([100m, null, null, null]));
+        Assert.Equal(ReportDataType.Number, expression.ResultType);
+    }
+
     [Theory]
     [InlineData("[x] + 1", "'x' alanı yok")]
     [InlineData("Foo(1)", "'Foo' fonksiyonu yok")]

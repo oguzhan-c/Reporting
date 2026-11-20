@@ -1,6 +1,6 @@
 export * from "./types";
 export { createReportingClient, downloadFile, fileNameFrom, ReportingError } from "./client";
-export type { ExportedFile, ReportingClient, ReportingClientOptions } from "./client";
+export type { ExportedFile, ReportingClient, ReportingClientOptions, SavedReportExportRequest } from "./client";
 export { formatValue, formatCompact } from "./format";
 export type { FormatOptions } from "./format";
 export { turkishLabels } from "./labels";

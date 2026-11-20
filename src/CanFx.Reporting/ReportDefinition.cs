@@ -24,10 +24,28 @@ namespace CanFx.Reporting;
 /// </example>
 public sealed partial class ReportDefinition
 {
+    /// <summary>
+    /// Tanımın şema sürümü (<see cref="ReportDefinitionJson.CurrentVersion"/>). Kaydedilmiş eski tanımlar okunurken
+    /// sırayla güncel sürüme taşınır (<see cref="ReportDefinitionJson.Deserialize"/>); bu sürümden yeni bir tanım reddedilir.
+    /// </summary>
+    public int SchemaVersion { get; set; } = ReportDefinitionJson.CurrentVersion;
+
     /// <summary>Veri kaynağının adı (kayıtlı kaynaklardan biri).</summary>
     public string? DataSource { get; set; }
 
     public string? Title { get; set; }
+
+    /// <summary>Çalıştırırken istenen değerler (<c>?ad</c>); sırası, varsayılanları birbirine bağlıysa kendiliğinden bulunur.</summary>
+    public List<ReportParameter> Parameters { get; set; } = [];
+
+    /// <summary>
+    /// Çalıştırma anındaki parametre değerleri (tiplerine çevrilmiş, varsayılanlar uygulanmış; çok değerlide liste).
+    /// <see cref="IReportService"/> doldurur; kendi <see cref="IReportDataSource"/>'un bunları okuyabilir. Saklanmaz.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, object?> ParameterValues { get; private set; } = EmptyValues;
+
+    private static readonly IReadOnlyDictionary<string, object?> EmptyValues = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Satır başına hesaplanan yeni alanlar; sırayla hesaplanır, öncekilere başvurabilir.</summary>
     public List<ReportCalculatedField> CalculatedFields { get; set; } = [];
@@ -59,6 +77,35 @@ public sealed partial class ReportDefinition
     public bool ShowRowGrandTotal { get; set; } = true;
 
     public bool ShowColumnGrandTotal { get; set; } = true;
+
+    /// <summary>
+    /// Parametre değerleriyle çalıştırılacak kopya: <see cref="ParameterValues"/> dolar, parametreye bağlı yapısal
+    /// filtreler değerleri alır (değer boşsa filtre çıkarılır). Tanımın kendisi değişmez.
+    /// </summary>
+    internal ReportDefinition Bind(IReadOnlyDictionary<string, object?> values)
+    {
+        var bound = (ReportDefinition)MemberwiseClone();
+        bound.ParameterValues = values;
+        bound.Filters = [];
+        foreach (ReportFilter filter in Filters)
+        {
+            if (filter.Parameter is not { Length: > 0 } name)
+            {
+                bound.Filters.Add(filter);
+                continue;
+            }
+
+            object? value = values.GetValueOrDefault(name);
+            if (ReportParameterResolver.IsEmpty(value))
+                continue; // boş parametre: filtre uygulanmaz ("tümü")
+            bound.Filters.Add(filter with { Values = ReportParameterResolver.AsList(value), Parameter = null });
+        }
+
+        return bound;
+    }
+
+    /// <summary>İfadelerin parametre bağlamı (çalışırken değerlerle, tasarım anında yalnızca tiplerle).</summary>
+    internal Dictionary<string, ReportParameterBinding> ParameterBindings() => ReportParameterResolver.Bindings(Parameters, ParameterValues);
 }
 
 /// <param name="Name">Yeni alanın adı.</param>
@@ -269,6 +316,15 @@ public enum FilterOperator
 /// <summary>Satır filtresi.</summary>
 public sealed record ReportFilter(string Field, FilterOperator Operator, IReadOnlyList<object?> Values)
 {
+    /// <summary>
+    /// Değerler bu parametreden alınır (<see cref="Values"/> yok sayılır); parametre boşsa filtre uygulanmaz. Çok değerli
+    /// parametre yalnızca In / NotIn ile; Between iki değerli bir parametre değil, iki ayrı filtreyle kurulur.
+    /// </summary>
+    public string? Parameter { get; init; }
+
+    /// <summary>Parametreye bağlı filtre.</summary>
+    public static ReportFilter ForParameter(string field, FilterOperator op, string parameter) => new(field, op, []) { Parameter = parameter };
+
     public static ReportFilter Equal(string field, object? value) => new(field, FilterOperator.Equal, [value]);
 
     public static ReportFilter In(string field, params object?[] values) => new(field, FilterOperator.In, values);

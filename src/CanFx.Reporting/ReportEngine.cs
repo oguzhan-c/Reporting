@@ -21,6 +21,43 @@ public sealed class ReportEngineOptions
     public string TrueLabel { get; set; } = "Evet";
 
     public string FalseLabel { get; set; } = "Hayır";
+
+    /// <summary>İfade sınırları (uzunluk, derinlik, metin sonucu).</summary>
+    public ReportExpressionLimits ExpressionLimits { get; set; } = ReportExpressionLimits.Default;
+
+    /// <summary>Uygulamanın ifade fonksiyonları (ad → fonksiyon).</summary>
+    public IReadOnlyDictionary<string, ReportFunction>? Functions { get; set; }
+
+    /// <summary>Tanımın ifade bağlamı: alanlar, parametre değerleri, kültür, sınırlar, fonksiyonlar.</summary>
+    internal ReportExpressionScope Scope(ReportDefinition definition, IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types = null) =>
+        new(name => IndexOf(fields, name))
+        {
+            FieldType = index => TypeAt(fields, types, index),
+            Parameters = definition.ParameterBindings(),
+            Culture = Culture,
+            Limits = ExpressionLimits,
+            Functions = Functions,
+        };
+
+    private static ReportDataType? TypeAt(IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types, int index)
+    {
+        if (index < 0)
+            return null;
+        if (types is not null && index < types.Count)
+            return types[index];
+        return index < fields.Count ? fields[index].Type : null;
+    }
+
+    private static int IndexOf(IReadOnlyList<ReportField> fields, string name)
+    {
+        for (int i = 0; i < fields.Count; i++)
+        {
+            if (string.Equals(fields[i].Name, name, StringComparison.OrdinalIgnoreCase))
+                return i;
+        }
+
+        return -1;
+    }
 }
 
 /// <summary>
@@ -43,11 +80,27 @@ public sealed partial class ReportEngine
 
     public ReportEngineOptions Options => _options;
 
-    public ReportResult Run(ReportDefinition definition, ReportDataSet data)
+    /// <param name="definition">Tanım.</param>
+    /// <param name="data">Veri.</param>
+    /// <param name="parameters">Parametre değerleri (tipine çevrilir, varsayılanlar uygulanır; kaynaktan seçenek denetimi
+    /// yapılmaz: o <see cref="IReportService"/>'te). Tanım zaten bağlanmışsa (<see cref="ReportDefinition.ParameterValues"/>) boş bırak.</param>
+    /// <exception cref="ReportDefinitionException">Tanım ya da parametre değeri geçersiz.</exception>
+    public ReportResult Run(ReportDefinition definition, ReportDataSet data, IReadOnlyDictionary<string, object?>? parameters = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(data);
-        return new Execution(definition, data, _options).Run();
+        ReportDefinition bound = Bound(definition, parameters);
+        return new Execution(bound, data, _options).Run() with { Parameters = bound.ParameterValues };
+    }
+
+    private ReportDefinition Bound(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters)
+    {
+        if (parameters is null && (definition.ParameterValues.Count > 0 || definition.Parameters.Count == 0))
+            return definition;
+        Dictionary<string, object?> values = ReportParameterResolver
+            .ResolveAsync(definition, parameters, _options, lookupMatches: null, lenient: false, CancellationToken.None)
+            .GetAwaiter().GetResult(); // kaynak denetimi yok: eşzamanlı tamamlanır
+        return definition.Bind(values);
     }
 
     /// <summary>
@@ -68,9 +121,7 @@ public sealed partial class ReportEngine
     }
 
     /// <summary>Veritabanında hesaplanabilen fonksiyonlar (gruplar birleştirilebilir).</summary>
-    public static bool IsDecomposable(ReportAggregate aggregate) =>
-        aggregate is ReportAggregate.Sum or ReportAggregate.Count or ReportAggregate.Average or ReportAggregate.Min or ReportAggregate.Max
-            or ReportAggregate.StdDev or ReportAggregate.StdDevP or ReportAggregate.Var or ReportAggregate.VarP;
+    public static bool IsDecomposable(ReportAggregate aggregate) => ReportAggregates.KindOf(aggregate) != ReportAggregateKind.Holistic;
 
     // ================================================================ çalıştırma
 
@@ -103,16 +154,18 @@ public sealed partial class ReportEngine
             for (int i = 0; i < _fields.Count; i++)
                 _fieldIndex[_fields[i].Name] = i;
 
+            var types = _fields.Select(f => (ReportDataType?)f.Type).ToList();
             foreach (ReportCalculatedField calculated in definition.CalculatedFields)
             {
                 if (string.IsNullOrWhiteSpace(calculated.Name) || _fieldIndex.ContainsKey(calculated.Name))
                     throw new ReportDefinitionException($"Hesaplanmış alan adı boş ya da zaten var: '{calculated.Name}'.");
 
                 // Önce derle (yalnızca önceki alanlara başvurabilir), sonra ekle.
-                ReportExpression expression = ReportExpression.Parse(calculated.Expression, IndexOf);
+                ReportExpression expression = ReportExpression.Parse(calculated.Expression, options.Scope(definition, _fields, types));
                 _fieldIndex[calculated.Name] = _fields.Count;
                 _calculated.Add((_fields.Count, expression));
-                _fields.Add(new ReportField(calculated.Name, ReportDataType.Number) { Caption = calculated.Caption, IsCalculated = true });
+                _fields.Add(new ReportField(calculated.Name, expression.ResultType ?? ReportDataType.Number) { Caption = calculated.Caption, IsCalculated = true });
+                types.Add(expression.ResultType);
             }
 
             foreach (ReportFilter filter in definition.Filters)
@@ -120,7 +173,7 @@ public sealed partial class ReportEngine
 
             if (!string.IsNullOrWhiteSpace(definition.FilterExpression))
             {
-                ReportExpression expression = ReportExpression.Parse(definition.FilterExpression, IndexOf);
+                ReportExpression expression = ReportExpression.Parse(definition.FilterExpression, options.Scope(definition, _fields, types));
                 _filters.Add(row => ReportValue.IsTrue(expression.Evaluate(row, _options.TimeProvider)));
             }
 

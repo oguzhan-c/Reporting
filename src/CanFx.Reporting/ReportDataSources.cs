@@ -122,7 +122,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
         {
             try
             {
-                if (DatabasePlan.TryCreate(definition, _visible, Fields, out reason) is { } plan)
+                if (DatabasePlan.TryCreate(definition, _visible, Fields, engine.Options, out reason) is { } plan)
                 {
                     (List<AggregatedGroup> groups, long rows) = await plan.ExecuteAsync(query, cancellationToken).ConfigureAwait(false);
                     return engine.RunAggregated(definition, schema, groups, rows);
@@ -138,7 +138,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
         IQueryable<T> filtered = query;
         try
         {
-            filtered = DatabasePlan.ApplyFilters(query, definition, _visible, Fields);
+            filtered = DatabasePlan.ApplyFilters(query, definition, _visible, Fields, engine.Options);
         }
         catch (Exception ex) when (IsTranslationFailure(ex))
         {
@@ -229,11 +229,13 @@ public sealed class QueryableReportSource<T> : IReportDataSource
         private static (ParameterExpression Item, List<Expression?> Fields, List<ReportField> Schema)? Compile(
             ReportDefinition definition,
             PropertyInfo[] properties,
-            IReadOnlyList<ReportField> fields)
+            IReadOnlyList<ReportField> fields,
+            ReportEngineOptions options)
         {
             ParameterExpression item = Expression.Parameter(typeof(T), "x");
             var expressions = properties.Select(p => (Expression?)Expression.Property(item, p)).ToList();
             var schema = fields.ToList();
+            var types = schema.Select(f => (ReportDataType?)f.Type).ToList();
             var translator = new LinqTranslator(i => i < expressions.Count ? expressions[i] : null);
 
             foreach (ReportCalculatedField calculated in definition.CalculatedFields)
@@ -241,7 +243,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
                 ReportExpression expression;
                 try
                 {
-                    expression = ReportExpression.Parse(calculated.Expression, name => schema.FindIndex(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)));
+                    expression = ReportExpression.Parse(calculated.Expression, options.Scope(definition, schema, types));
                 }
                 catch (ReportDefinitionException)
                 {
@@ -249,7 +251,8 @@ public sealed class QueryableReportSource<T> : IReportDataSource
                 }
 
                 expressions.Add(expression.Translate(translator));
-                schema.Add(new ReportField(calculated.Name, ReportDataType.Number) { IsCalculated = true });
+                schema.Add(new ReportField(calculated.Name, expression.ResultType ?? ReportDataType.Number) { IsCalculated = true });
+                types.Add(expression.ResultType);
             }
 
             return (item, expressions, schema);
@@ -261,7 +264,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
             return index < 0 ? null : expressions[index];
         }
 
-        private static Expression? Where(ReportDefinition definition, List<Expression?> expressions, List<ReportField> schema, bool requireAll)
+        private static Expression? Where(ReportDefinition definition, List<Expression?> expressions, List<ReportField> schema, ReportEngineOptions options, bool requireAll)
         {
             var translator = new LinqTranslator(i => i < expressions.Count ? expressions[i] : null);
             Expression? where = null;
@@ -286,9 +289,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
                 Expression? condition = null;
                 try
                 {
-                    ReportExpression expression = ReportExpression.Parse(
-                        definition.FilterExpression,
-                        name => schema.FindIndex(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)));
+                    ReportExpression expression = ReportExpression.Parse(definition.FilterExpression, options.Scope(definition, schema));
                     condition = expression.Translate(translator) is { } e && e.Type == typeof(bool) ? e : null;
                 }
                 catch (ReportDefinitionException)
@@ -319,20 +320,20 @@ public sealed class QueryableReportSource<T> : IReportDataSource
         }
 
         /// <summary>Bellek modu için: çevrilebilen filtreler yine veritabanında uygulanır (okunan satır azalır).</summary>
-        public static IQueryable<T> ApplyFilters(IQueryable<T> query, ReportDefinition definition, PropertyInfo[] properties, IReadOnlyList<ReportField> fields)
+        public static IQueryable<T> ApplyFilters(IQueryable<T> query, ReportDefinition definition, PropertyInfo[] properties, IReadOnlyList<ReportField> fields, ReportEngineOptions options)
         {
-            var compiled = Compile(definition, properties, fields);
+            var compiled = Compile(definition, properties, fields, options);
             if (compiled is null)
                 return query;
             (ParameterExpression item, List<Expression?> expressions, List<ReportField> schema) = compiled.Value;
-            Expression? where = Where(definition, expressions, schema, requireAll: false);
+            Expression? where = Where(definition, expressions, schema, options, requireAll: false);
             return where is null ? query : query.Where(Expression.Lambda<Func<T, bool>>(where, item));
         }
 
-        public static DatabasePlan? TryCreate(ReportDefinition definition, PropertyInfo[] properties, IReadOnlyList<ReportField> fields, out ReportModeReason? reason)
+        public static DatabasePlan? TryCreate(ReportDefinition definition, PropertyInfo[] properties, IReadOnlyList<ReportField> fields, ReportEngineOptions options, out ReportModeReason? reason)
         {
             reason = null;
-            var compiled = Compile(definition, properties, fields);
+            var compiled = Compile(definition, properties, fields, options);
             if (compiled is null)
                 return Fallback(out reason, ReportModeReason.Expression, "Hesaplanmış alan ifadesi ayrıştırılamadı.");
             (ParameterExpression item, List<Expression?> expressions, List<ReportField> schema) = compiled.Value;
@@ -341,7 +342,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource
             if (measures.FirstOrDefault(m => !ReportEngine.IsDecomposable(m.Aggregate)) is { } holistic)
                 return Fallback(out reason, ReportModeReason.Aggregate, $"{holistic.Aggregate} veritabanında özetlenemez (yalnızca Sum, Count, Average, Min, Max, StdDev, Var).");
 
-            Expression? where = Where(definition, expressions, schema, requireAll: true);
+            Expression? where = Where(definition, expressions, schema, options, requireAll: true);
             if (where == Fail)
                 return Fallback(out reason, ReportModeReason.Filter, "Filtrelerden biri veritabanına çevrilemiyor.");
 

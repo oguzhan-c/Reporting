@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using CanFx.Application;
 using CanFx.Reporting.Export;
 using Microsoft.AspNetCore.Builder;
@@ -29,9 +30,42 @@ public sealed record ReportSourceDto(string Name, string Caption);
 public sealed record ReportSourceDetailDto(string Name, string Caption, IReadOnlyList<ReportField> Fields);
 
 /// <param name="Definition">Rapor.</param>
+public sealed record ReportRunRequest(ReportDefinition Definition)
+{
+    /// <summary>Parametre değerleri (ad → değer; çok değerlide dizi). Verilmeyenlere varsayılan uygulanır.</summary>
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+}
+
+/// <summary>Kayıtlı raporu çalıştırma.</summary>
+public sealed record SavedReportRunRequest
+{
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+}
+
+/// <summary>Kayıtlı raporu dışa aktarma.</summary>
+public sealed record SavedReportExportRequest(ReportExportFormat Format = ReportExportFormat.Xlsx)
+{
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+
+    public string? Title { get; init; }
+
+    public string? Subtitle { get; init; }
+
+    public PdfPageSize PdfPageSize { get; init; } = PdfPageSize.A4Landscape;
+}
+
+/// <summary>Tanım denetiminin sonucu (<c>POST /validate</c>).</summary>
+/// <param name="Valid">Hata yok.</param>
+/// <param name="Errors">Bütün hatalar.</param>
+public sealed record ReportValidationDto(bool Valid, IReadOnlyList<string> Errors);
+
+/// <param name="Definition">Rapor.</param>
 /// <param name="Format">Dosya biçimi.</param>
 public sealed record ReportExportRequest(ReportDefinition Definition, ReportExportFormat Format = ReportExportFormat.Xlsx)
 {
+    /// <summary>Parametre değerleri.</summary>
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+
     public string? Title { get; init; }
 
     /// <summary>Başlık altı satırı (ör. filtre özeti).</summary>
@@ -77,9 +111,13 @@ public static class ReportingEndpoints
     /// Raporlama uçları (hepsi giriş ister):
     /// <list type="bullet">
     /// <item><c>GET  /sources</c>, <c>GET /sources/{name}</c>: kullanıcının erişebildiği veri kaynakları ve alanları.</item>
-    /// <item><c>POST /run</c>: tanımı çalıştırır, <see cref="ReportResult"/> döner (ekran ve grafikler).</item>
-    /// <item><c>POST /export</c>: tanımı çalıştırıp CSV, Excel ya da PDF dosyası döner.</item>
-    /// <item><c>GET/POST /saved</c>, <c>GET/PUT/DELETE /saved/{id}</c>: kaydedilmiş raporlar (kendi + paylaşılan).</item>
+    /// <item><c>POST /run</c>: <see cref="ReportRunRequest"/> (tanım + parametreler), <see cref="ReportResult"/> döner.</item>
+    /// <item><c>POST /export</c>: tanımı çalıştırıp CSV, Excel ya da PDF dosyası döner (alt başlık verilmezse parametre değerleri).</item>
+    /// <item><c>POST /validate</c>: tanımı denetler, tüm hataları döner (tasarımcı).</item>
+    /// <item><c>POST /parameters/{name}/options</c>: parametrenin seçenekleri (kademeli: diğer parametrelerin değerleriyle).</item>
+    /// <item><c>GET /functions</c>: ifade fonksiyonları (ifade editörü).</item>
+    /// <item><c>GET/POST /saved</c>, <c>GET/PUT/DELETE /saved/{id}</c>: kaydedilmiş raporlar (kendi + paylaşılan);
+    /// <c>POST /saved/{id}/run</c>, <c>POST /saved/{id}/export</c>: parametrelerle çalıştırma.</item>
     /// </list>
     /// Kaynak yetkisi (<see cref="IReportDataSource.Permission"/>) her çalıştırmada denetlenir; kayıtlı raporlar tenant'a
     /// göre ayrılır. Hatalar ProblemDetails (400 geçersiz tanım, 403 yetki yok, 404 yok).
@@ -116,9 +154,9 @@ public static class ReportingEndpoints
             return TypedResults.Ok(new ReportSourceDetailDto(source!.Name, source.Caption, source.Fields));
         });
 
-        group.MapPost("/run", async (ReportDefinition definition, HttpContext http) =>
+        group.MapPost("/run", async (ReportRunRequest request, HttpContext http) =>
         {
-            (ReportResult? result, IResult? error) = await RunAsync(definition, new Scope(http, options), http.RequestAborted).ConfigureAwait(false);
+            (ReportResult? result, IResult? error) = await RunAsync(request?.Definition, request?.Parameters, new Scope(http, options), http.RequestAborted).ConfigureAwait(false);
             return error ?? TypedResults.Ok(result);
         });
 
@@ -128,20 +166,53 @@ public static class ReportingEndpoints
                 return Invalid("Rapor tanımı boş.");
 
             var scope = new Scope(http, options);
-            (ReportResult? result, IResult? error) = await RunAsync(request.Definition, scope, http.RequestAborted).ConfigureAwait(false);
-            if (error is not null)
-                return error;
+            return await ExportAsync(request.Definition, request.Parameters, request.Format, request.Title, request.Subtitle, request.PdfPageSize, scope, http.RequestAborted).ConfigureAwait(false);
+        });
 
-            string title = FirstText(request.Title, request.Definition.Title, scope.Reports.Find(request.Definition.DataSource!)?.Caption) ?? "Rapor";
-            byte[] file = ReportExporter.Export(result!, request.Format, new ReportExportOptions
+        group.MapPost("/validate", (ReportDefinition definition, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            if (definition is null)
+                return Invalid("Rapor tanımı boş.");
+            if (Source(scope, definition.DataSource, out IReportDataSource? source) is { } error)
+                return error;
+            IReadOnlyList<string> errors = definition.Validate(source!.Fields, scope.ReportingOptions.ExpressionLimits, scope.ReportingOptions.Functions);
+            return TypedResults.Ok(new ReportValidationDto(errors.Count == 0, errors));
+        });
+
+        group.MapPost("/parameters/{name}/options", async (string name, ReportRunRequest request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            if (request?.Definition is null)
+                return Invalid("Rapor tanımı boş.");
+            if (Source(scope, request.Definition.DataSource, out _) is { } error)
+                return error;
+            if (LookupSources(scope, request.Definition) is { } lookupError)
+                return lookupError;
+
+            try
             {
-                Culture = CultureInfo.CurrentCulture,
-                Title = title,
-                Subtitle = request.Subtitle,
-                PdfPageSize = request.PdfPageSize,
-                GeneratedAt = scope.Clock.GetLocalNow(),
-            });
-            return TypedResults.File(file, ReportExporter.ContentType(request.Format), FileName(title) + ReportExporter.FileExtension(request.Format));
+                IReadOnlyList<ReportParameterOption> list = await scope.Reports
+                    .GetParameterOptionsAsync(request.Definition, name, Values(request.Parameters), http.RequestAborted)
+                    .ConfigureAwait(false);
+                return TypedResults.Ok(list);
+            }
+            catch (ReportDefinitionException e)
+            {
+                return Invalid(e.Message, e.Errors);
+            }
+            catch (ReportAccessDeniedException e)
+            {
+                return Forbidden(e.Message);
+            }
+        });
+
+        group.MapGet("/functions", (HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            if (!scope.Access.CanUseReporting)
+                return Forbidden();
+            return TypedResults.Ok(ReportExpression.DescribeFunctions(scope.ReportingOptions.Functions.Values));
         });
 
         MapSaved(group.MapGroup("/saved"), options);
@@ -213,6 +284,32 @@ public static class ReportingEndpoints
             return TypedResults.Ok(ToDto(report!, scope.Access));
         });
 
+        saved.MapPost("/{id:guid}/run", async (Guid id, SavedReportRunRequest? request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            SavedReport? report = await scope.Store.FindAsync(id, http.RequestAborted).ConfigureAwait(false);
+            if (Visible(report, scope) is { } notFound)
+                return notFound;
+            if (ReadDefinition(report!, out ReportDefinition? definition) is { } invalid)
+                return invalid;
+
+            (ReportResult? result, IResult? error) = await RunAsync(definition, request?.Parameters, scope, http.RequestAborted).ConfigureAwait(false);
+            return error ?? TypedResults.Ok(result! with { Title = result!.Title ?? report!.Name });
+        });
+
+        saved.MapPost("/{id:guid}/export", async (Guid id, SavedReportExportRequest request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            SavedReport? report = await scope.Store.FindAsync(id, http.RequestAborted).ConfigureAwait(false);
+            if (Visible(report, scope) is { } notFound)
+                return notFound;
+            if (ReadDefinition(report!, out ReportDefinition? definition) is { } invalid)
+                return invalid;
+
+            return await ExportAsync(definition!, request?.Parameters, request?.Format ?? ReportExportFormat.Xlsx, FirstText(request?.Title, report!.Name),
+                request?.Subtitle, request?.PdfPageSize ?? PdfPageSize.A4Landscape, scope, http.RequestAborted).ConfigureAwait(false);
+        });
+
         saved.MapDelete("/{id:guid}", async (Guid id, HttpContext http) =>
         {
             var scope = new Scope(http, options);
@@ -279,21 +376,38 @@ public static class ReportingEndpoints
         return null;
     }
 
+    private static IResult? ReadDefinition(SavedReport report, out ReportDefinition? definition)
+    {
+        try
+        {
+            definition = report.ReadDefinition();
+            return null;
+        }
+        catch (ReportDefinitionException e)
+        {
+            definition = null;
+            return Invalid(e.Message);
+        }
+    }
+
     private static SavedReportDto ToDto(SavedReport r, Access access) =>
         new(r.Id, r.Name, r.Description, r.DataSource, r.IsShared, r.OwnerId == access.User.Id, access.CanEdit(r), r.OwnerName, r.CreatedAt, r.UpdatedAt, r.ReadDefinition());
 
     // ------------------------------------------------------------------ ortak
 
-    private static async Task<(ReportResult? Result, IResult? Error)> RunAsync(ReportDefinition? definition, Scope scope, CancellationToken ct)
+    private static async Task<(ReportResult? Result, IResult? Error)> RunAsync(
+        ReportDefinition? definition, Dictionary<string, JsonElement>? parameters, Scope scope, CancellationToken ct)
     {
         if (definition is null)
             return (null, Invalid("Rapor tanımı boş."));
         if (Source(scope, definition.DataSource, out _) is { } error)
             return (null, error);
+        if (LookupSources(scope, definition) is { } lookupError)
+            return (null, lookupError);
 
         try
         {
-            return (await scope.Reports.RunAsync(definition, ct).ConfigureAwait(false), null);
+            return (await scope.Reports.RunAsync(definition, Values(parameters), ct).ConfigureAwait(false), null);
         }
         catch (ReportDefinitionException e)
         {
@@ -304,6 +418,87 @@ public static class ReportingEndpoints
             return (null, Forbidden(e.Message));
         }
     }
+
+    private static async Task<IResult> ExportAsync(
+        ReportDefinition definition,
+        Dictionary<string, JsonElement>? parameters,
+        ReportExportFormat format,
+        string? title,
+        string? subtitle,
+        PdfPageSize pageSize,
+        Scope scope,
+        CancellationToken ct)
+    {
+        (ReportResult? result, IResult? error) = await RunAsync(definition, parameters, scope, ct).ConfigureAwait(false);
+        if (error is not null)
+            return error;
+
+        CultureInfo culture = CultureInfo.CurrentCulture;
+        string name = FirstText(title, definition.Title, scope.Reports.Find(definition.DataSource!)?.Caption) ?? "Rapor";
+        byte[] file = ReportExporter.Export(result!, format, new ReportExportOptions
+        {
+            Culture = culture,
+            Title = name,
+            Subtitle = subtitle ?? ParameterSummary(definition, result!.Parameters, culture),
+            PdfPageSize = pageSize,
+            GeneratedAt = scope.Clock.GetLocalNow(),
+        });
+        return TypedResults.File(file, ReportExporter.ContentType(format), FileName(name) + ReportExporter.FileExtension(format));
+    }
+
+    /// <summary>Dışa aktarmada alt başlık: "Başlangıç: 01.01.2026 · Ülkeler: TR, DE" (gizli ve boş parametreler hariç).</summary>
+    internal static string? ParameterSummary(ReportDefinition definition, IReadOnlyDictionary<string, object?>? values, CultureInfo culture)
+    {
+        if (values is null || values.Count == 0)
+            return null;
+
+        var parts = new List<string>();
+        foreach (ReportParameter parameter in definition.Parameters.Where(p => !p.Hidden))
+        {
+            if (!values.TryGetValue(parameter.Name, out object? value) || value is null)
+                continue;
+            IEnumerable<object?> items = value is IReadOnlyList<object?> list ? list : [value];
+            string text = string.Join(", ", items.Select(v => Display(parameter, v, culture)));
+            if (text.Length > 0)
+                parts.Add($"{parameter.DisplayName}: {text}");
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
+    }
+
+    private static string Display(ReportParameter parameter, object? value, CultureInfo culture)
+    {
+        if (parameter.Options.FirstOrDefault(o => Equals(Normalize(o.Value), value) && o.Label is not null) is { } option)
+            return option.Label!;
+        return value switch
+        {
+            DateTime d => d.TimeOfDay == TimeSpan.Zero ? d.ToString("d", culture) : d.ToString("g", culture),
+            IFormattable f => f.ToString(null, culture),
+            _ => value?.ToString() ?? string.Empty,
+        };
+
+        static object? Normalize(object? v) => v switch
+        {
+            JsonElement { ValueKind: JsonValueKind.String } e => e.GetString(),
+            JsonElement { ValueKind: JsonValueKind.Number } e => e.GetDecimal(),
+            _ => v,
+        };
+    }
+
+    /// <summary>Parametrelerin seçenek kaynakları da kullanıcının erişebildiği kaynaklar olmalı.</summary>
+    private static IResult? LookupSources(Scope scope, ReportDefinition definition)
+    {
+        foreach (ReportParameter parameter in definition.Parameters)
+        {
+            if (parameter.Lookup?.DataSource is { Length: > 0 } name && Source(scope, name, out _) is { } error)
+                return error;
+        }
+
+        return null;
+    }
+
+    private static IReadOnlyDictionary<string, object?>? Values(Dictionary<string, JsonElement>? parameters) =>
+        parameters?.ToDictionary(p => p.Key, p => (object?)p.Value, StringComparer.OrdinalIgnoreCase);
 
     private static IResult? Source(Scope scope, string? name, out IReportDataSource? source)
     {
@@ -356,8 +551,11 @@ public static class ReportingEndpoints
             User = services.GetService<ICurrentUser>() ?? NullCurrentUser.Instance;
             TenantId = (services.GetService<ICurrentTenant>() ?? NullCurrentTenant.Instance).Id?.ToString();
             Clock = services.GetService<TimeProvider>() ?? TimeProvider.System;
+            ReportingOptions = services.GetService<CanReportingOptions>() ?? new CanReportingOptions();
             Access = new Access(User, options);
         }
+
+        public CanReportingOptions ReportingOptions { get; }
 
         public IReportService Reports { get; }
 

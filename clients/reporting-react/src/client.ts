@@ -1,7 +1,13 @@
 import type {
+  PdfPageSize,
   ReportDefinition,
+  ReportExportFormat,
   ReportExportRequest,
+  ReportFunctionInfo,
+  ReportParameterOption,
+  ReportParameterValues,
   ReportResult,
+  ReportValidation,
   ReportSource,
   ReportSourceDetail,
   SavedReport,
@@ -42,8 +48,16 @@ export interface ExportedFile {
 export interface ReportingClient {
   sources(signal?: AbortSignal): Promise<ReportSource[]>;
   source(name: string, signal?: AbortSignal): Promise<ReportSourceDetail>;
-  run(definition: ReportDefinition, signal?: AbortSignal): Promise<ReportResult>;
+  run(definition: ReportDefinition, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportResult>;
   export(request: ReportExportRequest, signal?: AbortSignal): Promise<ExportedFile>;
+  /** Tanımın bütün hataları (tasarımcıda erken gösterim). */
+  validate(definition: ReportDefinition, signal?: AbortSignal): Promise<ReportValidation>;
+  /** Parametre seçenekleri; kademeli parametrede diğerlerinin değerleriyle. */
+  parameterOptions(definition: ReportDefinition, parameter: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportParameterOption[]>;
+  /** İfade fonksiyonları (ifade editörü). */
+  functions(signal?: AbortSignal): Promise<ReportFunctionInfo[]>;
+  runSaved(id: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportResult>;
+  exportSaved(id: string, request: SavedReportExportRequest, signal?: AbortSignal): Promise<ExportedFile>;
   savedReports(signal?: AbortSignal): Promise<SavedReportSummary[]>;
   savedReport(id: string, signal?: AbortSignal): Promise<SavedReport>;
   createReport(request: SaveReportRequest): Promise<SavedReport>;
@@ -51,11 +65,19 @@ export interface ReportingClient {
   deleteReport(id: string): Promise<void>;
 }
 
+export interface SavedReportExportRequest {
+  format: ReportExportFormat;
+  parameters?: ReportParameterValues;
+  title?: string | null;
+  subtitle?: string | null;
+  pdfPageSize?: PdfPageSize;
+}
+
 interface Problem {
   title?: string;
   detail?: string;
   code?: string;
-  errors?: Record<string, string[]>;
+  errors?: Record<string, string[]> | string[];
 }
 
 async function toError(response: Response): Promise<ReportingError> {
@@ -65,9 +87,11 @@ async function toError(response: Response): Promise<ReportingError> {
   } catch {
     // gövde yok ya da JSON değil
   }
-  const fieldErrors = problem.errors ? Object.values(problem.errors).flat().join(" ") : "";
+  // Rapor hataları dizi ("errors": [...]), doğrulama hataları alan → dizi olarak gelir.
+  const errors = Array.isArray(problem.errors) ? { definition: problem.errors } : problem.errors;
+  const fieldErrors = errors ? Object.values(errors).flat().join(" ") : "";
   const message = fieldErrors || problem.detail || problem.title || `İstek başarısız (${response.status})`;
-  return new ReportingError(response.status, message, problem.code, problem.errors);
+  return new ReportingError(response.status, message, problem.code, errors);
 }
 
 /** <c>Content-Disposition</c>'tan dosya adı (UTF-8 <c>filename*</c> öncelikli). */
@@ -117,17 +141,30 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
 
   const body = (value: unknown) => JSON.stringify(value);
 
+  async function file(response: Response, format: ReportExportFormat): Promise<ExportedFile> {
+    const extension = format === "Xlsx" ? ".xlsx" : format === "Pdf" ? ".pdf" : ".csv";
+    return {
+      blob: await response.blob(),
+      fileName: fileNameFrom(response.headers.get("Content-Disposition"), `rapor${extension}`),
+    };
+  }
+
   return {
     sources: (signal) => json("/sources", { signal }),
     source: (name, signal) => json(`/sources/${encodeURIComponent(name)}`, { signal }),
-    run: (definition, signal) => json("/run", { method: "POST", body: body(definition), signal }),
+    run: (definition, parameters, signal) => json("/run", { method: "POST", body: body({ definition, parameters }), signal }),
     async export(exportRequest, signal) {
-      const response = await request("/export", { method: "POST", body: body(exportRequest), signal });
-      const extension = exportRequest.format === "Xlsx" ? ".xlsx" : exportRequest.format === "Pdf" ? ".pdf" : ".csv";
-      return {
-        blob: await response.blob(),
-        fileName: fileNameFrom(response.headers.get("Content-Disposition"), `rapor${extension}`),
-      };
+      return file(await request("/export", { method: "POST", body: body(exportRequest), signal }), exportRequest.format);
+    },
+    validate: (definition, signal) => json("/validate", { method: "POST", body: body(definition), signal }),
+    parameterOptions: (definition, parameter, parameters, signal) =>
+      json(`/parameters/${encodeURIComponent(parameter)}/options`, { method: "POST", body: body({ definition, parameters }), signal }),
+    functions: (signal) => json("/functions", { signal }),
+    runSaved: (id, parameters, signal) =>
+      json(`/saved/${encodeURIComponent(id)}/run`, { method: "POST", body: body({ parameters }), signal }),
+    async exportSaved(id, exportRequest, signal) {
+      const response = await request(`/saved/${encodeURIComponent(id)}/export`, { method: "POST", body: body(exportRequest), signal });
+      return file(response, exportRequest.format);
     },
     savedReports: (signal) => json("/saved", { signal }),
     savedReport: (id, signal) => json(`/saved/${encodeURIComponent(id)}`, { signal }),
