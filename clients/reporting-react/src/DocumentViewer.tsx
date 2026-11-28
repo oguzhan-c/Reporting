@@ -544,8 +544,9 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
           </div>
         );
       }
+      const turned: CSSProperties = angle !== 0 ? { ...style, transform: `rotate(${-angle}deg)`, transformOrigin: "50% 50%" } : style;
       return (
-        <div className={"cr-doc-text" + (highlight ? " cr-doc-match" : "")} style={style}>
+        <div className={"cr-doc-text" + (highlight ? " cr-doc-match" : "")} style={turned}>
           {element.verticalAlign === "Top" ? text : <span>{text}</span>}
         </div>
       );

@@ -1525,6 +1525,7 @@ public sealed class ReportDocumentEngine
             {
                 for (_cursor = 0; _cursor < _all.Count; _cursor++)
                     Place(_all[_cursor]);
+                FillEmptySpace(0); // rapor altlığı yoksa sayfa sonuna kadar
 
                 // Boş son sayfa (ör. son bantta PageBreakAfter) atılır.
                 if (_pages.Count > 1 && _pages[^1].Bands.Count == 0)
@@ -1580,6 +1581,8 @@ public sealed class ReportDocumentEngine
                 Measured measured = _run.Measure(instance, context);
                 if (measured.IsHidden)
                     return;
+                if (instance.Kind == BandKind.ReportFooter)
+                    FillEmptySpace(measured.Height); // altlıktan önce: altlığa yer kalacak kadar boş satır
 
                 // Sayfa sonu öğeleri: bandın başında / sonunda ise önce / sonra, arada ise bant oradan bölünür.
                 PrintedPageBreak[] marks = measured.Elements.OfType<PrintedPageBreak>().ToArray();
@@ -1817,6 +1820,7 @@ public sealed class ReportDocumentEngine
             private void PutAt(Instance instance, double x, double y)
             {
                 _page.GroupKeys ??= GroupKeys();
+                _detailPlaced |= instance.IsDetailRow;
                 _page.Bands.Add((instance, y, null, x));
                 _page.HasBody = true;
                 if (instance.CountsOnPage)
@@ -1826,6 +1830,7 @@ public sealed class ReportDocumentEngine
             private void PutPart(Instance instance, double height, Slice? slice)
             {
                 _page.GroupKeys ??= GroupKeys();
+                _detailPlaced |= instance.IsDetailRow;
                 _page.Bands.Add((instance, _page.Y, slice, 0));
                 _page.Y += height;
                 if (instance.Kind != BandKind.ReportHeader)
@@ -1883,11 +1888,21 @@ public sealed class ReportDocumentEngine
                 bool last = number == total;
                 object?[] firstRow = page.Rows.Count > 0 ? page.Rows[0] : allRows.Count > 0 ? allRows[0] : _run._emptyRow;
 
+                // Sayfa rengi ve (arkadaki) filigran en altta.
+                if (_run._document.Page.Color is { Length: > 0 } pageColor)
+                    elements.Add(new PrintedRectangle(0, 0, _run._pageWidth, _run._pageHeight) { Fill = pageColor, IsDecoration = true, IsPageBand = true });
+                List<PrintedElement> watermark = Watermark(number, total, firstRow, page.Rows);
+                bool behind = _run._document.Watermark?.ShowBehind != false;
+                if (behind)
+                    elements.AddRange(watermark);
+
                 if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
                     AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), _run._top, number, total);
 
                 foreach ((Instance instance, double y, Slice? slice, double x) in page.Bands)
                     AddBand(elements, instance, y, number, total, slice, x);
+                if (!behind)
+                    elements.AddRange(watermark);
 
                 if (_run._document.PageFooter is { } footer && (!first || footer.PrintOnFirstPage) && (!last || footer.PrintOnLastPage))
                 {
@@ -1896,6 +1911,96 @@ public sealed class ReportDocumentEngine
                 }
 
                 return new PrintedPage(number, elements);
+            }
+
+            private TextTemplate? _watermarkText;
+            private ReportImageData? _watermarkImage;
+            private bool _watermarkReady;
+
+            /// <summary>Filigranın parçaları (sayfa ortasında, döndürülmüş metin ve / veya görüntü).</summary>
+            private List<PrintedElement> Watermark(int number, int total, object?[] row, IReadOnlyList<object?[]> rows)
+            {
+                var parts = new List<PrintedElement>();
+                if (_run._document.Watermark is not { } mark || !mark.OnPage(number))
+                    return parts;
+                if (!_watermarkReady)
+                {
+                    _watermarkReady = true;
+                    if (!string.IsNullOrWhiteSpace(mark.Text))
+                        _watermarkText = TextTemplate.Parse(mark.Text, _run._scope.Full);
+                    if (!string.IsNullOrWhiteSpace(mark.Image))
+                        _watermarkImage = ReportImage.Load(mark.Image, _run._document.Images);
+                }
+
+                double width = _run._pageWidth, height = _run._pageHeight;
+                if (_watermarkImage is { } image)
+                {
+                    double natural = image.PixelWidth * 0.75, naturalHeight = image.PixelHeight * 0.75;
+                    double zoom = Math.Min(width * 0.8 / natural, height * 0.8 / naturalHeight);
+                    (double w, double h) = mark.ImageSizing switch
+                    {
+                        ImageSizing.Stretch => (width, height),
+                        ImageSizing.Normal => (natural, naturalHeight),
+                        ImageSizing.Squeeze when zoom >= 1 => (natural, naturalHeight),
+                        _ => (natural * zoom, naturalHeight * zoom),
+                    };
+                    parts.Add(new PrintedImage(0, 0, width, height)
+                    {
+                        Data = image.Bytes,
+                        ContentType = image.ContentType,
+                        PixelWidth = image.PixelWidth,
+                        PixelHeight = image.PixelHeight,
+                        ImageX = (width - w) / 2,
+                        ImageY = (height - h) / 2,
+                        ImageWidth = w,
+                        ImageHeight = h,
+                        IsDecoration = true,
+                        IsPageBand = true,
+                    });
+                }
+
+                if (_watermarkText is { } template)
+                {
+                    string text = template.Evaluate(row, Context(rows, number, total), (v, f) => _run.Format(v, f));
+                    if (text.Length > 0)
+                    {
+                        parts.Add(new PrintedText(0, 0, width, height, [text])
+                        {
+                            FontSize = mark.FontSize,
+                            Bold = mark.Bold,
+                            Color = mark.Color,
+                            Align = TextAlign.Center,
+                            VerticalAlign = VerticalAlign.Middle,
+                            LineHeight = mark.FontSize * TextLayout.LineFactor,
+                            Padding = 0,
+                            Angle = ((mark.Angle % 360) + 360) % 360,
+                            IsDecoration = true,
+                            IsPageBand = true,
+                        });
+                    }
+                }
+
+                return parts;
+            }
+
+            private bool _filled;
+            private bool _detailPlaced; // en az bir detay satırı yerleşti (boş raporda doldurma yok)
+
+            /// <summary>
+            /// Boş alanı doldurur (<see cref="ReportBand.FillEmptySpace"/>): rapor altlığı için <paramref name="reserve"/> kadar
+            /// yer bırakılarak sayfanın kalanı boş detay bantlarıyla doldurulur. Bir kez (son detaydan sonra).
+            /// </summary>
+            private void FillEmptySpace(double reserve)
+            {
+                if (_filled || !_detailPlaced || _run._document.Detail is not { FillEmptySpace: true } detail)
+                    return;
+                _filled = true;
+                var empty = Instance.ForBand(_run.Compiled(detail), BandKind.Detail, _run._emptyRow, Array.Empty<object?[]>()) with { CountsOnPage = false };
+                Measured measured = _run.Measure(empty, Context(empty.Rows, 999, 999));
+                if (measured.IsHidden || measured.Height <= 0.5)
+                    return;
+                for (int guard = 0; guard < 1000 && _page.Y + measured.Height <= BodyBottom - reserve + 0.01; guard++)
+                    Put(empty, measured);
             }
 
             private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total, Slice? slice = null, double x = 0)

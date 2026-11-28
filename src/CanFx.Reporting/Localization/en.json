@@ -414,5 +414,8 @@
   "{0}: RowSpan en az 1 olmalı.": "{0}: RowSpan must be at least 1.",
   "{0}: Maximum, Minimum'dan büyük olmalı.": "{0}: Maximum must be greater than Minimum.",
   "{0}: ValueMax, ValueMin'den büyük olmalı.": "{0}: ValueMax must be greater than ValueMin.",
-  "Veri yok": "No data"
+  "Veri yok": "No data",
+  "{0}: Angle -360 ile 360 arasında olmalı.": "{0}: Angle must be between -360 and 360.",
+  "{0}: FillEmptySpace yalnızca detay bandında kullanılır.": "{0}: FillEmptySpace is only used in the detail band.",
+  "Watermark: '{0}' sayfa listesi değil (ör. 1,3-5).": "Watermark: '{0}' is not a page list (e.g. 1,3-5)."
 }

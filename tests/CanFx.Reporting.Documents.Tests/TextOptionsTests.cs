@@ -93,7 +93,7 @@ public sealed class TextOptionsTests
     [Fact]
     public void Validate_rejects_odd_angles()
     {
-        var document = new ReportDocument { Detail = new ReportBand { Items = [new TextItem { Text = "x", Angle = 45 }] } };
+        var document = new ReportDocument { Detail = new ReportBand { Items = [new TextItem { Text = "x", Angle = 400 }] } };
 
         Assert.Contains(ReportDocumentJson.Validate(document, ReportDataSet.From(Rows).Fields), e => e.Contains("Angle", StringComparison.Ordinal));
     }

@@ -150,6 +150,8 @@ public static class ReportDocumentJson
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
             CheckBindings(name, band.Bindings, pageBand ? scope.Full : scope.Aggregates);
             CheckRules(name, band.Rules, pageBand ? scope.Full : scope.Aggregates);
+            if (band.FillEmptySpace && name != "Detail")
+                errors.Add(ReportText.Format("{0}: FillEmptySpace yalnızca detay bandında kullanılır.", name));
             if (band.ColumnCount < 1)
                 errors.Add(ReportText.Format("{0}: ColumnCount en az 1 olmalı.", name));
             else if (band.ColumnCount > 1 && name != "Detail")
@@ -174,8 +176,8 @@ public static class ReportDocumentJson
 
                 if (item is TextItem text)
                 {
-                    if ((((text.Angle % 360) + 360) % 360) is not (0 or 90 or 180 or 270))
-                        errors.Add(ReportText.Format("{0}: Angle 0, 90, 180 ya da 270 olmalı.", owner));
+                    if (text.Angle is < -360 or > 360)
+                        errors.Add(ReportText.Format("{0}: Angle -360 ile 360 arasında olmalı.", owner));
                     try
                     {
                         TextTemplate.Parse(text.Text, scope.Full);
@@ -331,6 +333,26 @@ public static class ReportDocumentJson
 
         for (int d = 0; d < document.DetailReports.Count; d++)
             CheckDetail($"DetailReports[{d}]{(document.DetailReports[d].Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}", document.DetailReports[d]);
+
+        if (document.Watermark is { } watermark)
+        {
+            if (!string.IsNullOrWhiteSpace(watermark.Text))
+            {
+                try
+                {
+                    TextTemplate.Parse(watermark.Text, scope.Full);
+                }
+                catch (ReportDefinitionException ex)
+                {
+                    errors.Add($"Watermark: {ex.Message}");
+                }
+            }
+
+            if (!string.IsNullOrWhiteSpace(watermark.Image) && ReportImage.Load(watermark.Image, document.Images) is null)
+                errors.Add(ReportText.Format("{0}: görüntü tanınmadı (PNG, JPEG, GIF ya da BMP; base64, data: metni ya da raporun görüntüsünün adı).", "Watermark"));
+            if (!watermark.PagesValid())
+                errors.Add(ReportText.Format("Watermark: '{0}' sayfa listesi değil (ör. 1,3-5).", watermark.Pages));
+        }
 
         foreach ((string name, string data) in document.Images)
         {

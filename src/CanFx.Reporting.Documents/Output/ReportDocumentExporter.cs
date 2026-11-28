@@ -120,6 +120,8 @@ public static class ReportDocumentExporter
                 if (text.Background is { } background)
                     outer.Append(";background:").Append(Color(background));
                 style.Append(";text-align:").Append(text.Align.ToString().ToLowerInvariant());
+                if (!rotated && text.Angle != 0)
+                    style.Append(CultureInfo.InvariantCulture, $";transform:rotate({N(-text.Angle)}deg);transform-origin:50% 50%");
                 if (text.VerticalAlign != VerticalAlign.Top)
                 {
                     style.Append(";display:flex;flex-direction:column;justify-content:")
@@ -308,6 +310,17 @@ public static class ReportDocumentExporter
                             _ => $"0 -1 1 0 {N(x)} {N(top)}",
                         };
                         pdf.Append("q ").Append(matrix).Append(" cm\n");
+                        TextLines(pdf, local, y => local.Height - y, fonts);
+                        pdf.Append("Q\n");
+                    }
+                    else if (text.Angle != 0)
+                    {
+                        // Başka açılar (filigran): kutu ortasının çevresinde döner, ölçüsü aynı.
+                        PrintedText local = text with { X = 0, Y = 0, Angle = 0 };
+                        double radians = text.Angle * Math.PI / 180, cos = Math.Cos(radians), sin = Math.Sin(radians);
+                        double cx = text.X + (text.Width / 2), cy = Flip(text.Y + (text.Height / 2));
+                        double e = cx - (text.Width / 2 * cos) + (text.Height / 2 * sin), f = cy - (text.Width / 2 * sin) - (text.Height / 2 * cos);
+                        pdf.Append(CultureInfo.InvariantCulture, $"q {cos:0.#####} {sin:0.#####} {-sin:0.#####} {cos:0.#####} {N(e)} {N(f)} cm\n");
                         TextLines(pdf, local, y => local.Height - y, fonts);
                         pdf.Append("Q\n");
                     }

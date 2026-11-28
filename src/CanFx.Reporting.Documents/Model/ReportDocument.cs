@@ -92,6 +92,9 @@ public sealed class ReportDocument
     /// </summary>
     public List<DetailReportBand> DetailReports { get; set; } = [];
 
+    /// <summary>Filigran (DevExpress'teki Watermark): her sayfada (ya da <see cref="ReportWatermark.Pages"/>) metin ve / veya görüntü.</summary>
+    public ReportWatermark? Watermark { get; set; }
+
     /// <summary>Satırları okuyan tanım (kaynak, parametreler, hesaplanmış alanlar, filtreler).</summary>
     public ReportDefinition ToDefinition() => new()
     {
@@ -170,6 +173,61 @@ public sealed record DetailReportBand
     }
 }
 
+/// <summary>
+/// Filigran: sayfanın ortasında, döndürülmüş açık renkli metin (<c>TASLAK</c>, <c>{?durum}</c> şablonu) ve / veya görüntü.
+/// Varsayılan içeriğin arkasında; Excel / CSV'ye alınmaz.
+/// </summary>
+public sealed record ReportWatermark
+{
+    /// <summary>Metin (şablon; sayfa bilgisi ve parametreler kullanılabilir).</summary>
+    public string? Text { get; init; }
+
+    public string Color { get; init; } = "#D9D9D9";
+
+    /// <summary>Yazı boyutu (pt).</summary>
+    public double FontSize { get; init; } = 64;
+
+    public bool Bold { get; init; } = true;
+
+    /// <summary>Açı (derece, saat yönünün tersine); 45 soldan sağa yükselen çapraz.</summary>
+    public int Angle { get; init; } = 45;
+
+    /// <summary>Görüntü: base64, <c>data:</c> metni ya da raporun görüntüsünün adı.</summary>
+    public string? Image { get; init; }
+
+    public ImageSizing ImageSizing { get; init; } = ImageSizing.Zoom;
+
+    /// <summary>İçeriğin arkasında mı (kapalıysa üstünde).</summary>
+    public bool ShowBehind { get; init; } = true;
+
+    /// <summary>Basılacağı sayfalar: <c>1,3-5</c>; boşsa hepsi.</summary>
+    public string? Pages { get; init; }
+
+    /// <summary>Sayfa filigranda mı (<see cref="Pages"/>).</summary>
+    internal bool OnPage(int number)
+    {
+        if (string.IsNullOrWhiteSpace(Pages))
+            return true;
+        foreach (string part in Pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] ends = part.Split('-', StringSplitOptions.TrimEntries);
+            if (ends.Length == 1 && int.TryParse(ends[0], out int single) && single == number)
+                return true;
+            if (ends.Length == 2 && int.TryParse(ends[0], out int from) && (ends[1].Length == 0 || int.TryParse(ends[1], out _))
+                && number >= from && (ends[1].Length == 0 || number <= int.Parse(ends[1], System.Globalization.CultureInfo.InvariantCulture)))
+                return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>Sayfa listesi geçerli mi.</summary>
+    internal bool PagesValid() =>
+        string.IsNullOrWhiteSpace(Pages)
+        || Pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .All(p => System.Text.RegularExpressions.Regex.IsMatch(p, @"^\d+(\s*-\s*\d*)?$"));
+}
+
 /// <summary>Sıralama anahtarı.</summary>
 /// <param name="Expression">İfade (ör. <c>[orderDate]</c>).</param>
 public sealed record ReportSortKey(string Expression)
@@ -206,6 +264,9 @@ public enum PageOrientation
 /// <summary>Sayfa ayarları (milimetre).</summary>
 public sealed record ReportPage
 {
+    /// <summary>Sayfa rengi (#RRGGBB); boşsa beyaz.</summary>
+    public string? Color { get; init; }
+
     public PaperSize Size { get; init; } = PaperSize.A4;
 
     public PageOrientation Orientation { get; init; } = PageOrientation.Portrait;
@@ -350,6 +411,12 @@ public sealed record ReportBand
 
     /// <summary>Sütunlar arası boşluk (mm).</summary>
     public double ColumnSpacing { get; init; }
+
+    /// <summary>
+    /// Boş alanı doldur (DevExpress'teki FillEmptySpace; yalnızca detay bandında): raporun son detay satırından sonra,
+    /// rapor altlığına (ya da sayfa sonuna) kadar kalan yer boş detay bantlarıyla doldurulur (fatura çizelgesi).
+    /// </summary>
+    public bool FillEmptySpace { get; init; }
 
     /// <summary>Diziliş: soldan sağa sonra aşağı (etiket) ya da yukarıdan aşağı sonra sağa (sayfa dolunca sonraki sütun).</summary>
     public ColumnDirection ColumnDirection { get; init; }
