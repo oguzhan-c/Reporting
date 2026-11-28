@@ -35,6 +35,12 @@ public sealed record ReportDocumentExportRequest
     public string? Culture { get; init; }
 
     public ReportDocumentFormat Format { get; init; } = ReportDocumentFormat.Pdf;
+
+    /// <summary>
+    /// Bu aktarmanın seçenekleri (sayfa aralığı, PDF parolası / izinleri, CSV ayırıcısı…): raporun seçeneklerinin üstüne
+    /// yazılır. Parola yalnızca bu istekte kullanılır, saklanmaz.
+    /// </summary>
+    public ReportExportOptions? Options { get; init; }
 }
 
 public static partial class ReportingEndpoints
@@ -87,7 +93,7 @@ public static partial class ReportingEndpoints
             if (error is not null)
                 return error;
 
-            byte[] file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow());
+            byte[] file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow(), request?.Options);
             string title = FirstText(printed!.Title, name) ?? name;
             return TypedResults.File(file, ReportDocumentExporter.ContentType(format), FileName(title) + ReportDocumentExporter.FileExtension(format));
         });

@@ -14,7 +14,9 @@ namespace CanFx.Reporting.Documents;
 public static class ReportDocumentSpreadsheet
 {
     /// <summary>Excel (Office Open XML) dosyası; tek sayfa (sayfa adı başlıktan).</summary>
-    public static byte[] ToXlsx(PrintedDocument document)
+    /// <param name="document">Belge.</param>
+    /// <param name="sheetName">Sayfa adı (boşsa başlık).</param>
+    public static byte[] ToXlsx(PrintedDocument document, string? sheetName = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         DocumentGrid grid = DocumentGrid.From(document);
@@ -122,7 +124,7 @@ public static class ReportDocumentSpreadsheet
                 w.WriteAttributeString("xmlns", "r", null, Relationships);
                 w.WriteStartElement("sheets", Main);
                 w.WriteStartElement("sheet", Main);
-                w.WriteAttributeString("name", SheetName(document.Title));
+                w.WriteAttributeString("name", SheetName(sheetName ?? document.Title));
                 w.WriteAttributeString("sheetId", "1");
                 w.WriteAttributeString("id", Relationships, "rId1");
                 w.WriteEndElement();
@@ -140,11 +142,14 @@ public static class ReportDocumentSpreadsheet
     /// CSV (UTF-8, BOM'lu): ayırıcı kültürün liste ayırıcısı (tr-TR'de <c>;</c>), metinler olduğu gibi (biçimli). Birleşik hücre
     /// ilk sütununa yazılır.
     /// </summary>
-    public static byte[] ToCsv(PrintedDocument document, string? separator = null)
+    /// <param name="document">Belge.</param>
+    /// <param name="separator">Ayırıcı (<c>\t</c> sekme); boşsa kültürün liste ayırıcısı.</param>
+    /// <param name="bom">UTF-8 BOM yazılır.</param>
+    public static byte[] ToCsv(PrintedDocument document, string? separator = null, bool bom = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         DocumentGrid grid = DocumentGrid.From(document);
-        string delimiter = separator ?? CultureOf(document).TextInfo.ListSeparator;
+        string delimiter = separator == "\\t" ? "\t" : separator ?? CultureOf(document).TextInfo.ListSeparator;
         if (string.IsNullOrEmpty(delimiter))
             delimiter = ",";
         var csv = new StringBuilder();
@@ -160,7 +165,8 @@ public static class ReportDocumentSpreadsheet
             csv.AppendJoin(delimiter, cells.Select(c => Quote(c ?? string.Empty, delimiter))).Append("\r\n");
         }
 
-        return [.. Encoding.UTF8.GetPreamble(), .. Encoding.UTF8.GetBytes(csv.ToString())];
+        byte[] text = Encoding.UTF8.GetBytes(csv.ToString());
+        return bom ? [.. Encoding.UTF8.GetPreamble(), .. text] : text;
     }
 
     /// <summary>Tırnak, ayırıcı ya da satır sonu varsa tırnak içinde; formül gibi başlayan metin (=, +, -, @) tek tırnakla (CSV enjeksiyonu).</summary>

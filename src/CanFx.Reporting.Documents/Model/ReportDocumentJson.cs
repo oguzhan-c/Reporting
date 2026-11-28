@@ -348,6 +348,9 @@ public static class ReportDocumentJson
         for (int d = 0; d < document.DetailReports.Count; d++)
             CheckDetail($"DetailReports[{d}]{(document.DetailReports[d].Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}", document.DetailReports[d]);
 
+        if (document.ExportOptions is { } exportOptions)
+            errors.AddRange(exportOptions.Errors());
+
         if (document.Watermark is { } watermark)
         {
             if (!string.IsNullOrWhiteSpace(watermark.Text))

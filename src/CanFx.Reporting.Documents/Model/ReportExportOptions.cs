@@ -1,0 +1,169 @@
+// Model/ReportExportOptions.cs: Dışa aktarma seçenekleri (sayfa aralığı, PDF bilgi / parola / izin, HTML, CSV, Excel).
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace CanFx.Reporting.Documents;
+
+/// <summary>
+/// Dışa aktarma seçenekleri. Boş (null) değerler varsayılanı kullanır; <see cref="Merge"/> ile çalışırken verilenler raporun
+/// seçeneklerinin üstüne yazılır.
+/// </summary>
+public sealed record ReportExportOptions
+{
+    /// <summary>Aktarılacak sayfalar: <c>1,3-5</c>, <c>2-</c> (2'den sona); boşsa hepsi. PDF, HTML, Excel ve CSV'de geçerli.</summary>
+    public string? PageRange { get; init; }
+
+    public PdfExportOptions? Pdf { get; init; }
+
+    public HtmlExportOptions? Html { get; init; }
+
+    public CsvExportOptions? Csv { get; init; }
+
+    public XlsxExportOptions? Xlsx { get; init; }
+
+    /// <summary><paramref name="over"/>'daki dolu değerler bunun üstüne yazılır.</summary>
+    public ReportExportOptions Merge(ReportExportOptions? over) => over is null ? this : new()
+    {
+        PageRange = over.PageRange ?? PageRange,
+        Pdf = PdfExportOptions.Merge(Pdf, over.Pdf),
+        Html = over.Html is null ? Html : new HtmlExportOptions
+        {
+            ShowDocumentMap = over.Html.ShowDocumentMap ?? Html?.ShowDocumentMap,
+            EmbedFonts = over.Html.EmbedFonts ?? Html?.EmbedFonts,
+        },
+        Csv = over.Csv is null ? Csv : new CsvExportOptions
+        {
+            Separator = over.Csv.Separator ?? Csv?.Separator,
+            IncludeBom = over.Csv.IncludeBom ?? Csv?.IncludeBom,
+        },
+        Xlsx = over.Xlsx is null ? Xlsx : new XlsxExportOptions { SheetName = over.Xlsx.SheetName ?? Xlsx?.SheetName },
+    };
+
+    /// <summary>Hatalar (doğrulama için).</summary>
+    internal IEnumerable<string> Errors()
+    {
+        if (!PageRanges.IsValid(PageRange))
+            yield return ReportText.Format("ExportOptions.PageRange: '{0}' sayfa listesi değil (ör. 1,3-5).", PageRange);
+        if (Csv?.Separator is { Length: not 1 } separator && separator != "\\t")
+            yield return ReportText.Format("ExportOptions.Csv.Separator: '{0}' tek karakter olmalı.", separator);
+        if (Xlsx?.SheetName is { } sheet && (sheet.Length is 0 or > 31 || sheet.IndexOfAny(['\\', '/', '?', '*', '[', ']', ':']) >= 0))
+            yield return ReportText.Format("ExportOptions.Xlsx.SheetName: '{0}' Excel sayfa adı olamaz (1-31 karakter, \\ / ? * [ ] : yok).", sheet);
+    }
+}
+
+/// <summary>
+/// PDF seçenekleri: belge bilgileri, parola (AES-128) ve izinler, belge haritasıyla açılma.
+/// Kullanıcı parolası belgeyi açmak için sorulur; sahip parolası izinleri korur (verilmezse rastgele üretilir).
+/// İzinlerden biri kapalıysa ya da parola verilmişse belge şifrelenir.
+/// </summary>
+public sealed record PdfExportOptions
+{
+    /// <summary>Başlık (boşsa raporun başlığı).</summary>
+    public string? Title { get; init; }
+
+    public string? Author { get; init; }
+
+    public string? Subject { get; init; }
+
+    public string? Keywords { get; init; }
+
+    /// <summary>Oluşturan uygulama (boşsa CanFx.Reporting).</summary>
+    public string? Creator { get; init; }
+
+    /// <summary>Açma parolası.</summary>
+    public string? UserPassword { get; init; }
+
+    /// <summary>İzin (sahip) parolası.</summary>
+    public string? OwnerPassword { get; init; }
+
+    public bool? AllowPrint { get; init; }
+
+    /// <summary>Metin ve görüntü kopyalama.</summary>
+    public bool? AllowCopy { get; init; }
+
+    public bool? AllowModify { get; init; }
+
+    /// <summary>Not ve form alanı ekleme.</summary>
+    public bool? AllowAnnotations { get; init; }
+
+    /// <summary>Yer imi varsa belge haritası (anahat) açık başlar (varsayılan: evet).</summary>
+    public bool? ShowDocumentMap { get; init; }
+
+    internal bool Encrypted =>
+        !string.IsNullOrEmpty(UserPassword) || !string.IsNullOrEmpty(OwnerPassword)
+        || AllowPrint == false || AllowCopy == false || AllowModify == false || AllowAnnotations == false;
+
+    internal static PdfExportOptions? Merge(PdfExportOptions? baseline, PdfExportOptions? over) =>
+        over is null ? baseline : baseline is null ? over : new()
+        {
+            Title = over.Title ?? baseline.Title,
+            Author = over.Author ?? baseline.Author,
+            Subject = over.Subject ?? baseline.Subject,
+            Keywords = over.Keywords ?? baseline.Keywords,
+            Creator = over.Creator ?? baseline.Creator,
+            UserPassword = over.UserPassword ?? baseline.UserPassword,
+            OwnerPassword = over.OwnerPassword ?? baseline.OwnerPassword,
+            AllowPrint = over.AllowPrint ?? baseline.AllowPrint,
+            AllowCopy = over.AllowCopy ?? baseline.AllowCopy,
+            AllowModify = over.AllowModify ?? baseline.AllowModify,
+            AllowAnnotations = over.AllowAnnotations ?? baseline.AllowAnnotations,
+            ShowDocumentMap = over.ShowDocumentMap ?? baseline.ShowDocumentMap,
+        };
+}
+
+/// <summary>HTML seçenekleri.</summary>
+public sealed record HtmlExportOptions
+{
+    /// <summary>Yer imi varsa sayfanın başında içindekiler (varsayılan: evet).</summary>
+    public bool? ShowDocumentMap { get; init; }
+
+    /// <summary>Kullanılan yazı tipleri sayfaya gömülür (varsayılan: evet).</summary>
+    public bool? EmbedFonts { get; init; }
+}
+
+/// <summary>CSV seçenekleri.</summary>
+public sealed record CsvExportOptions
+{
+    /// <summary>Ayırıcı: tek karakter ya da <c>\t</c> (sekme); boşsa kültürün liste ayırıcısı.</summary>
+    public string? Separator { get; init; }
+
+    /// <summary>UTF-8 BOM yazılır (Excel Türkçe harfleri doğru açar; varsayılan: evet).</summary>
+    public bool? IncludeBom { get; init; }
+}
+
+/// <summary>Excel seçenekleri.</summary>
+public sealed record XlsxExportOptions
+{
+    /// <summary>Sayfa adı (boşsa raporun başlığı; 31 karakter).</summary>
+    public string? SheetName { get; init; }
+}
+
+/// <summary>Sayfa listesi: <c>1,3-5</c>, <c>4-</c> (4'ten sona).</summary>
+internal static partial class PageRanges
+{
+    [GeneratedRegex(@"^\d+(\s*-\s*\d*)?$")]
+    private static partial Regex Part();
+
+    public static bool IsValid(string? pages) =>
+        string.IsNullOrWhiteSpace(pages)
+        || pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).All(p => Part().IsMatch(p));
+
+    public static bool Contains(string? pages, int number)
+    {
+        if (string.IsNullOrWhiteSpace(pages))
+            return true;
+        foreach (string part in pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string[] ends = part.Split('-', StringSplitOptions.TrimEntries);
+            if (!int.TryParse(ends[0], NumberStyles.None, CultureInfo.InvariantCulture, out int from))
+                continue;
+            if (ends.Length == 1 && from == number)
+                return true;
+            if (ends.Length == 2 && number >= from
+                && (ends[1].Length == 0 || (int.TryParse(ends[1], NumberStyles.None, CultureInfo.InvariantCulture, out int to) && number <= to)))
+                return true;
+        }
+
+        return false;
+    }
+}

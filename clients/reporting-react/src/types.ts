@@ -328,6 +328,31 @@ export interface ReportDocumentRunRequest {
 
 export interface ReportDocumentExportRequest extends ReportDocumentRunRequest {
   format: ReportDocumentFormat;
+  /** Bu aktarmanın seçenekleri (raporun seçeneklerinin üstüne yazılır; parola saklanmaz). */
+  options?: ReportExportOptions;
+}
+
+/** Dışa aktarma seçenekleri (boş alanlar varsayılan). */
+export interface ReportExportOptions {
+  /** Sayfa listesi: "1,3-5", "2-". */
+  pageRange?: string | null;
+  pdf?: {
+    title?: string | null;
+    author?: string | null;
+    subject?: string | null;
+    keywords?: string | null;
+    creator?: string | null;
+    userPassword?: string | null;
+    ownerPassword?: string | null;
+    allowPrint?: boolean | null;
+    allowCopy?: boolean | null;
+    allowModify?: boolean | null;
+    allowAnnotations?: boolean | null;
+    showDocumentMap?: boolean | null;
+  } | null;
+  html?: { showDocumentMap?: boolean | null; embedFonts?: boolean | null } | null;
+  csv?: { separator?: string | null; includeBom?: boolean | null } | null;
+  xlsx?: { sheetName?: string | null } | null;
 }
 
 export type PrintedTextAlign = "Left" | "Center" | "Right";

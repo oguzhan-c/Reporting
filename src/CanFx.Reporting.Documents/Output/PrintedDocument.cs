@@ -25,6 +25,23 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
 
     /// <summary>Belge haritası: yer imleri (<see cref="ReportItem.Bookmark"/>), iç içe.</summary>
     public IReadOnlyList<PrintedBookmark> Bookmarks { get; init; } = [];
+
+    /// <summary>Raporun dışa aktarma seçenekleri (<see cref="ReportDocument.ExportOptions"/>); JSON'a yazılmaz (parola içerebilir).</summary>
+    internal ReportExportOptions? ExportOptions { get; init; }
+
+    /// <summary>Yalnızca listedeki sayfalar (<c>1,3-5</c>); yer imleri kalan sayfalarınkiler (silinen üst öğenin altı yukarı çıkar).</summary>
+    public PrintedDocument WithPages(string? pageRange)
+    {
+        if (string.IsNullOrWhiteSpace(pageRange))
+            return this;
+        var kept = Pages.Where(p => PageRanges.Contains(pageRange, p.Number)).ToList();
+        var numbers = kept.Select(p => p.Number).ToHashSet();
+
+        List<PrintedBookmark> Prune(IReadOnlyList<PrintedBookmark> marks) =>
+            marks.SelectMany(m => numbers.Contains(m.Page) ? [m with { Children = Prune(m.Children) }] : Prune(m.Children)).ToList();
+
+        return this with { Pages = kept, Bookmarks = Prune(Bookmarks) };
+    }
 }
 
 /// <summary>Belge haritasındaki yer imi.</summary>

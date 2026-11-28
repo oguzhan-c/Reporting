@@ -25,14 +25,22 @@ public static class ReportDocumentExporter
     /// <param name="format">Biçim.</param>
     /// <param name="fonts">Belgeyi basan motorun yazı tipleri (PDF'e gömülür, HTML'e eklenir).</param>
     /// <param name="created">PDF'in oluşturma zamanı.</param>
-    public static byte[] Export(PrintedDocument document, ReportDocumentFormat format, ReportFontCollection? fonts = null, DateTimeOffset? created = null) => format switch
+    /// <param name="options">Çalışırken verilen seçenekler: raporun seçeneklerinin (<see cref="ReportDocument.ExportOptions"/>) üstüne yazılır.</param>
+    public static byte[] Export(
+        PrintedDocument document, ReportDocumentFormat format, ReportFontCollection? fonts = null, DateTimeOffset? created = null, ReportExportOptions? options = null)
     {
-        ReportDocumentFormat.Pdf => ToPdf(document, created, fonts),
-        ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(document, fonts)),
-        ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(document),
-        ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(document),
-        _ => throw new ArgumentOutOfRangeException(nameof(format)),
-    };
+        ArgumentNullException.ThrowIfNull(document);
+        ReportExportOptions effective = (document.ExportOptions ?? new ReportExportOptions()).Merge(options);
+        PrintedDocument pages = document.WithPages(effective.PageRange);
+        return format switch
+        {
+            ReportDocumentFormat.Pdf => ToPdf(pages, created, fonts, effective.Pdf),
+            ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html)),
+            ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName),
+            ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
+            _ => throw new ArgumentOutOfRangeException(nameof(format)),
+        };
+    }
 
     public static string ContentType(ReportDocumentFormat format) => format switch
     {
@@ -58,7 +66,8 @@ public static class ReportDocumentExporter
     /// Belgenin yazı tipleri: verilirse kullanılan kesimler sayfaya gömülür (<c>@font-face</c>, base64), böylece satırlar PDF'teki
     /// gibi kırılır. Verilmezse aile adı yazılır, tarayıcıda yoksa Helvetica/Arial.
     /// </param>
-    public static string ToHtml(PrintedDocument document, ReportFontCollection? fonts = null)
+    /// <param name="options">HTML seçenekleri (belge haritası).</param>
+    public static string ToHtml(PrintedDocument document, ReportFontCollection? fonts = null, HtmlExportOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var html = new StringBuilder();
@@ -79,7 +88,7 @@ public static class ReportDocumentExporter
 
         // Belge haritası: yer imleri iç içe liste; her biri sayfadaki konumuna (cfx-b{n}) atlar.
         var marks = new List<(PrintedBookmark Mark, int Index)>();
-        if (document.Bookmarks.Count > 0)
+        if (document.Bookmarks.Count > 0 && options?.ShowDocumentMap != false)
         {
             html.Append("<nav class=\"cfx-map\">");
             AppendBookmarks(html, document.Bookmarks, marks);
@@ -280,7 +289,8 @@ public static class ReportDocumentExporter
     /// <param name="document">Belge.</param>
     /// <param name="created">Oluşturma zamanı (bilgi sözlüğü).</param>
     /// <param name="fonts">Belgeyi basan motorun yazı tipleri; verilmezse aileler Helvetica'ya düşer.</param>
-    public static byte[] ToPdf(PrintedDocument document, DateTimeOffset? created = null, ReportFontCollection? fonts = null)
+    /// <param name="options">Bilgiler (yazar, konu, anahtar sözcükler), parola ve izinler (AES-128), belge haritası.</param>
+    public static byte[] ToPdf(PrintedDocument document, DateTimeOffset? created = null, ReportFontCollection? fonts = null, PdfExportOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         var embedded = new PdfFonts(fonts ?? ReportFontCollection.None);
@@ -330,7 +340,14 @@ public static class ReportDocumentExporter
             links.Add([]);
         }
 
-        return PdfFile(pages, links, document.Bookmarks, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images);
+        // Yer imleri sayfa numarasıyla, PDF sayfa sırasıyla (sayfa aralığında numaralar atlanabilir).
+        var index = new Dictionary<int, int>();
+        for (int i = 0; i < document.Pages.Count; i++)
+            index.TryAdd(document.Pages[i].Number, i);
+        options ??= new PdfExportOptions();
+        return PdfFile(
+            pages, links, document.Bookmarks, number => index.GetValueOrDefault(number), document.PageWidth, document.PageHeight,
+            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options);
     }
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
@@ -540,9 +557,17 @@ public static class ReportDocumentExporter
 
     /// <summary>Nesneler, çapraz başvuru tablosu ve trailer.</summary>
     private static byte[] PdfFile(
-        List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, double width, double height, string title,
-        DateTimeOffset created, PdfFonts embedded, PdfImages images)
+        List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, Func<int, int> pageIndex, double width, double height,
+        string title, DateTimeOffset created, PdfFonts embedded, PdfImages images, PdfExportOptions options)
     {
+        // Belge kimliği: içerikten (aynı girdi aynı kimlik); şifreleme anahtarına da girer.
+        byte[] id = System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(
+            $"{title}|{created.UtcTicks.ToString(CultureInfo.InvariantCulture)}|{pages.Count.ToString(CultureInfo.InvariantCulture)}|{string.Concat(pages.Select(p => p.Length.ToString(CultureInfo.InvariantCulture) + ","))}"));
+        PdfEncryption? encryption = options.Encrypted
+            ? PdfEncryption.Create(options.UserPassword, options.OwnerPassword, PdfEncryption.PermissionsOf(options), id)
+            : null;
+        int encryptObject = 0; // şifreleme sözlüğünün nesnesi (dizeleri şifrelenmez)
+
         using var output = new MemoryStream();
         var offsets = new List<long> { 0 };
 
@@ -553,11 +578,15 @@ public static class ReportDocumentExporter
             while (offsets.Count <= number)
                 offsets.Add(0);
             offsets[number] = output.Position;
+            if (encryption is not null && number != encryptObject)
+                body = encryption.EncryptStrings(number, body);
             Write($"{number} 0 obj\n{body}\nendobj\n");
         }
 
         void Stream(int number, byte[] data, string extra = "")
         {
+            if (encryption is not null)
+                data = encryption.Encrypt(number, data);
             while (offsets.Count <= number)
                 offsets.Add(0);
             offsets[number] = output.Position;
@@ -568,6 +597,8 @@ public static class ReportDocumentExporter
 
         void Raw(int number, byte[] data, string dictionary)
         {
+            if (encryption is not null)
+                data = encryption.Encrypt(number, data);
             while (offsets.Count <= number)
                 offsets.Add(0);
             offsets[number] = output.Position;
@@ -588,10 +619,18 @@ public static class ReportDocumentExporter
         int firstOutline = firstPage + (pages.Count * 2); // anahat kökü, sonra yer imleri (önce-kök sırasıyla)
         string PageRef(int index) => $"{firstPage + (Math.Clamp(index, 0, pages.Count - 1) * 2)} 0 R";
         Object(catalog, bookmarks.Count > 0
-            ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R /PageMode /UseOutlines >>"
+            ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R{(options.ShowDocumentMap != false ? " /PageMode /UseOutlines" : string.Empty)} >>"
             : $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
         Object(pagesObject, $"<< /Type /Pages /Kids [{kids}] /Count {pages.Count} >>");
-        Object(info, $"<< /Title {TextString(title)} /Producer (CanFx.Reporting) /CreationDate (D:{created.UtcDateTime:yyyyMMddHHmmss}Z) >>");
+        var information = new StringBuilder("<< /Title ").Append(TextString(title));
+        foreach ((string key, string? value) in new[] { ("Author", options.Author), ("Subject", options.Subject), ("Keywords", options.Keywords), ("Creator", options.Creator) })
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                information.Append(" /").Append(key).Append(' ').Append(TextString(value));
+        }
+
+        information.Append(CultureInfo.InvariantCulture, $" /Producer (CanFx.Reporting) /CreationDate (D:{created.UtcDateTime:yyyyMMddHHmmss}Z) >>");
+        Object(info, information.ToString());
         for (int f = 0; f < fonts.Length; f++)
             Object(firstFont + f, $"<< /Type /Font /Subtype /Type1 /BaseFont /{fonts[f]} /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences {PdfFont.Differences} >> >>");
 
@@ -668,7 +707,7 @@ public static class ReportDocumentExporter
                         body.Append(CultureInfo.InvariantCulture, $" /First {first} 0 R /Last {last} 0 R /Count {Total(mark.Children)}");
                     }
 
-                    body.Append(CultureInfo.InvariantCulture, $" /Dest [{PageRef(mark.Page - 1)} /XYZ 0 {N(height - mark.Y)} null] >>");
+                    body.Append(CultureInfo.InvariantCulture, $" /Dest [{PageRef(pageIndex(mark.Page))} /XYZ 0 {N(height - mark.Y)} null] >>");
                     Object(numbers[k], body.ToString());
                 }
 
@@ -679,13 +718,23 @@ public static class ReportDocumentExporter
             Object(firstOutline, $"<< /Type /Outlines /First {top} 0 R /Last {bottom} 0 R /Count {Total(bookmarks)} >>");
         }
 
+        if (encryption is not null)
+        {
+            encryptObject = offsets.Count;
+            Object(encryptObject, encryption.Dictionary);
+        }
+
         long xref = output.Position;
         var table = new StringBuilder();
         table.Append(CultureInfo.InvariantCulture, $"xref\n0 {offsets.Count}\n");
         table.Append("0000000000 65535 f \n");
         for (int i = 1; i < offsets.Count; i++)
             table.Append(offsets[i].ToString("D10", CultureInfo.InvariantCulture)).Append(" 00000 n \n");
-        table.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {offsets.Count} /Root {catalog} 0 R /Info {info} 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        string hexId = Convert.ToHexString(id);
+        table.Append(CultureInfo.InvariantCulture, $"trailer\n<< /Size {offsets.Count} /Root {catalog} 0 R /Info {info} 0 R");
+        if (encryption is not null)
+            table.Append(CultureInfo.InvariantCulture, $" /Encrypt {encryptObject} 0 R");
+        table.Append(CultureInfo.InvariantCulture, $" /ID [<{hexId}> <{hexId}>] >>\nstartxref\n{xref}\n%%EOF\n");
         Write(table.ToString());
         return output.ToArray();
     }

@@ -420,5 +420,8 @@
   "Watermark: '{0}' sayfa listesi değil (ör. 1,3-5).": "Watermark: '{0}' is not a page list (e.g. 1,3-5).",
   "{0}: bağlantı http(s), mailto, tel, ftp, göreli adres ya da #ad olmalı.": "{0}: link must be http(s), mailto, tel, ftp, a relative address or #name.",
   "{0}: BookmarkLevel negatif olamaz.": "{0}: BookmarkLevel cannot be negative.",
-  "{0}: ayrıntı raporunun adı boş.": "{0}: drill-through report name is empty."
+  "{0}: ayrıntı raporunun adı boş.": "{0}: drill-through report name is empty.",
+  "ExportOptions.PageRange: '{0}' sayfa listesi değil (ör. 1,3-5).": "ExportOptions.PageRange: '{0}' is not a page list (e.g. 1,3-5).",
+  "ExportOptions.Csv.Separator: '{0}' tek karakter olmalı.": "ExportOptions.Csv.Separator: '{0}' must be a single character.",
+  "ExportOptions.Xlsx.SheetName: '{0}' Excel sayfa adı olamaz (1-31 karakter, \\ / ? * [ ] : yok).": "ExportOptions.Xlsx.SheetName: '{0}' cannot be an Excel sheet name (1-31 characters, no \\ / ? * [ ] :)."
 }

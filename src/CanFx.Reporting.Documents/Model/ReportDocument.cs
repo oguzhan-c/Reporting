@@ -95,6 +95,12 @@ public sealed class ReportDocument
     /// <summary>Filigran (DevExpress'teki Watermark): her sayfada (ya da <see cref="ReportWatermark.Pages"/>) metin ve / veya görüntü.</summary>
     public ReportWatermark? Watermark { get; set; }
 
+    /// <summary>
+    /// Dışa aktarma seçenekleri (DevExpress'teki ExportOptions): sayfa aralığı, PDF bilgileri / izinleri, CSV ayırıcısı, Excel
+    /// sayfa adı. Çalışırken verilen seçenekler bunların üstüne yazılır. Parolayı rapor tanımına yazmayın, dışa aktarırken verin.
+    /// </summary>
+    public ReportExportOptions? ExportOptions { get; set; }
+
     /// <summary>Satırları okuyan tanım (kaynak, parametreler, hesaplanmış alanlar, filtreler).</summary>
     public ReportDefinition ToDefinition() => new()
     {
@@ -204,28 +210,10 @@ public sealed record ReportWatermark
     public string? Pages { get; init; }
 
     /// <summary>Sayfa filigranda mı (<see cref="Pages"/>).</summary>
-    internal bool OnPage(int number)
-    {
-        if (string.IsNullOrWhiteSpace(Pages))
-            return true;
-        foreach (string part in Pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            string[] ends = part.Split('-', StringSplitOptions.TrimEntries);
-            if (ends.Length == 1 && int.TryParse(ends[0], out int single) && single == number)
-                return true;
-            if (ends.Length == 2 && int.TryParse(ends[0], out int from) && (ends[1].Length == 0 || int.TryParse(ends[1], out _))
-                && number >= from && (ends[1].Length == 0 || number <= int.Parse(ends[1], System.Globalization.CultureInfo.InvariantCulture)))
-                return true;
-        }
-
-        return false;
-    }
+    internal bool OnPage(int number) => PageRanges.Contains(Pages, number);
 
     /// <summary>Sayfa listesi geçerli mi.</summary>
-    internal bool PagesValid() =>
-        string.IsNullOrWhiteSpace(Pages)
-        || Pages.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .All(p => System.Text.RegularExpressions.Regex.IsMatch(p, @"^\d+(\s*-\s*\d*)?$"));
+    internal bool PagesValid() => PageRanges.IsValid(Pages);
 }
 
 /// <summary>Sıralama anahtarı.</summary>

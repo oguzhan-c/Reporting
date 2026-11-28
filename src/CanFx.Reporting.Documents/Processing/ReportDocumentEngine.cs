@@ -159,6 +159,7 @@ public sealed class ReportDocumentEngine
                 Parameters = _values,
                 RowCount = rows.Count,
                 Bookmarks = BookmarkTree(pages),
+                ExportOptions = _document.ExportOptions,
             };
         }
 
