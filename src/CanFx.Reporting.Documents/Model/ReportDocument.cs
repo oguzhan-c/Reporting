@@ -431,6 +431,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(CheckBoxItem), "checkbox")]
 [JsonDerivedType(typeof(PageInfoItem), "pageinfo")]
 [JsonDerivedType(typeof(PageBreakItem), "pagebreak")]
+[JsonDerivedType(typeof(BarcodeItem), "barcode")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -777,6 +778,63 @@ public sealed record CheckBoxItem : ReportItem
     public double? FontSize { get; init; }
 
     public string? Color { get; init; }
+}
+
+/// <summary>Barkod türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<BarcodeSymbology>))]
+public enum BarcodeSymbology
+{
+    /// <summary>Code 128 (ASCII; yalnız rakamlar çift uzunluktaysa sıkışık C kümesi).</summary>
+    Code128,
+
+    /// <summary>Code 39 (büyük harf, rakam, <c>- . boşluk $ / + %</c>).</summary>
+    Code39,
+
+    /// <summary>EAN-13 (12 rakam: sağlama eklenir; 13 rakam: denetlenir).</summary>
+    Ean13,
+
+    /// <summary>QR kodu (UTF-8, sürüm 1-40).</summary>
+    QRCode,
+}
+
+/// <summary>QR hata düzeltme düzeyi (kurtarılabilen oran: L %7, M %15, Q %25, H %30).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<QrErrorCorrection>))]
+public enum QrErrorCorrection
+{
+    L,
+    M,
+    Q,
+    H,
+}
+
+/// <summary>
+/// Barkod (DevExpress'teki XRBarCode): <see cref="Text"/> şablonunun değeri kodlanır (<c>{[sku]}</c>). Modül genişliği
+/// verilmezse barkod kutuya sığdırılır (sessiz bölge dahil). Geçersiz değerde kutuda uyarı metni basılır.
+/// </summary>
+public sealed record BarcodeItem : ReportItem
+{
+    public BarcodeSymbology Symbology { get; init; } = BarcodeSymbology.Code128;
+
+    /// <summary>Kodlanacak değer (şablon): <c>{[sku]}</c>, <c>https://ornek.com/f/{[id]}</c>.</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>Çizgi barkodun altında değer yazılsın mı (QR'de yazılmaz).</summary>
+    public bool ShowText { get; init; } = true;
+
+    /// <summary>Modül (en ince çubuk ya da QR karesi) genişliği (mm); boşsa kutuya sığdırılır.</summary>
+    public double? Module { get; init; }
+
+    public QrErrorCorrection ErrorCorrection { get; init; } = QrErrorCorrection.M;
+
+    /// <summary>Barkodun kutudaki yatay yeri.</summary>
+    public TextAlign Align { get; init; } = TextAlign.Center;
+
+    public string? Color { get; init; }
+
+    public string? Background { get; init; }
+
+    /// <summary>Alttaki yazının boyutu (pt).</summary>
+    public double? FontSize { get; init; }
 }
 
 /// <summary>Sayfa bilgisinin türü.</summary>

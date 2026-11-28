@@ -220,6 +220,34 @@ public static class ReportDocumentJson
                 if (item is SubreportItem subreport)
                     CheckSubreport(owner, subreport);
 
+                if (item is BarcodeItem barcode)
+                {
+                    try
+                    {
+                        TextTemplate template = TextTemplate.Parse(barcode.Text, scope.Full);
+                        if (template.IsConstant)
+                        {
+                            // Sabit değer: tasarımda kodlanabiliyor mu denetlenir.
+                            string value = template.Evaluate([], new ReportEvaluationContext(), (_, _) => string.Empty);
+                            _ = barcode.Symbology switch
+                            {
+                                BarcodeSymbology.QRCode => (object)Barcodes.QrCode(System.Text.Encoding.UTF8.GetBytes(value), (int)barcode.ErrorCorrection),
+                                BarcodeSymbology.Code39 => Barcodes.Code39(value),
+                                BarcodeSymbology.Ean13 => Barcodes.Ean13(value),
+                                _ => Barcodes.Code128(value),
+                            };
+                        }
+                    }
+                    catch (ReportDefinitionException ex)
+                    {
+                        errors.Add($"{owner}: {ex.Message}");
+                    }
+                    catch (Barcodes.InvalidValueException ex)
+                    {
+                        errors.Add($"{owner}: {ex.Message}");
+                    }
+                }
+
                 if (item is CheckBoxItem box)
                 {
                     Check($"{owner}.Checked", string.IsNullOrWhiteSpace(box.Checked) ? "false" : box.Checked, scope.Full);

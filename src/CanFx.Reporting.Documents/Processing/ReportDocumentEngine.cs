@@ -664,6 +664,8 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is BarcodeItem code)
+                    _template = TextTemplate.Parse(code.Text, run._scope.Full);
                 if (item is CheckBoxItem box)
                 {
                     _checked = ReportExpression.Parse(string.IsNullOrWhiteSpace(box.Checked) ? "false" : box.Checked, run._scope.Full);
@@ -761,6 +763,8 @@ public sealed class ReportDocumentEngine
                         return Image(picture, row, context);
                     case CheckBoxItem box:
                         return CheckBox(box, row, context);
+                    case BarcodeItem code:
+                        return Barcode(code, row, context);
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
@@ -828,6 +832,98 @@ public sealed class ReportDocumentEngine
                     Angle = angle,
                 };
                 return new ItemLayout(element, null, height);
+            }
+
+            /// <summary>
+            /// Barkod: değer kodlanır, koyu modüller dikdörtgen olarak (QR'de satır satır birleşik) basılır. Modül
+            /// verilmezse kutuya sığar; sessiz bölge çizgi barkodda 10, EAN'da 11, QR'de 4 modül.
+            /// </summary>
+            private ItemLayout Barcode(BarcodeItem code, object?[] row, ReportEvaluationContext context)
+            {
+                ReportStyle rule = StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context));
+                string color = rule.Color ?? code.Color ?? _style.Color ?? "#000000";
+                string? background = rule.Background ?? code.Background ?? _style.Background;
+                double size = rule.FontSize ?? code.FontSize ?? _style.FontSize ?? 8;
+                string value = _template!.Evaluate(row, context, (v, f) => _run.Format(v, f));
+                var parts = new List<PrintedElement>();
+                if (background is not null)
+                    parts.Add(new PrintedRectangle(0, 0, Width, DesignHeight) { Fill = background, IsDecoration = true });
+
+                PrintedText Caption(string text, double top, double height, string ink) =>
+                    new(0, top, Width, height, [text])
+                    {
+                        FontSize = size,
+                        Color = ink,
+                        Align = TextAlign.Center,
+                        VerticalAlign = VerticalAlign.Middle,
+                        LineHeight = size * TextLayout.LineFactor,
+                        Padding = 0,
+                    };
+
+                try
+                {
+                    if (code.Symbology == BarcodeSymbology.QRCode)
+                    {
+                        bool[,] matrix = Barcodes.QrCode(System.Text.Encoding.UTF8.GetBytes(value), (int)code.ErrorCorrection);
+                        int n = matrix.GetLength(0);
+                        double module = code.Module is { } fixedModule && fixedModule > 0
+                            ? TextLayout.Millimeters(fixedModule)
+                            : Math.Min(Width, DesignHeight) / (n + 8);
+                        double side = module * (n + 8);
+                        double left = code.Align switch { TextAlign.Left => 0, TextAlign.Right => Width - side, _ => (Width - side) / 2 } + (4 * module);
+                        double top = ((DesignHeight - side) / 2) + (4 * module);
+                        for (int y = 0; y < n; y++)
+                        {
+                            for (int x = 0; x < n; x++)
+                            {
+                                if (!matrix[y, x])
+                                    continue;
+                                int start = x;
+                                while (x + 1 < n && matrix[y, x + 1])
+                                    x++;
+                                parts.Add(new PrintedRectangle(left + (start * module), top + (y * module), (x - start + 1) * module, module) { Fill = color, IsDecoration = true });
+                            }
+                        }
+
+                        return new ItemLayout(null, parts, DesignHeight);
+                    }
+
+                    (bool[] bars, string shown, int quiet) = code.Symbology switch
+                    {
+                        BarcodeSymbology.Code39 => (Barcodes.Code39(value), value.ToUpperInvariant(), 10),
+                        BarcodeSymbology.Ean13 => Ean(value),
+                        _ => (Barcodes.Code128(value), value, 10),
+                    };
+                    double textHeight = code.ShowText ? size * TextLayout.LineFactor : 0;
+                    double barWidth = code.Module is { } m && m > 0 ? TextLayout.Millimeters(m) : Width / (bars.Length + (2 * quiet));
+                    double total = barWidth * (bars.Length + (2 * quiet));
+                    double x0 = code.Align switch { TextAlign.Left => 0, TextAlign.Right => Width - total, _ => (Width - total) / 2 } + (quiet * barWidth);
+                    double barHeight = Math.Max(1, DesignHeight - textHeight);
+                    for (int i = 0; i < bars.Length; i++)
+                    {
+                        if (!bars[i])
+                            continue;
+                        int start = i;
+                        while (i + 1 < bars.Length && bars[i + 1])
+                            i++;
+                        parts.Add(new PrintedRectangle(x0 + (start * barWidth), 0, (i - start + 1) * barWidth, barHeight) { Fill = color, IsDecoration = true });
+                    }
+
+                    if (code.ShowText)
+                        parts.Add(Caption(shown, barHeight, textHeight, color));
+                }
+                catch (Barcodes.InvalidValueException ex)
+                {
+                    parts.Add(Caption(ex.Message, 0, DesignHeight, "#C00000"));
+                }
+
+                return new ItemLayout(null, parts, DesignHeight);
+
+                static (bool[] Bars, string Shown, int Quiet) Ean(string value)
+                {
+                    (bool[] modules, string digits) = Barcodes.Ean13(value);
+                    return (modules, digits, 11);
+                }
             }
 
             /// <summary>Onay kutusu: kutu (işaretli: tik, boş değer: dolu kare) ve yanında metin; parçalar öğenin içinde.</summary>

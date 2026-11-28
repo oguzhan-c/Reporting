@@ -404,5 +404,11 @@
   "Koddan karakter": "Character from a code",
   "Argb([a,] r, g, b)": "Argb([a,] r, g, b)",
   "Renk (#RRGGBB; saydamlık yok sayılır)": "Color (#RRGGBB; alpha is ignored)",
-  "{0}: RunningGroup 1 ile {1} arasında olmalı (grup düzeyi).": "{0}: RunningGroup must be between 1 and {1} (group level)."
+  "{0}: RunningGroup 1 ile {1} arasında olmalı (grup düzeyi).": "{0}: RunningGroup must be between 1 and {1} (group level).",
+  "Barkod değeri boş.": "The barcode value is empty.",
+  "Code 128: '{0}' karakteri kodlanamaz (ASCII 32-127).": "Code 128: the character '{0}' cannot be encoded (ASCII 32-127).",
+  "Code 39: '{0}' karakteri kodlanamaz (A-Z, 0-9, - . boşluk $ / + %).": "Code 39: the character '{0}' cannot be encoded (A-Z, 0-9, - . space $ / + %).",
+  "EAN-13: 12 ya da 13 rakam olmalı.": "EAN-13: must be 12 or 13 digits.",
+  "EAN-13: sağlama rakamı yanlış ({0} olmalı).": "EAN-13: wrong check digit (should be {0}).",
+  "QR: değer çok uzun ({0} bayt).": "QR: the value is too long ({0} bytes)."
 }
