@@ -94,6 +94,8 @@ public static class ReportDocumentLocalization
                 Title = Tn(c.Title),
                 Series = c.Series.Select(s => s with { Caption = Tn(s.Caption) }).ToList(),
             },
+            CheckBoxItem b when b.Text is not null => b with { Text = T(b.Text) },
+            PanelItem p => p with { Items = p.Items.Select(Item).ToList() },
             _ => item,
         };
 
@@ -117,6 +119,8 @@ public static class ReportDocumentLocalization
             Sort = document.Sort,
             Page = document.Page,
             Styles = document.Styles,
+            Images = document.Images,
+            DetailReports = document.DetailReports,
             ReportHeader = Band(document.ReportHeader),
             PageHeader = Band(document.PageHeader),
             Groups = document.Groups.Select(g => g with { Header = Band(g.Header), Footer = Band(g.Footer) }).ToList(),
@@ -154,8 +158,10 @@ public static class ReportDocumentLocalization
 
         foreach ((_, ReportBand band) in document.Bands)
         {
-            foreach (ReportItem item in band.Items)
+            foreach ((_, ReportItem item) in ReportItems.Flatten(band.Items))
             {
+                if (item is CheckBoxItem { Text: { } label } && TextTemplate.HasLiteralText(label))
+                    Add(label);
                 if (item is TextItem text && TextTemplate.HasLiteralText(text.Text))
                     Add(text.Text);
                 if (item is TableItem table)

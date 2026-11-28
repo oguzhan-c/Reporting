@@ -432,6 +432,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(PageInfoItem), "pageinfo")]
 [JsonDerivedType(typeof(PageBreakItem), "pagebreak")]
 [JsonDerivedType(typeof(BarcodeItem), "barcode")]
+[JsonDerivedType(typeof(PanelItem), "panel")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -700,6 +701,12 @@ public sealed record TableCell
 
     public bool WordWrap { get; init; } = true;
 
+    /// <summary>
+    /// Kaç satır kaplar: hücre alttaki satırlarda da aynı sütunları tutar (o satırların hücreleri yanındaki sütunlardan
+    /// başlar); yüksekliği kapladığı satırların toplamıdır.
+    /// </summary>
+    public int RowSpan { get; init; } = 1;
+
     /// <summary>Hücrenin biçimlendirme kuralları: hücrenin sabit değerlerini ve satırın bütün biçimlerini ezer.</summary>
     public List<FormattingRule> Rules { get; init; } = [];
 
@@ -778,6 +785,43 @@ public sealed record CheckBoxItem : ReportItem
     public double? FontSize { get; init; }
 
     public string? Color { get; init; }
+}
+
+/// <summary>
+/// Panel (DevExpress'teki XRPanel): öğeleri bir arada tutan kutu; içindeki öğelerin konumu panelin sol üst köşesine
+/// göre. Arka plan ve kenarlık çizilir; <see cref="CanGrow"/> açıksa içerik büyüdükçe panel de uzar.
+/// </summary>
+public sealed record PanelItem : ReportItem
+{
+    public List<ReportItem> Items { get; init; } = [];
+
+    public string? Background { get; init; }
+
+    public string? BorderColor { get; init; }
+
+    /// <summary>Kenarlık (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; }
+
+    public bool CanGrow { get; init; } = true;
+}
+
+/// <summary>Öğe ağacı yardımcıları.</summary>
+public static class ReportItems
+{
+    /// <summary>Öğeler ve panellerin içindekiler (derinlik öncelikli), yollarıyla: <c>Items[2]</c>, <c>Items[2].Items[0]</c>.</summary>
+    public static IEnumerable<(string Path, ReportItem Item)> Flatten(IReadOnlyList<ReportItem> items, string prefix = "Items")
+    {
+        for (int i = 0; i < items.Count; i++)
+        {
+            string path = $"{prefix}[{i}]";
+            yield return (path, items[i]);
+            if (items[i] is PanelItem panel)
+            {
+                foreach ((string, ReportItem) inner in Flatten(panel.Items, path + ".Items"))
+                    yield return inner;
+            }
+        }
+    }
 }
 
 /// <summary>Barkod türü.</summary>

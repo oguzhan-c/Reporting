@@ -630,6 +630,7 @@ public sealed class ReportDocumentEngine
             private readonly (ReportExpression Condition, ReportStyle Style)[][]? _rowRules; // Table: satırların kuralları
             private readonly (ReportExpression Condition, ReportStyle Style)[][][]? _cellRules; // Table: satır → hücrelerin kuralları
             private readonly ReportExpression? _checked; // CheckBox: işaret ifadesi
+            private readonly CompiledItem[]? _children; // Panel: içindeki öğeler
             private readonly ReportExpression? _imageSource; // Image: satıra göre görüntü
             private readonly ReportImageData? _image; // Image: sabit görüntü
             private readonly ReportStyle? _odd; // bandın tek / çift satır biçimleri
@@ -664,6 +665,8 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is PanelItem panel)
+                    _children = panel.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, odd, even)).ToArray();
                 if (item is BarcodeItem code)
                     _template = TextTemplate.Parse(code.Text, run._scope.Full);
                 if (item is CheckBoxItem box)
@@ -721,6 +724,7 @@ public sealed class ReportDocumentEngine
                 || _bindings?.UsesPageInfo == true
                 || _imageSource?.UsesPageInfo == true
                 || _checked?.UsesPageInfo == true
+                || _children?.Any(c => c.UsesPageInfo || c.Visible?.UsesPageInfo == true) == true
                 || StyleRules.UsesPageInfo(_rules)
                 || _rowRules?.Any(StyleRules.UsesPageInfo) == true
                 || _cellRules?.Any(r => r.Any(StyleRules.UsesPageInfo)) == true
@@ -765,6 +769,8 @@ public sealed class ReportDocumentEngine
                         return CheckBox(box, row, context);
                     case BarcodeItem code:
                         return Barcode(code, row, context);
+                    case PanelItem panel:
+                        return Panel(panel, row, context);
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
@@ -832,6 +838,47 @@ public sealed class ReportDocumentEngine
                     Angle = angle,
                 };
                 return new ItemLayout(element, null, height);
+            }
+
+            /// <summary>
+            /// Panel: içindeki öğeler panelin köşesine göre basılır (görünürlükleri ayrı ayrı); panel en alttaki öğeye kadar
+            /// uzar (<see cref="PanelItem.CanGrow"/>). Önce arka plan ve kenarlık.
+            /// </summary>
+            private ItemLayout Panel(PanelItem panel, object?[] row, ReportEvaluationContext context)
+            {
+                var inner = new List<PrintedElement>();
+                double bottom = DesignHeight;
+                foreach (CompiledItem child in _children!)
+                {
+                    if (child.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(row, context)))
+                        continue;
+                    ItemLayout layout = child.Layout(row, context);
+                    if (layout.Parts is { } childParts)
+                    {
+                        foreach (PrintedElement part in childParts)
+                            inner.Add(part with { X = part.X + child.X, Y = part.Y + child.Y });
+                    }
+                    else
+                    {
+                        inner.Add(layout.Element! with { Height = layout.Height });
+                    }
+
+                    bottom = Math.Max(bottom, child.Y + layout.Height);
+                }
+
+                double height = panel.CanGrow ? bottom : DesignHeight;
+                ReportStyle bound = Bound(row, context);
+                var parts = new List<PrintedElement>(inner.Count + 1)
+                {
+                    new PrintedRectangle(0, 0, Width, height)
+                    {
+                        Fill = bound.Background ?? panel.Background ?? _style.Background,
+                        BorderColor = bound.BorderColor ?? panel.BorderColor ?? _style.BorderColor ?? "#000000",
+                        BorderWidth = bound.BorderWidth ?? (panel.BorderWidth > 0 ? panel.BorderWidth : _style.BorderWidth ?? 0),
+                    },
+                };
+                parts.AddRange(height < bottom ? inner.Where(e => e.Y + e.Height <= height + 0.01) : inner);
+                return new ItemLayout(null, parts, height);
             }
 
             /// <summary>
@@ -1128,6 +1175,7 @@ public sealed class ReportDocumentEngine
 
                 IReadOnlyList<object?[]> scope = context.Rows ?? _run._data.Rows;
                 var parts = new List<PrintedElement>();
+                var spans = new List<RowSpanState>(); // birden çok satır kaplayan hücreler
                 double y = 0;
                 for (int r = 0; r < table.Rows.Count; r++)
                 {
@@ -1137,11 +1185,11 @@ public sealed class ReportDocumentEngine
                         // Tekrarlanan satırda RowNumber() tablodaki sırası (tek / çift biçim ve kurallar için).
                         int number = 0;
                         foreach (object?[] source in scope)
-                            y += TableRowCells(table, r, source, context with { RowNumber = ++number }, widths, lefts, y, parts);
+                            y += TableRowCells(table, r, source, context with { RowNumber = ++number }, widths, lefts, y, parts, spans);
                     }
                     else
                     {
-                        y += TableRowCells(table, r, row, context, widths, lefts, y, parts);
+                        y += TableRowCells(table, r, row, context, widths, lefts, y, parts, spans);
                     }
                 }
 
@@ -1150,7 +1198,7 @@ public sealed class ReportDocumentEngine
 
             private double TableRowCells(
                 TableItem table, int rowIndex, object?[] row, ReportEvaluationContext context,
-                double[] widths, double[] lefts, double y, List<PrintedElement> parts)
+                double[] widths, double[] lefts, double y, List<PrintedElement> parts, List<RowSpanState> spans)
             {
                 TableRow tableRow = table.Rows[rowIndex];
                 TextTemplate[] templates = _cells![rowIndex];
@@ -1164,11 +1212,15 @@ public sealed class ReportDocumentEngine
                 double size = table.FontSize;
                 double padding = TextLayout.Millimeters(table.Padding);
                 double lineHeight = size * TextLayout.LineFactor;
-                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold, string? Family, ReportStyle Bound)>();
+                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold, string? Family, ReportStyle Bound, int First, int Last)>();
                 int column = 0;
                 for (int i = 0; i < tableRow.Cells.Count && column < widths.Length; i++)
                 {
                     TableCell cell = tableRow.Cells[i];
+                    while (spans.FirstOrDefault(s => column >= s.First && column <= s.Last) is { } taken)
+                        column = taken.Last + 1; // üst satırdan inen hücrenin sütunları atlanır
+                    if (column >= widths.Length)
+                        break;
                     int last = Math.Min(widths.Length, column + Math.Max(1, cell.ColSpan)) - 1;
                     double width = lefts[last] + widths[last] - lefts[column];
                     // Öncelik: hücrenin ifadesi > kuralı > değeri > satırın ifadesi > kuralı > tek / çift biçimi > değeri.
@@ -1179,14 +1231,24 @@ public sealed class ReportDocumentEngine
                     bool italic = bound.Italic ?? rowStyle.Italic ?? false;
                     string value = templates[i].Evaluate(row, context, (v, f) => _run.Format(v, f ?? cell.Format));
                     (Func<string, double> measure, string? family) = _run.Measurer(table.FontFamily, bold, italic, size);
-                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family, bound with { Italic = italic }));
+                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family, bound with { Italic = italic }, column, last));
                     column = last + 1;
                 }
 
                 double height = Math.Max(TextLayout.Millimeters(tableRow.Height), cells.Select(c => (c.Lines.Count * lineHeight) + (2 * padding)).DefaultIfEmpty(0).Max());
                 bool border = table.BorderWidth > 0;
-                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold, string? family, ReportStyle bound) in cells)
+                // Üst satırlardan inen hücreler bu satır kadar uzar.
+                foreach (RowSpanState span in spans)
                 {
+                    parts[span.Part] = parts[span.Part] with { Height = parts[span.Part].Height + height };
+                    span.Remaining--;
+                }
+
+                spans.RemoveAll(s => s.Remaining <= 0);
+                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold, string? family, ReportStyle bound, int first, int lastColumn) in cells)
+                {
+                    if (cell.RowSpan > 1)
+                        spans.Add(new RowSpanState { First = first, Last = lastColumn, Part = parts.Count, Remaining = cell.RowSpan - 1 });
                     parts.Add(new PrintedText(x, y, width, height, lines)
                     {
                         FontFamily = family,
@@ -1229,6 +1291,18 @@ public sealed class ReportDocumentEngine
             }
 
             return widths;
+        }
+
+        /// <summary>Tabloda birden çok satır kaplayan hücre: sütunları, parçanın yeri ve kalan satır sayısı.</summary>
+        private sealed class RowSpanState
+        {
+            public int First { get; init; }
+
+            public int Last { get; init; }
+
+            public int Part { get; init; }
+
+            public int Remaining { get; set; }
         }
 
         /// <summary>Öğenin ölçüsü: tek öğe (<see cref="Element"/>) ya da öğenin içinde konumlu parçalar (<see cref="Parts"/>).</summary>

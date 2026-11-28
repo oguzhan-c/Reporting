@@ -160,10 +160,9 @@ public static class ReportDocumentJson
             CheckStyle($"{name}.OddStyle", band.OddStyle);
             CheckStyle($"{name}.EvenStyle", band.EvenStyle);
 
-            for (int j = 0; j < band.Items.Count; j++)
+            foreach ((string path, ReportItem item) in ReportItems.Flatten(band.Items))
             {
-                ReportItem item = band.Items[j];
-                string owner = $"{name}.Items[{j}]{(item.Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}";
+                string owner = $"{name}.{path}{(item.Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}";
                 if (item.Width < 0 || item.Height < 0)
                     errors.Add(ReportText.Format("{0}: genişlik ve yükseklik negatif olamaz.", owner));
                 if (item.Style is { Length: > 0 } style && !document.Styles.ContainsKey(style))
@@ -203,6 +202,8 @@ public static class ReportDocumentJson
                             string cellOwner = $"{owner}.Rows[{r}].Cells[{c}]";
                             if (cell.ColSpan < 1)
                                 errors.Add(ReportText.Format("{0}: ColSpan en az 1 olmalı.", cellOwner));
+                            if (cell.RowSpan < 1)
+                                errors.Add(ReportText.Format("{0}: RowSpan en az 1 olmalı.", cellOwner));
                             CheckBindings(cellOwner, cell.Bindings, scope.Full);
                             CheckRules(cellOwner, cell.Rules, scope.Full);
                             try
@@ -330,8 +331,9 @@ public static class ReportDocumentJson
                 continue;
             foreach ((string name, ReportBand band) in document.Bands)
             {
-                foreach (string source in band.Items.OfType<TextItem>().Select(t => t.Text)
-                             .Concat(band.Items.OfType<TableItem>().SelectMany(t => t.Rows).SelectMany(r => r.Cells).Select(c => c.Text)))
+                List<ReportItem> all = ReportItems.Flatten(band.Items).Select(e => e.Item).ToList();
+                foreach (string source in all.OfType<TextItem>().Select(t => t.Text)
+                             .Concat(all.OfType<TableItem>().SelectMany(t => t.Rows).SelectMany(r => r.Cells).Select(c => c.Text)))
                 {
                     if (!texts.TryGetValue(source, out string? translated))
                         continue;
