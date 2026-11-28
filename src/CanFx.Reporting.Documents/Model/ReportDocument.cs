@@ -1136,6 +1136,63 @@ public enum ChartKind
     Pie,
 
     Doughnut,
+
+    /// <summary>Yığılmış sütun (seriler üst üste).</summary>
+    StackedColumn,
+
+    /// <summary>%100 yığılmış sütun (her kategori toplamın yüzdesi).</summary>
+    FullStackedColumn,
+
+    /// <summary>Yığılmış yatay çubuk.</summary>
+    StackedBar,
+
+    /// <summary>%100 yığılmış yatay çubuk.</summary>
+    FullStackedBar,
+
+    /// <summary>Yığılmış alan.</summary>
+    StackedArea,
+
+    /// <summary>Yumuşak çizgi.</summary>
+    Spline,
+
+    /// <summary>Yalnızca noktalar.</summary>
+    Point,
+}
+
+/// <summary>Grafik kategorilerinin sırası.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartSort>))]
+public enum ChartSort
+{
+    /// <summary>Satırların sırası (raporun sıralaması).</summary>
+    None,
+
+    /// <summary>Kategori adına göre.</summary>
+    Argument,
+
+    /// <summary>Serilerin toplam değerine göre.</summary>
+    Value,
+}
+
+/// <summary>Göstergenin yeri.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LegendPosition>))]
+public enum LegendPosition
+{
+    Bottom,
+    Top,
+    Right,
+}
+
+/// <summary>Grafik paleti.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartPalette>))]
+public enum ChartPalette
+{
+    /// <summary>Tableau 10 (renk körlüğünde ayırt edilir).</summary>
+    Default,
+
+    Office,
+    Pastel,
+    Bright,
+    Grayscale,
 }
 
 /// <summary>
@@ -1174,8 +1231,43 @@ public sealed record ChartItem : ReportItem
     /// </summary>
     public string? LabelPattern { get; init; }
 
-    /// <summary>En çok kategori (fazlası atılır; sıralamayla "ilk N" yapılır).</summary>
+    /// <summary>En çok kategori (fazlası atılır ya da <see cref="ShowOthers"/> ile "Diğer"de toplanır; sıralamayla "ilk N").</summary>
     public int MaxCategories { get; init; } = 30;
+
+    /// <summary>Sınırı aşan kategoriler "Diğer" adlı tek kategoride toplanır (seri ifadesi kalan satırlar üzerinde).</summary>
+    public bool ShowOthers { get; init; }
+
+    /// <summary>"Diğer" kategorisinin adı; boşsa raporun dilinde "Diğer".</summary>
+    public string? OthersLabel { get; init; }
+
+    /// <summary>Kategorilerin sırası (sınır ve "Diğer" sıralamadan sonra uygulanır).</summary>
+    public ChartSort SortBy { get; init; }
+
+    public bool SortDescending { get; init; }
+
+    /// <summary>
+    /// Serileri bir alandan üretir (DevExpress'teki SeriesDataMember): ifadenin her farklı değeri bir seri olur, değerleri
+    /// ilk serinin ifadesiyle hesaplanır; ör. kategori ay, seriler <c>[region]</c>.
+    /// </summary>
+    public string? SeriesField { get; init; }
+
+    /// <summary>Değer ekseninin en küçüğü / en büyüğü; boşsa verilerden.</summary>
+    public double? ValueMin { get; init; }
+
+    public double? ValueMax { get; init; }
+
+    public string? ValueAxisTitle { get; init; }
+
+    public string? CategoryAxisTitle { get; init; }
+
+    public bool ShowGridLines { get; init; } = true;
+
+    public LegendPosition LegendPosition { get; init; }
+
+    public ChartPalette Palette { get; init; }
+
+    /// <summary>Veri yokken basılan metin; boşsa raporun dilinde "Veri yok".</summary>
+    public string? EmptyText { get; init; }
 
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;

@@ -642,6 +642,7 @@ public sealed class ReportDocumentEngine
             private readonly ReportDocument? _subreport;
             private readonly ReportExpression? _chartCategory;
             private readonly ReportExpression[]? _chartValues;
+            private readonly ReportExpression? _chartSeriesField;
             private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
             private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
 
@@ -706,6 +707,8 @@ public sealed class ReportDocumentEngine
                 {
                     if (!string.IsNullOrWhiteSpace(chart.Category))
                         _chartCategory = ReportExpression.Parse(chart.Category, run._scope.Plain);
+                    if (!string.IsNullOrWhiteSpace(chart.SeriesField))
+                        _chartSeriesField = ReportExpression.Parse(chart.SeriesField, run._scope.Plain);
                     List<ChartSeries> series = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
                     _chartValues = series
                         .Select(s => ReportExpression.Parse(string.IsNullOrWhiteSpace(s.Value) ? "Count()" : s.Value, run._scope.Aggregates))
@@ -1095,9 +1098,11 @@ public sealed class ReportDocumentEngine
 
             /// <summary>
             /// Grafik: satırlar kategoriye göre (ilk görülme sırasıyla) gruplanır, her seri grubun satırları üzerinde toplanır.
+            /// Seriler bir alandan da üretilebilir (<see cref="ChartItem.SeriesField"/>). Sonra sıralama, sınır ve "Diğer".
             /// </summary>
             private ItemLayout Chart(ChartItem chart, IReadOnlyList<object?[]> rows, ReportEvaluationContext context)
             {
+                const int Safety = 10_000; // bozuk tanıma karşı kategori sınırı
                 var groups = new List<(string Label, List<object?[]> Rows)>();
                 var index = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (object?[] source in rows)
@@ -1111,7 +1116,7 @@ public sealed class ReportDocumentEngine
 
                     if (!index.TryGetValue(label, out int i))
                     {
-                        if (groups.Count >= Math.Max(1, chart.MaxCategories))
+                        if (groups.Count >= Safety)
                             continue;
                         i = groups.Count;
                         index[label] = i;
@@ -1121,19 +1126,76 @@ public sealed class ReportDocumentEngine
                     groups[i].Rows.Add(source);
                 }
 
+                // Seriler: tanımdakiler ya da alanın her değeri için bir seri (ilk serinin ifadesiyle).
                 List<ChartSeries> definitions = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
-                var series = new List<ChartLayout.Series>(definitions.Count);
-                for (int s = 0; s < definitions.Count; s++)
+                var plans = new List<(string Caption, string? Color, ReportExpression Value, string? Key)>();
+                if (_chartSeriesField is not null)
                 {
-                    var values = new double?[groups.Count];
-                    for (int g = 0; g < groups.Count; g++)
-                        values[g] = Number(_chartValues![s].Evaluate(groups[g].Rows[0], context with { Rows = groups[g].Rows }));
-                    string color = definitions[s].Color is { Length: 7 } c && c[0] == '#' ? c : ChartLayout.Palette[s % ChartLayout.Palette.Length];
-                    series.Add(new ChartLayout.Series(definitions[s].Caption ?? definitions[s].Value, color, values));
+                    var keys = new List<string>();
+                    foreach (object?[] source in rows)
+                    {
+                        object? key = ReportValue.Normalize(_chartSeriesField.Evaluate(source, context));
+                        string text = key is null ? _run._options.NullLabel : _run.Format(key, null);
+                        if (!keys.Contains(text) && keys.Count < 100)
+                            keys.Add(text);
+                    }
+
+                    plans.AddRange(keys.Select(k => (k, (string?)null, _chartValues![0], (string?)k)));
+                }
+                else
+                {
+                    plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null)));
+                }
+
+                double? Value(int plan, List<object?[]> part)
+                {
+                    List<object?[]> scope = plans[plan].Key is { } key
+                        ? part.Where(r => (ReportValue.Normalize(_chartSeriesField!.Evaluate(r, context)) is { } v ? _run.Format(v, null) : _run._options.NullLabel) == key).ToList()
+                        : part;
+                    return scope.Count == 0 ? null : Number(plans[plan].Value.Evaluate(scope[0], context with { Rows = scope }));
+                }
+
+                var values = groups.Select(g => Enumerable.Range(0, plans.Count).Select(p => Value(p, g.Rows)).ToArray()).ToList();
+
+                // Sıralama, sınır, "Diğer".
+                var order = Enumerable.Range(0, groups.Count).ToList();
+                if (chart.SortBy != ChartSort.None)
+                {
+                    CompareInfo compare = _run._culture.CompareInfo;
+                    Comparison<int> comparison = chart.SortBy == ChartSort.Argument
+                        ? (a, b) => compare.Compare(groups[a].Label, groups[b].Label)
+                        : (a, b) => values[a].Sum(v => v ?? 0).CompareTo(values[b].Sum(v => v ?? 0));
+                    order = chart.SortDescending
+                        ? [.. order.OrderByDescending(i => i, Comparer<int>.Create(comparison)).ThenBy(i => i)]
+                        : [.. order.OrderBy(i => i, Comparer<int>.Create(comparison)).ThenBy(i => i)];
+                }
+
+                int limit = Math.Max(1, chart.MaxCategories);
+                var labels = new List<string>();
+                var kept = new List<double?[]>();
+                foreach (int g in order.Take(chart.ShowOthers && order.Count > limit ? limit - 1 : limit))
+                {
+                    labels.Add(groups[g].Label);
+                    kept.Add(values[g]);
+                }
+
+                if (chart.ShowOthers && order.Count > limit)
+                {
+                    List<object?[]> rest = order.Skip(limit - 1).SelectMany(g => groups[g].Rows).ToList();
+                    labels.Add(chart.OthersLabel ?? _run._options.OthersLabel);
+                    kept.Add(Enumerable.Range(0, plans.Count).Select(p => Value(p, rest)).ToArray());
+                }
+
+                string[] palette = ChartPalettes.Of(chart.Palette);
+                var series = new List<ChartLayout.Series>(plans.Count);
+                for (int p = 0; p < plans.Count; p++)
+                {
+                    string color = plans[p].Color is { Length: 7 } c && c[0] == '#' ? c : palette[p % palette.Length];
+                    series.Add(new ChartLayout.Series(plans[p].Caption, color, kept.Select(k => k[p]).ToArray()));
                 }
 
                 List<PrintedElement> parts = ChartLayout.Build(
-                    chart, groups.Select(g => g.Label).ToArray(), series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format));
+                    chart, labels, series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format), palette);
                 return new ItemLayout(null, parts, DesignHeight);
             }
 

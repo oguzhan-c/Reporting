@@ -312,6 +312,10 @@ public static class ReportDocumentJson
 
                     if (chart.MaxCategories < 1)
                         errors.Add(ReportText.Format("{0}: MaxCategories en az 1 olmalı.", owner));
+                    if (!string.IsNullOrWhiteSpace(chart.SeriesField))
+                        Check($"{owner}.SeriesField", chart.SeriesField, scope.Plain);
+                    if (chart.ValueMin is { } low && chart.ValueMax is { } high && high <= low)
+                        errors.Add(ReportText.Format("{0}: ValueMax, ValueMin'den büyük olmalı.", owner));
                 }
 
                 if (item is MatrixItem matrix)

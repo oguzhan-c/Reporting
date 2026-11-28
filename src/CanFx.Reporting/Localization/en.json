@@ -412,5 +412,7 @@
   "EAN-13: sağlama rakamı yanlış ({0} olmalı).": "EAN-13: wrong check digit (should be {0}).",
   "QR: değer çok uzun ({0} bayt).": "QR: the value is too long ({0} bytes).",
   "{0}: RowSpan en az 1 olmalı.": "{0}: RowSpan must be at least 1.",
-  "{0}: Maximum, Minimum'dan büyük olmalı.": "{0}: Maximum must be greater than Minimum."
+  "{0}: Maximum, Minimum'dan büyük olmalı.": "{0}: Maximum must be greater than Minimum.",
+  "{0}: ValueMax, ValueMin'den büyük olmalı.": "{0}: ValueMax must be greater than ValueMin.",
+  "Veri yok": "No data"
 }
