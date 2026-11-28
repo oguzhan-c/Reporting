@@ -428,6 +428,9 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(SubreportItem), "subreport")]
 [JsonDerivedType(typeof(ChartItem), "chart")]
 [JsonDerivedType(typeof(ImageItem), "image")]
+[JsonDerivedType(typeof(CheckBoxItem), "checkbox")]
+[JsonDerivedType(typeof(PageInfoItem), "pageinfo")]
+[JsonDerivedType(typeof(PageBreakItem), "pagebreak")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -752,6 +755,141 @@ public enum DuplicateMode
     /// <summary>Tekrarlanan değer basılmaz, kutu küçülür (bant <see cref="ReportBand.CanShrink"/> ise bant da).</summary>
     SuppressAndShrink,
 }
+
+/// <summary>
+/// Onay kutusu (DevExpress'teki XRCheckBox): <see cref="Checked"/> ifadesi doğruysa işaretli, boşsa (null) belirsiz
+/// (içi dolu kare), yanlışsa boş. Yanında isteğe bağlı metin (<see cref="Text"/> şablonu).
+/// </summary>
+public sealed record CheckBoxItem : ReportItem
+{
+    /// <summary>İşaret ifadesi, ör. <c>[discontinued]</c>, <c>[stock] = 0</c>.</summary>
+    public string Checked { get; init; } = "false";
+
+    /// <summary>Kutunun yanındaki metin (şablon: <c>Stokta yok</c>, <c>{[product]}</c>); boşsa yalnızca kutu.</summary>
+    public string? Text { get; init; }
+
+    /// <summary>Kutunun yeri: Left (metnin solunda), Right (sağında) ya da Center (yalnız kutu, ortada).</summary>
+    public TextAlign GlyphAlign { get; init; } = TextAlign.Left;
+
+    /// <summary>Kutunun kenarı (mm).</summary>
+    public double GlyphSize { get; init; } = 3.5;
+
+    public double? FontSize { get; init; }
+
+    public string? Color { get; init; }
+}
+
+/// <summary>Sayfa bilgisinin türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<PageInfoKind>))]
+public enum PageInfoKind
+{
+    /// <summary>Sayfa numarası (<c>{0}</c>).</summary>
+    PageNumber,
+
+    /// <summary>Sayfa numarası ve sayısı (<c>{0} / {1}</c>).</summary>
+    NumberOfTotal,
+
+    /// <summary>Sayfa sayısı (<c>{1}</c>).</summary>
+    TotalPages,
+
+    /// <summary>Basıldığı an (<see cref="PageInfoItem.Format"/> .NET tarih biçimi; varsayılan <c>g</c>).</summary>
+    DateTime,
+
+    /// <summary>Detay satırının sırası (<c>{0}</c>).</summary>
+    RowNumber,
+}
+
+/// <summary>
+/// Sayfa bilgisi (DevExpress'teki XRPageInfo): sayfa numarası, sayısı, tarih ya da satır sırası. Biçim
+/// <see cref="Format"/> ile: <c>Sayfa {0} / {1}</c> ({0} numara, {1} sayı). <see cref="StartPageNumber"/> ilk sayfanın
+/// numarası; <see cref="RunningGroup"/> verilirse numara o grup düzeyinde her grupta 1'den başlar (1 = en dış grup).
+/// </summary>
+public sealed record PageInfoItem : ReportItem
+{
+    public PageInfoKind Kind { get; init; } = PageInfoKind.NumberOfTotal;
+
+    /// <summary>Kalıp (<c>{0}</c>, <c>{1}</c>) ya da tarih biçimi; boşsa türün varsayılanı.</summary>
+    public string? Format { get; init; }
+
+    public int StartPageNumber { get; init; } = 1;
+
+    /// <summary>Numaranın sıfırlandığı grup düzeyi (1'den); boşsa raporun sayfaları.</summary>
+    public int? RunningGroup { get; init; }
+
+    public double? FontSize { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public bool? Italic { get; init; }
+
+    public string? Color { get; init; }
+
+    public TextAlign? Align { get; init; }
+
+    public VerticalAlign? VerticalAlign { get; init; }
+
+    public string? FontFamily { get; init; }
+
+    /// <summary>Eşdeğer metin öğesi: kalıptaki {0} / {1} sayfa ifadelerine çevrilir.</summary>
+    internal TextItem ToText()
+    {
+        int offset = StartPageNumber - 1;
+        string Number() => RunningGroup is { } level ? $"GroupPageNumber({level})" : offset == 0 ? "PageNumber()" : $"PageNumber() + {offset}";
+        string Total() => RunningGroup is { } level ? $"GroupTotalPages({level})" : offset == 0 ? "TotalPages()" : $"TotalPages() + {offset}";
+        string text = Kind switch
+        {
+            PageInfoKind.DateTime => "{Now():" + (string.IsNullOrWhiteSpace(Format) ? "g" : Format) + "}",
+            PageInfoKind.RowNumber => Pattern(string.IsNullOrWhiteSpace(Format) ? "{0}" : Format, "RowNumber()", "RowNumber()"),
+            PageInfoKind.PageNumber => Pattern(string.IsNullOrWhiteSpace(Format) ? "{0}" : Format, Number(), Total()),
+            PageInfoKind.TotalPages => Pattern(string.IsNullOrWhiteSpace(Format) ? "{1}" : Format, Number(), Total()),
+            _ => Pattern(string.IsNullOrWhiteSpace(Format) ? "{0} / {1}" : Format, Number(), Total()),
+        };
+        return new TextItem
+        {
+            Name = Name, X = X, Y = Y, Width = Width, Height = Height, Visible = Visible, Style = Style, Rules = Rules, Bindings = Bindings,
+            Text = text, FontSize = FontSize, Bold = Bold, Italic = Italic, Color = Color, Align = Align, VerticalAlign = VerticalAlign,
+            FontFamily = FontFamily, CanGrow = false, WordWrap = false,
+        };
+    }
+
+    /// <summary>{0} / {1} yer tutucuları ifadeye, diğer süslü parantezler sabit metne (<c>{{</c> ve <c>}}</c> tek parantez).</summary>
+    private static string Pattern(string format, string number, string total)
+    {
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < format.Length; i++)
+        {
+            if (format.AsSpan(i).StartsWith("{0}"))
+            {
+                text.Append('{').Append(number).Append('}');
+                i += 2;
+            }
+            else if (format.AsSpan(i).StartsWith("{1}"))
+            {
+                text.Append('{').Append(total).Append('}');
+                i += 2;
+            }
+            else if (format[i] is '{' or '}')
+            {
+                // .NET kalıbı gibi: {{ ve }} tek parantez; tek başına parantez de sabit metin.
+                text.Append(format[i], 2);
+                if (i + 1 < format.Length && format[i + 1] == format[i])
+                    i++;
+            }
+            else
+            {
+                text.Append(format[i]);
+            }
+        }
+
+        return text.ToString();
+    }
+}
+
+/// <summary>
+/// Sayfa sonu (DevExpress'teki XRPageBreak): bandın bu yüksekliğinde (<see cref="ReportItem.Y"/>) yeni sayfaya geçilir.
+/// Alt raporda yok sayılır.
+/// </summary>
+public sealed record PageBreakItem : ReportItem;
 
 /// <summary>Görüntünün kutuya yerleşimi.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ImageSizing>))]

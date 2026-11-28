@@ -136,6 +136,12 @@ public sealed record ReportEvaluationContext
     /// kapsamlı hesaplar için. Boşsa <see cref="Rows"/> kullanılır.
     /// </summary>
     public IReadOnlyList<object?[]>? AllRows { get; init; }
+
+    /// <summary>
+    /// Grupların içinde sayfa numarası ve sayfa sayısı (dıştan içe; <c>GroupPageNumber(1)</c>, <c>GroupTotalPages(1)</c>):
+    /// sayfanın ilk bandının grubunda kaçıncı sayfa ve grup kaç sayfa.
+    /// </summary>
+    public IReadOnlyList<(int Number, int Total)>? GroupPages { get; init; }
 }
 
 /// <summary>Fonksiyon çağrısının ortamı.</summary>

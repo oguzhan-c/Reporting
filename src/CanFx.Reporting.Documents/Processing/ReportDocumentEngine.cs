@@ -200,6 +200,8 @@ public sealed class ReportDocumentEngine
                         group = id;
                     }
 
+                    if (element is PrintedPageBreak)
+                        continue; // alt raporda sayfa yok
                     parts.Add(element with { X = element.X + x, Y = element.Y + y, RepeatGroup = group });
                 }
 
@@ -575,7 +577,7 @@ public sealed class ReportDocumentEngine
 
                 Odd = StyleRules.Named(band.OddStyle, run._document.Styles);
                 Even = StyleRules.Named(band.EvenStyle, run._document.Styles);
-                Items = band.Items.Select(i => new CompiledItem(i, run, Odd, Even)).ToArray();
+                Items = band.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, Odd, Even)).ToArray();
                 Bindings = StyleBindings.Compile(band.Bindings, run._scope.Full, run._document.Styles);
                 Rules = StyleRules.Compile(band.Rules, run._scope.Full, run._document.Styles);
                 UsesPageInfo = Items.Any(i => i.UsesPageInfo) || Visible?.UsesPageInfo == true || Bindings?.UsesPageInfo == true || StyleRules.UsesPageInfo(Rules);
@@ -627,6 +629,7 @@ public sealed class ReportDocumentEngine
             private readonly StyleBindings?[][]? _cellBindings; // Table: satır → hücrelerin özellik ifadeleri
             private readonly (ReportExpression Condition, ReportStyle Style)[][]? _rowRules; // Table: satırların kuralları
             private readonly (ReportExpression Condition, ReportStyle Style)[][][]? _cellRules; // Table: satır → hücrelerin kuralları
+            private readonly ReportExpression? _checked; // CheckBox: işaret ifadesi
             private readonly ReportExpression? _imageSource; // Image: satıra göre görüntü
             private readonly ReportImageData? _image; // Image: sabit görüntü
             private readonly ReportStyle? _odd; // bandın tek / çift satır biçimleri
@@ -661,6 +664,13 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is CheckBoxItem box)
+                {
+                    _checked = ReportExpression.Parse(string.IsNullOrWhiteSpace(box.Checked) ? "false" : box.Checked, run._scope.Full);
+                    if (!string.IsNullOrEmpty(box.Text))
+                        _template = TextTemplate.Parse(box.Text, run._scope.Full);
+                }
+
                 if (item is ImageItem picture)
                 {
                     if (!string.IsNullOrWhiteSpace(picture.Source))
@@ -708,6 +718,7 @@ public sealed class ReportDocumentEngine
                 || _cells?.Any(r => r.Any(t => t.UsesPageInfo)) == true
                 || _bindings?.UsesPageInfo == true
                 || _imageSource?.UsesPageInfo == true
+                || _checked?.UsesPageInfo == true
                 || StyleRules.UsesPageInfo(_rules)
                 || _rowRules?.Any(StyleRules.UsesPageInfo) == true
                 || _cellRules?.Any(r => r.Any(StyleRules.UsesPageInfo)) == true
@@ -748,6 +759,10 @@ public sealed class ReportDocumentEngine
                         return Chart(chart, context.Rows ?? _run._data.Rows, context);
                     case ImageItem picture:
                         return Image(picture, row, context);
+                    case CheckBoxItem box:
+                        return CheckBox(box, row, context);
+                    case PageBreakItem:
+                        return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
 
                 var text = (TextItem)_item;
@@ -813,6 +828,60 @@ public sealed class ReportDocumentEngine
                     Angle = angle,
                 };
                 return new ItemLayout(element, null, height);
+            }
+
+            /// <summary>Onay kutusu: kutu (işaretli: tik, boş değer: dolu kare) ve yanında metin; parçalar öğenin içinde.</summary>
+            private ItemLayout CheckBox(CheckBoxItem box, object?[] row, ReportEvaluationContext context)
+            {
+                object? value = ReportValue.Normalize(_checked!.Evaluate(row, context));
+                ReportStyle rule = StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context));
+                string color = rule.Color ?? box.Color ?? _style.Color ?? "#000000";
+                double size = rule.FontSize ?? box.FontSize ?? _style.FontSize ?? 9;
+                double glyph = Math.Max(1, Math.Min(TextLayout.Millimeters(box.GlyphSize), Math.Min(Width, DesignHeight)));
+                string label = _template?.Evaluate(row, context, (v, f) => _run.Format(v, f)) ?? string.Empty;
+                bool text = label.Length > 0 && box.GlyphAlign != TextAlign.Center;
+                double gap = TextLayout.Millimeters(1.5);
+                double gx = box.GlyphAlign switch { TextAlign.Right => Width - glyph, TextAlign.Center => (Width - glyph) / 2, _ => 0 };
+                double gy = (DesignHeight - glyph) / 2;
+
+                var parts = new List<PrintedElement>
+                {
+                    new PrintedRectangle(gx, gy, glyph, glyph) { Fill = rule.Background, BorderColor = color, BorderWidth = 0.75, IsDecoration = true },
+                };
+                if (value is true)
+                {
+                    parts.Add(new PrintedPath(gx, gy, glyph, glyph)
+                    {
+                        Points = [new PrintedPoint(glyph * 0.2, glyph * 0.52), new PrintedPoint(glyph * 0.42, glyph * 0.76), new PrintedPoint(glyph * 0.8, glyph * 0.24)],
+                        Stroke = color,
+                        StrokeWidth = Math.Max(0.8, glyph / 8),
+                        IsDecoration = true,
+                    });
+                }
+                else if (value is null)
+                {
+                    parts.Add(new PrintedRectangle(gx + (glyph * 0.25), gy + (glyph * 0.25), glyph * 0.5, glyph * 0.5) { Fill = color, IsDecoration = true });
+                }
+
+                if (text)
+                {
+                    double left = box.GlyphAlign == TextAlign.Left ? glyph + gap : 0;
+                    double width = Math.Max(0, Width - glyph - gap);
+                    (Func<string, double> measure, string? family) = _run.Measurer(rule.FontFamily ?? _style.FontFamily, rule.Bold ?? _style.Bold ?? false, rule.Italic ?? _style.Italic ?? false, size);
+                    parts.Add(new PrintedText(left, 0, width, DesignHeight, TextLayout.Wrap(label, width, measure, wordWrap: false))
+                    {
+                        FontFamily = family,
+                        FontSize = size,
+                        Bold = rule.Bold ?? _style.Bold ?? false,
+                        Italic = rule.Italic ?? _style.Italic ?? false,
+                        Color = color,
+                        VerticalAlign = VerticalAlign.Middle,
+                        LineHeight = size * TextLayout.LineFactor,
+                        Padding = 0,
+                    });
+                }
+
+                return new ItemLayout(null, parts, DesignHeight);
             }
 
             /// <summary>
@@ -1135,6 +1204,8 @@ public sealed class ReportDocumentEngine
             private readonly Run _run;
             private readonly List<PageState> _pages = [];
             private readonly List<(Instance Header, ReportGroup Group)> _openGroups = [];
+            private readonly List<int> _openOrdinals = []; // açık grupların sıraları (dıştan içe): sayfanın grup anahtarı
+            private IReadOnlyList<(int Number, int Total)>? _printingGroups; // basılan sayfanın grup içi sayfa bilgisi
             /// <summary>Bu yükseklikten (pt) az yer kalmışsa bant bölünmez, yeni sayfada başlar.</summary>
             private const double MinSlice = 10;
 
@@ -1174,7 +1245,16 @@ public sealed class ReportDocumentEngine
             }
 
             private ReportEvaluationContext Context(IReadOnlyList<object?[]> rows, int page, int total) =>
-                new() { TimeProvider = _run._options.TimeProvider, Rows = rows, PageNumber = page, TotalPages = total };
+                new() { TimeProvider = _run._options.TimeProvider, Rows = rows, PageNumber = page, TotalPages = total, GroupPages = page == 999 ? null : _printingGroups };
+
+            /// <summary>Sayfanın grup anahtarları (dıştan içe; iç içe sıraların yolu): grup içi sayfa numarası için.</summary>
+            private string[] GroupKeys()
+            {
+                var keys = new string[_openOrdinals.Count];
+                for (int d = 0; d < keys.Length; d++)
+                    keys[d] = string.Join('.', _openOrdinals.Take(d + 1));
+                return keys;
+            }
 
             public void Add(Instance instance) => _all.Add(instance);
 
@@ -1188,9 +1268,30 @@ public sealed class ReportDocumentEngine
                     _pages.RemoveAt(_pages.Count - 1);
 
                 int total = _pages.Count;
+                int depth = _pages.Max(p => p.GroupKeys?.Length ?? 0);
                 var printed = new List<PrintedPage>(total);
                 for (int i = 0; i < total; i++)
+                {
+                    // Grup içi sayfa bilgisi: sayfanın ilk bandının grubunda kaçıncı sayfa, grup kaç sayfa (düzey düzey).
+                    var groups = new (int Number, int Total)[depth];
+                    for (int d = 0; d < depth; d++)
+                    {
+                        string? key = _pages[i].GroupKeys is { } keys && d < keys.Length ? keys[d] : null;
+                        if (key is null)
+                        {
+                            groups[d] = (i + 1, total);
+                            continue;
+                        }
+
+                        bool Same(PageState p) => p.GroupKeys is { } k && d < k.Length && k[d] == key;
+                        groups[d] = (_pages.Take(i + 1).Count(Same), _pages.Count(Same));
+                    }
+
+                    _printingGroups = groups;
                     printed.Add(Print(_pages[i], i + 1, total, rows));
+                }
+
+                _printingGroups = null;
                 return printed;
             }
 
@@ -1217,9 +1318,23 @@ public sealed class ReportDocumentEngine
                 if (measured.IsHidden)
                     return;
 
-                if ((instance.Band.Band.PageBreakBefore || _breakPending) && _page.HasBody)
+                // Sayfa sonu öğeleri: bandın başında / sonunda ise önce / sonra, arada ise bant oradan bölünür.
+                PrintedPageBreak[] marks = measured.Elements.OfType<PrintedPageBreak>().ToArray();
+                bool breakBefore = marks.Any(m => m.Y <= 0.01);
+                bool breakAfter = marks.Any(m => m.Y >= measured.Height - 0.01);
+                List<double> inside = marks.Select(m => m.Y).Where(y => y > 0.01 && y < measured.Height - 0.01).Distinct().Order().ToList();
+
+                if ((instance.Band.Band.PageBreakBefore || _breakPending || breakBefore) && _page.HasBody)
                     NewPage();
                 _breakPending = false;
+
+                if (inside.Count > 0)
+                {
+                    PutBreaks(instance, measured.Height, inside);
+                    if (instance.Band.Band.PageBreakAfter || breakAfter)
+                        _breakPending = true;
+                    return;
+                }
 
                 double needed = measured.Height;
                 // Grup başlığı sayfanın dibinde yalnız kalmasın: ilk alt bantla birlikte sığmalı.
@@ -1241,8 +1356,29 @@ public sealed class ReportDocumentEngine
                 if (instance.Kind == BandKind.GroupHeader && _openGroups.Count > 0 && _openGroups[^1].Header.Band is null)
                     _openGroups[^1] = (instance, _openGroups[^1].Group);
 
-                if (instance.Band.Band.PageBreakAfter)
+                if (instance.Band.Band.PageBreakAfter || breakAfter)
                     _breakPending = true;
+            }
+
+            /// <summary>Bandı sayfa sonu öğelerinin yerinden böler: her parça yeni sayfada (kesimler basılırken de aynı).</summary>
+            private void PutBreaks(Instance instance, double height, List<double> breaks)
+            {
+                var cuts = new List<double>(breaks.Count);
+                double previous = 0;
+                foreach (double at in breaks)
+                {
+                    cuts.Add(at - previous);
+                    previous = at;
+                }
+
+                if (_page.Y + cuts[0] > BodyBottom + 0.01 && _page.HasBody)
+                    NewPage();
+                for (int k = 0; k <= cuts.Count; k++)
+                {
+                    if (k > 0)
+                        NewPage();
+                    PutPart(instance, k < cuts.Count ? cuts[k] : height - previous, new Slice(cuts, k));
+                }
             }
 
             /// <summary>
@@ -1342,6 +1478,8 @@ public sealed class ReportDocumentEngine
                 {
                     if (_openGroups.Count > 0)
                         _openGroups.RemoveAt(_openGroups.Count - 1);
+                    if (_openOrdinals.Count > 0)
+                        _openOrdinals.RemoveAt(_openOrdinals.Count - 1);
                     return;
                 }
 
@@ -1356,6 +1494,7 @@ public sealed class ReportDocumentEngine
                 }
 
                 _openGroups.Add((boundary, group)); // başlık basılınca yerine konur
+                _openOrdinals.Add(boundary.Ordinal);
             }
 
             /// <summary>Bu grubun (başlangıçtan bitişe) bantlarının toplam yüksekliği.</summary>
@@ -1414,6 +1553,7 @@ public sealed class ReportDocumentEngine
             /// <summary>Bandı verilen konuma koyar (sütunlu detay); sayfanın Y'sini çağıran yönetir.</summary>
             private void PutAt(Instance instance, double x, double y)
             {
+                _page.GroupKeys ??= GroupKeys();
                 _page.Bands.Add((instance, y, null, x));
                 _page.HasBody = true;
                 if (instance.CountsOnPage)
@@ -1422,6 +1562,7 @@ public sealed class ReportDocumentEngine
 
             private void PutPart(Instance instance, double height, Slice? slice)
             {
+                _page.GroupKeys ??= GroupKeys();
                 _page.Bands.Add((instance, _page.Y, slice, 0));
                 _page.Y += height;
                 if (instance.Kind != BandKind.ReportHeader)
@@ -1500,7 +1641,10 @@ public sealed class ReportDocumentEngine
                 IReadOnlyList<PrintedElement> part = slice is null ? measured.Elements : slice.Of(measured);
                 bool pageBand = instance.Kind is BandKind.PageHeader or BandKind.PageFooter;
                 foreach (PrintedElement element in part)
-                    elements.Add(element with { X = element.X + _run._left + x, Y = element.Y + y, IsPageBand = pageBand });
+                {
+                    if (element is not PrintedPageBreak)
+                        elements.Add(element with { X = element.X + _run._left + x, Y = element.Y + y, IsPageBand = pageBand });
+                }
             }
 
             /// <summary>Bölünmüş bandın bir parçası: <see cref="Index"/> kesimden sonraki kısım (son parçada kesim yok).</summary>
@@ -1529,6 +1673,9 @@ public sealed class ReportDocumentEngine
 
                 /// <summary>Bantlar: üstten konum, bölünmüşse parçası, soldan kayma (sütunlu detay).</summary>
                 public List<(Instance Instance, double Y, Slice? Slice, double X)> Bands { get; } = [];
+
+                /// <summary>Sayfanın ilk bandı yerleşirken açık grupların anahtarları (grup içi sayfa numarası).</summary>
+                public string[]? GroupKeys { get; set; }
 
                 /// <summary>Bu sayfadaki detay satırları (sayfa toplamları).</summary>
                 public List<object?[]> Rows { get; } = [];

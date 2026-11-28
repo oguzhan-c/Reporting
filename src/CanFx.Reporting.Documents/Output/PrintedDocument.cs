@@ -137,6 +137,9 @@ public sealed record PrintedPath(double X, double Y, double Width, double Height
     public double StrokeWidth { get; init; } = 1;
 }
 
+/// <summary>Sayfa sonu işareti (<see cref="PageBreakItem"/>): yalnızca motorun içinde; çıktıya yazılmaz.</summary>
+internal sealed record PrintedPageBreak(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height);
+
 /// <summary>
 /// Görüntü: kutu (X, Y, Width, Height) içine çizilir, taşan kısım kesilir. Çizim dikdörtgeni kutuya göre
 /// (<see cref="ImageX"/>, <see cref="ImageY"/>, <see cref="ImageWidth"/>, <see cref="ImageHeight"/>; pt).

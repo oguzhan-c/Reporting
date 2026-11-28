@@ -80,13 +80,13 @@ public sealed class ReportExpression
 
     /// <summary>Satırda değerlendirir (satır değerleri alan sırasında).</summary>
     public object? Evaluate(object?[] row, TimeProvider? timeProvider = null) =>
-        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0, 0, null));
+        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0, 0, null, null));
 
     /// <summary>Toplama kapsamı ve sayfa bilgisiyle değerlendirir (belge raporları).</summary>
     public object? Evaluate(object?[] row, ReportEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber, context.AllRows));
+        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber, context.AllRows, context.GroupPages));
     }
 
     // ---------------------------------------------------------------- değerlendirme
@@ -94,7 +94,8 @@ public sealed class ReportExpression
     private sealed record Settings(CultureInfo Culture, ReportExpressionLimits Limits);
 
     private readonly record struct Context(
-        object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber, IReadOnlyList<object?[]>? AllRows);
+        object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber, IReadOnlyList<object?[]>? AllRows,
+        IReadOnlyList<(int Number, int Total)>? GroupPages);
 
     private abstract class Node
     {
@@ -464,6 +465,20 @@ public sealed class ReportExpression
         public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
     }
 
+    /// <summary>Grubun içinde sayfa numarası / sayfa sayısı (DevExpress'teki RunningBand); grup düzeyi 1'den (en dış grup).</summary>
+    private sealed class GroupPageInfo(bool total, int level) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            if (context.GroupPages is not { } pages || level < 1 || level > pages.Count)
+                return (decimal)(total ? context.Pages : context.Page); // grup yok: raporun sayfası
+            (int number, int count) = pages[level - 1];
+            return (decimal)(total ? count : number);
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
     /// <summary>Detay satırının sırası (<see cref="ReportEvaluationContext.RowNumber"/>): tek/çift satır biçimi için.</summary>
     private sealed class RowNumberNode : Node
     {
@@ -751,6 +766,18 @@ public sealed class ReportExpression
                     Expect(')');
                     UsesPageInfo = true;
                     return new PageInfo(lower == "totalpages") { Type = ReportDataType.Number };
+                }
+
+                if (scope.AllowPageInfo && lower is "grouppagenumber" or "grouptotalpages")
+                {
+                    Expect('(');
+                    int level = 1;
+                    SkipWhitespace();
+                    if (_position < text.Length && char.IsAsciiDigit(text[_position]))
+                        level = (int)ReadNumber();
+                    Expect(')');
+                    UsesPageInfo = true;
+                    return new GroupPageInfo(lower == "grouptotalpages", level) { Type = ReportDataType.Number };
                 }
 
                 if (scope.AllowAggregates && lower == "rownumber")

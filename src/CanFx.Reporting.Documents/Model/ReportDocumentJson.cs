@@ -220,6 +220,36 @@ public static class ReportDocumentJson
                 if (item is SubreportItem subreport)
                     CheckSubreport(owner, subreport);
 
+                if (item is CheckBoxItem box)
+                {
+                    Check($"{owner}.Checked", string.IsNullOrWhiteSpace(box.Checked) ? "false" : box.Checked, scope.Full);
+                    if (!string.IsNullOrEmpty(box.Text))
+                    {
+                        try
+                        {
+                            TextTemplate.Parse(box.Text, scope.Full);
+                        }
+                        catch (ReportDefinitionException ex)
+                        {
+                            errors.Add($"{owner}: {ex.Message}");
+                        }
+                    }
+                }
+
+                if (item is PageInfoItem info)
+                {
+                    if (info.RunningGroup is { } level && (level < 1 || level > document.Groups.Count))
+                        errors.Add(ReportText.Format("{0}: RunningGroup 1 ile {1} arasında olmalı (grup düzeyi).", owner, document.Groups.Count));
+                    try
+                    {
+                        TextTemplate.Parse(info.ToText().Text, scope.Full);
+                    }
+                    catch (ReportDefinitionException ex)
+                    {
+                        errors.Add($"{owner}: {ex.Message}");
+                    }
+                }
+
                 if (item is ImageItem image)
                 {
                     if (!string.IsNullOrWhiteSpace(image.Source))

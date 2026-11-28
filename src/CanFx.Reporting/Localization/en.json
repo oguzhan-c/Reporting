@@ -403,5 +403,6 @@
   "Char(kod)": "Char(code)",
   "Koddan karakter": "Character from a code",
   "Argb([a,] r, g, b)": "Argb([a,] r, g, b)",
-  "Renk (#RRGGBB; saydamlık yok sayılır)": "Color (#RRGGBB; alpha is ignored)"
+  "Renk (#RRGGBB; saydamlık yok sayılır)": "Color (#RRGGBB; alpha is ignored)",
+  "{0}: RunningGroup 1 ile {1} arasında olmalı (grup düzeyi).": "{0}: RunningGroup must be between 1 and {1} (group level)."
 }
