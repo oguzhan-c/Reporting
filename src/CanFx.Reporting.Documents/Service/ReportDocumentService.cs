@@ -145,7 +145,8 @@ internal sealed class ReportDocumentService(
     ReportFontCollection? fonts = null,
     IReportDocumentStore? store = null,
     IReportSnapshotCache? cache = null,
-    ReportDocumentCacheOptions? cacheOptions = null) : IReportDocumentService
+    ReportDocumentCacheOptions? cacheOptions = null,
+    IEnumerable<IReportDocumentResolver>? resolvers = null) : IReportDocumentService
 {
     public IReadOnlyList<ReportDocument> Documents => library.Documents;
 
@@ -168,9 +169,18 @@ internal sealed class ReportDocumentService(
     public async Task<ReportDocument?> FindAsync(string name, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        if (store is not null && await store.FindAsync(context?.TenantId, name, cancellationToken).ConfigureAwait(false) is { } stored)
+
+        // Adres: ad ve argümanlar ("Fatura?tip=ozet"); önce kayıtlı çözücüler.
+        ReportDocumentAddress address = ReportDocumentAddress.Parse(name);
+        foreach (IReportDocumentResolver resolver in resolvers ?? [])
+        {
+            if (await resolver.ResolveAsync(address, context, cancellationToken).ConfigureAwait(false) is { } resolved)
+                return resolved;
+        }
+
+        if (store is not null && await store.FindAsync(context?.TenantId, address.Name, cancellationToken).ConfigureAwait(false) is { } stored)
             return Read(stored);
-        return library.Find(name);
+        return library.Find(address.Name);
     }
 
     public Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default) =>
@@ -350,6 +360,26 @@ public static class ReportDocumentServiceCollectionExtensions
         return builder;
     }
 
+    /// <summary>
+    /// Rapor çözücü ekler: adı ve argümanları alıp raporu üretir (ör. <c>"Fatura?tip=ozet"</c>); başka rapor için
+    /// <see langword="null"/> döner. Çözücüler kayıtlı raporlardan önce sorulur.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddDocumentResolver((adres, ctx, sp, ct) =&gt; Task.FromResult(adres.Name == "Fatura"
+    ///     ? FaturaRaporu.Kur(adres.Arguments.GetValueOrDefault("tip")) : null))
+    /// </code>
+    /// </example>
+    public static CanReportingBuilder AddDocumentResolver(
+        this CanReportingBuilder builder, Func<ReportDocumentAddress, ReportRenderContext?, IServiceProvider, CancellationToken, Task<ReportDocument?>> resolve)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        ArgumentNullException.ThrowIfNull(resolve);
+        Library(builder.Services);
+        builder.Services.AddScoped<IReportDocumentResolver>(sp => new DelegateReportDocumentResolver(resolve, sp));
+        return builder;
+    }
+
     /// <summary>Kodla kurulmuş belge raporu ekler.</summary>
     public static CanReportingBuilder AddDocument(this CanReportingBuilder builder, ReportDocument document)
     {
@@ -373,7 +403,8 @@ public static class ReportDocumentServiceCollectionExtensions
             sp.GetService<ReportFontCollection>(),
             sp.GetService<IReportDocumentStore>(),
             sp.GetService<IReportSnapshotCache>(),
-            sp.GetService<ReportDocumentCacheOptions>()));
+            sp.GetService<ReportDocumentCacheOptions>(),
+            sp.GetServices<IReportDocumentResolver>()));
         return library;
     }
 }
