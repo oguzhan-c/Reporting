@@ -191,7 +191,7 @@ export function measureCaption(measure: ReportMeasure, fields: ReportField[], la
 export function measureFormat(measure: ReportMeasure, fields: ReportField[]): string | null | undefined {
   if (measure.format) return measure.format;
   if (measure.display && percentDisplays.has(measure.display)) return undefined; // sunucu P1 kullanır
-  if (measure.display === "Rank" || measure.aggregate === "Count" || measure.aggregate === "CountDistinct") return "N0";
+  if (measure.display === "Rank" || measure.aggregate === "Count" || measure.aggregate === "CountDistinct" || measure.aggregate === "ApproxCountDistinct") return "N0";
   const field = fields.find((f) => f.name === measure.field);
   if (field?.type === "Date" && (measure.aggregate === "Min" || measure.aggregate === "Max" || measure.aggregate === "First" || measure.aggregate === "Last")) return "d";
   return field?.format ?? "N2";

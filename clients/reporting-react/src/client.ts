@@ -1,5 +1,15 @@
 import type {
   PdfPageSize,
+  PrintedDocument,
+  ReportDocumentExportRequest,
+  ReportDocumentFormat,
+  ReportDocumentInfo,
+  ReportDocumentRunRequest,
+  ReportDashboardInfo,
+  ReportDashboardResult,
+  ReportExportJob,
+  ReportSubscription,
+  ReportSubscriptionRequest,
   ReportDefinition,
   ReportExportFormat,
   ReportExportRequest,
@@ -63,6 +73,27 @@ export interface ReportingClient {
   createReport(request: SaveReportRequest): Promise<SavedReport>;
   updateReport(id: string, request: SaveReportRequest): Promise<SavedReport>;
   deleteReport(id: string): Promise<void>;
+  /** Belge raporları (.cfxreport); <c>culture</c> verilirse başlık ve parametreler o dilde. */
+  documents(culture?: string, signal?: AbortSignal): Promise<ReportDocumentInfo[]>;
+  document(name: string, culture?: string, signal?: AbortSignal): Promise<ReportDocumentInfo>;
+  /** Sayfalar (görüntüleyici). */
+  documentPages(name: string, request?: ReportDocumentRunRequest, signal?: AbortSignal): Promise<PrintedDocument>;
+  exportDocument(name: string, request: ReportDocumentExportRequest, signal?: AbortSignal): Promise<ExportedFile>;
+  documentParameterOptions(name: string, parameter: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportParameterOption[]>;
+  /** Büyük raporlar: kuyruğa at, durumu sor (<c>exportJob</c>), bitince indir (<c>exportJobFile</c>). */
+  queueExport(request: ReportDocumentExportRequest & { document: string }): Promise<ReportExportJob>;
+  exportJobs(signal?: AbortSignal): Promise<ReportExportJob[]>;
+  exportJob(id: string, signal?: AbortSignal): Promise<ReportExportJob>;
+  exportJobFile(id: string): Promise<ExportedFile>;
+  subscriptions(signal?: AbortSignal): Promise<ReportSubscription[]>;
+  createSubscription(request: ReportSubscriptionRequest): Promise<ReportSubscription>;
+  updateSubscription(id: string, request: ReportSubscriptionRequest): Promise<ReportSubscription>;
+  deleteSubscription(id: string): Promise<void>;
+  /** Hemen gönder (zamanlayıcı bir dakika içinde alır). */
+  runSubscription(id: string): Promise<ReportSubscription>;
+  dashboards(signal?: AbortSignal): Promise<ReportDashboardInfo[]>;
+  dashboard(name: string, signal?: AbortSignal): Promise<ReportDashboardInfo>;
+  runDashboard(name: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportDashboardResult>;
 }
 
 export interface SavedReportExportRequest {
@@ -141,8 +172,8 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
 
   const body = (value: unknown) => JSON.stringify(value);
 
-  async function file(response: Response, format: ReportExportFormat): Promise<ExportedFile> {
-    const extension = format === "Xlsx" ? ".xlsx" : format === "Pdf" ? ".pdf" : ".csv";
+  async function file(response: Response, format: ReportExportFormat | ReportDocumentFormat): Promise<ExportedFile> {
+    const extension = format === "Xlsx" ? ".xlsx" : format === "Pdf" ? ".pdf" : format === "Html" ? ".html" : ".csv";
     return {
       blob: await response.blob(),
       fileName: fileNameFrom(response.headers.get("Content-Disposition"), `rapor${extension}`),
@@ -173,5 +204,38 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
     async deleteReport(id) {
       await request(`/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
+    documents: (culture, signal) => json(`/documents${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
+    document: (name, culture, signal) =>
+      json(`/documents/${encodeURIComponent(name)}${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
+    documentPages: (name, runRequest, signal) =>
+      json(`/documents/${encodeURIComponent(name)}/pages`, { method: "POST", body: body(runRequest ?? {}), signal }),
+    async exportDocument(name, exportRequest, signal) {
+      const response = await request(`/documents/${encodeURIComponent(name)}/export`, { method: "POST", body: body(exportRequest), signal });
+      return file(response, exportRequest.format);
+    },
+    queueExport: (exportRequest) => json("/exports", { method: "POST", body: body(exportRequest) }),
+    exportJobs: (signal) => json("/exports", { signal }),
+    exportJob: (id, signal) => json(`/exports/${encodeURIComponent(id)}`, { signal }),
+    async exportJobFile(id) {
+      const response = await request(`/exports/${encodeURIComponent(id)}/file`);
+      return { blob: await response.blob(), fileName: fileNameFrom(response.headers.get("Content-Disposition"), "rapor") };
+    },
+    subscriptions: (signal) => json("/subscriptions", { signal }),
+    createSubscription: (subscription) => json("/subscriptions", { method: "POST", body: body(subscription) }),
+    updateSubscription: (id, subscription) => json(`/subscriptions/${encodeURIComponent(id)}`, { method: "PUT", body: body(subscription) }),
+    async deleteSubscription(id) {
+      await request(`/subscriptions/${encodeURIComponent(id)}`, { method: "DELETE" });
+    },
+    runSubscription: (id) => json(`/subscriptions/${encodeURIComponent(id)}/run`, { method: "POST" }),
+    dashboards: (signal) => json("/dashboards", { signal }),
+    dashboard: (name, signal) => json(`/dashboards/${encodeURIComponent(name)}`, { signal }),
+    runDashboard: (name, parameters, signal) =>
+      json(`/dashboards/${encodeURIComponent(name)}/run`, { method: "POST", body: body({ parameters }), signal }),
+    documentParameterOptions: (name, parameter, parameters, signal) =>
+      json(`/documents/${encodeURIComponent(name)}/parameters/${encodeURIComponent(parameter)}/options`, {
+        method: "POST",
+        body: body({ parameters }),
+        signal,
+      }),
   };
 }

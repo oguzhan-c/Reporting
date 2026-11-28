@@ -164,6 +164,9 @@ export const turkishLabels: ReportingLabels = {
     VarP: "Varyans (anakütle)",
     First: "İlk",
     Last: "Son",
+    ApproxCountDistinct: "Farklı değer sayısı (yaklaşık)",
+    ApproxMedian: "Ortanca (yaklaşık)",
+    ApproxPercentile: "Yüzdelik (yaklaşık)",
   },
   displays: {
     Value: "Değer",

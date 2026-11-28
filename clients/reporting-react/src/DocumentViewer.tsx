@@ -1,0 +1,509 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { downloadFile, type ReportingClient } from "./client";
+import { missingParameters, ParameterForm } from "./ParameterForm";
+import type {
+  PrintedDocument,
+  PrintedElement,
+  PrintedPage,
+  PrintedTextElement,
+  ReportDocumentFormat,
+  ReportDocumentInfo,
+  ReportParameterValues,
+} from "./types";
+import { turkishViewerLabels, type DocumentViewerLabels } from "./viewer-labels";
+
+export interface DocumentViewerProps {
+  client: ReportingClient;
+  /** Gösterilecek rapor (adı); verilmezse kullanıcı listeden seçer. */
+  report?: string;
+  /** Açılış dili (ör. "en-US"); verilmezse raporun dili. */
+  culture?: string;
+  /** Açılış parametre değerleri. */
+  initialParameters?: ReportParameterValues;
+  /** Zorunlu parametreler doluysa açılışta çalıştır (varsayılan: evet). */
+  autoRun?: boolean;
+  /** Dışa aktarma biçimleri (varsayılan: hepsi). */
+  formats?: ReportDocumentFormat[];
+  labels?: Partial<DocumentViewerLabels>;
+  onNotify?: (message: string, kind: "success" | "error") => void;
+  /** Rapor seçilince (adres çubuğunu güncellemek için). */
+  onReportChange?: (name: string) => void;
+  className?: string;
+}
+
+const PT_TO_PX = 96 / 72;
+const GAP = 16; // sayfalar arası (px)
+const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+
+/**
+ * Belge görüntüleyici: rapor ve dil seçimi, parametre formu, sayfalar (kaydırarak; görünmeyen sayfalar çizilmez),
+ * sayfa gezinme, yakınlaştırma (genişliğe sığdır), belgede arama, PDF / Excel / CSV / HTML dışa aktarma ve yazdırma.
+ */
+export function DocumentViewer({
+  client,
+  report,
+  culture: initialCulture,
+  initialParameters,
+  autoRun = true,
+  formats = ["Pdf", "Xlsx", "Csv", "Html"],
+  labels: overrides,
+  onNotify,
+  onReportChange,
+  className,
+}: DocumentViewerProps) {
+  const labels = useMemo(() => ({ ...turkishViewerLabels, ...overrides }), [overrides]);
+  const [documents, setDocuments] = useState<ReportDocumentInfo[]>([]);
+  const [name, setName] = useState(report ?? "");
+  const [culture, setCulture] = useState(initialCulture ?? "");
+  const [info, setInfo] = useState<ReportDocumentInfo | null>(null);
+  const [values, setValues] = useState<ReportParameterValues>(initialParameters ?? {});
+  const [printed, setPrinted] = useState<PrintedDocument | null>(null);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [width, setWidth] = useState(0);
+  const [page, setPage] = useState(0);
+  const [query, setQuery] = useState("");
+  const [exporting, setExporting] = useState<ReportDocumentFormat | null>(null);
+  const scroller = useRef<HTMLDivElement | null>(null);
+  const runController = useRef<AbortController | null>(null);
+  const autoRan = useRef(false);
+
+  const onNotifyRef = useRef(onNotify);
+  const onReportChangeRef = useRef(onReportChange);
+  useEffect(() => {
+    onNotifyRef.current = onNotify;
+    onReportChangeRef.current = onReportChange;
+  });
+
+  const failed = useCallback((e: unknown) => {
+    if (e instanceof DOMException && e.name === "AbortError") return;
+    const message = e instanceof Error ? e.message : String(e);
+    if (onNotifyRef.current) onNotifyRef.current(message, "error");
+    else setError(message);
+  }, []);
+
+  // ------------------------------------------------------------------ yükleme
+
+  useEffect(() => {
+    if (report) return;
+    const controller = new AbortController();
+    client
+      .documents(culture || undefined, controller.signal)
+      .then((list) => {
+        setDocuments(list);
+        setName((current) => current || list[0]?.name || "");
+      })
+      .catch(failed);
+    return () => controller.abort();
+  }, [client, report, culture, failed]);
+
+  useEffect(() => {
+    if (report) setName(report);
+  }, [report]);
+
+  useEffect(() => {
+    if (!name) return;
+    const controller = new AbortController();
+    client
+      .document(name, culture || undefined, controller.signal)
+      .then(setInfo)
+      .catch(failed);
+    return () => controller.abort();
+  }, [client, name, culture, failed]);
+
+  const run = useCallback(() => {
+    if (!name) return;
+    runController.current?.abort();
+    const controller = new AbortController();
+    runController.current = controller;
+    setRunning(true);
+    setError(null);
+    client
+      .documentPages(name, { parameters: values, culture: culture || null }, controller.signal)
+      .then((result) => {
+        setPrinted(result);
+        setPage(0);
+        scroller.current?.scrollTo({ top: 0 });
+      })
+      .catch(failed)
+      .finally(() => {
+        if (runController.current === controller) setRunning(false);
+      });
+  }, [client, name, values, culture, failed]);
+
+  // Açılışta: zorunlu parametreler doluysa bir kez çalıştır.
+  useEffect(() => {
+    if (!autoRun || autoRan.current || !info || info.name !== name) return;
+    if (missingParameters(info.parameters, values).length > 0) return;
+    autoRan.current = true;
+    run();
+  }, [autoRun, info, name, values, run]);
+
+  useEffect(() => () => runController.current?.abort(), []);
+
+  const loadOptions = useCallback(
+    (parameter: string, current: ReportParameterValues) => client.documentParameterOptions(name, parameter, current),
+    [client, name],
+  );
+
+  // ------------------------------------------------------------------ ölçek
+
+  useLayoutEffect(() => {
+    const element = scroller.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
+  const scale = useMemo(() => {
+    if (zoom !== "fit") return zoom;
+    if (!printed || width <= 0) return 1;
+    return Math.max(0.25, Math.min(3, (width - 2 * GAP) / (printed.pageWidth * PT_TO_PX)));
+  }, [zoom, printed, width]);
+
+  const pageHeightPx = printed ? printed.pageHeight * PT_TO_PX * scale : 0;
+  const pageCount = printed?.pages.length ?? 0;
+
+  const onScroll = () => {
+    const element = scroller.current;
+    if (!element || pageHeightPx <= 0) return;
+    const index = Math.floor((element.scrollTop + element.clientHeight / 3) / (pageHeightPx + GAP));
+    setPage(Math.max(0, Math.min(pageCount - 1, index)));
+  };
+
+  const goTo = (index: number) => {
+    const target = Math.max(0, Math.min(pageCount - 1, index));
+    setPage(target);
+    scroller.current?.scrollTo({ top: target * (pageHeightPx + GAP), behavior: "smooth" });
+  };
+
+  const zoomStep = (direction: 1 | -1) => {
+    const current = scale;
+    const next = direction > 0 ? ZOOMS.find((z) => z > current + 0.01) : [...ZOOMS].reverse().find((z) => z < current - 0.01);
+    if (next) setZoom(next);
+  };
+
+  // ------------------------------------------------------------------ arama
+
+  const needle = query.trim().toLocaleLowerCase(culture || undefined);
+  const matchPages = useMemo(() => {
+    if (!printed || needle.length === 0) return [] as number[];
+    return printed.pages
+      .map((p, i) => (p.elements.some((e) => e.type === "text" && matches(e, needle, culture)) ? i : -1))
+      .filter((i) => i >= 0);
+  }, [printed, needle, culture]);
+  const matchCount = useMemo(
+    () =>
+      printed && needle.length > 0
+        ? printed.pages.reduce((sum, p) => sum + p.elements.filter((e) => e.type === "text" && matches(e, needle, culture)).length, 0)
+        : 0,
+    [printed, needle, culture],
+  );
+
+  const nextMatch = () => {
+    if (matchPages.length === 0) return;
+    goTo(matchPages.find((p) => p > page) ?? matchPages[0]);
+  };
+
+  // ------------------------------------------------------------------ dışa aktarma
+
+  const exportAs = async (format: ReportDocumentFormat, open = false) => {
+    if (!name) return;
+    setExporting(format);
+    try {
+      const file = await client.exportDocument(name, { format, parameters: values, culture: culture || null });
+      if (open) {
+        const url = URL.createObjectURL(file.blob);
+        const opened = window.open(url, "_blank");
+        if (!opened) downloadFile(file);
+        setTimeout(() => URL.revokeObjectURL(url), 60_000);
+      } else {
+        downloadFile(file);
+      }
+    } catch (e) {
+      failed(e);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html };
+  const languages = info?.languages ?? [];
+  const missing = info ? missingParameters(info.parameters, values) : [];
+
+  return (
+    <div className={["cr-viewer", className].filter(Boolean).join(" ")}>
+      <div className="cr-toolbar cr-viewer-toolbar">
+        {!report && (
+          <label className="cr-inline">
+            <span className="cr-label">{labels.report}</span>
+            <select
+              className="cr-input"
+              value={name}
+              onChange={(e) => {
+                setName(e.target.value);
+                setPrinted(null);
+                setValues({});
+                autoRan.current = false;
+                onReportChangeRef.current?.(e.target.value);
+              }}
+            >
+              {!name && <option value="">{labels.chooseReport}</option>}
+              {documents.map((d) => (
+                <option key={d.name} value={d.name}>
+                  {d.title || d.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {languages.length > 1 && (
+          <label className="cr-inline">
+            <span className="cr-label">{labels.language}</span>
+            <select className="cr-input" value={culture} onChange={(e) => setCulture(e.target.value)}>
+              <option value="">{languages[0]}</option>
+              {languages.slice(1).map((l) => (
+                <option key={l} value={l}>
+                  {l}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <div className="cr-toolbar-group">
+          <button type="button" className="cr-icon" title={labels.first} disabled={page <= 0} onClick={() => goTo(0)}>
+            ⏮
+          </button>
+          <button type="button" className="cr-icon" title={labels.previous} disabled={page <= 0} onClick={() => goTo(page - 1)}>
+            ◀
+          </button>
+          <span className="cr-small cr-page-info">
+            {labels.page}{" "}
+            <input
+              className="cr-input cr-page-input"
+              type="number"
+              min={1}
+              max={Math.max(1, pageCount)}
+              value={pageCount === 0 ? 0 : page + 1}
+              onChange={(e) => goTo(Number(e.target.value) - 1)}
+              aria-label={labels.page}
+            />{" "}
+            {labels.of} {pageCount}
+          </span>
+          <button type="button" className="cr-icon" title={labels.next} disabled={page >= pageCount - 1} onClick={() => goTo(page + 1)}>
+            ▶
+          </button>
+          <button type="button" className="cr-icon" title={labels.last} disabled={page >= pageCount - 1} onClick={() => goTo(pageCount - 1)}>
+            ⏭
+          </button>
+        </div>
+
+        <div className="cr-toolbar-group">
+          <button type="button" className="cr-icon" title={labels.zoomOut} onClick={() => zoomStep(-1)}>
+            −
+          </button>
+          <span className="cr-small">{Math.round(scale * 100)}%</span>
+          <button type="button" className="cr-icon" title={labels.zoomIn} onClick={() => zoomStep(1)}>
+            +
+          </button>
+          <button type="button" className={"cr-button" + (zoom === "fit" ? " cr-primary" : "")} onClick={() => setZoom("fit")}>
+            {labels.fitWidth}
+          </button>
+          <button type="button" className="cr-button" onClick={() => setZoom(1)}>
+            {labels.actualSize}
+          </button>
+        </div>
+
+        <div className="cr-toolbar-group">
+          <input
+            className="cr-input cr-search"
+            type="search"
+            placeholder={labels.search}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && nextMatch()}
+          />
+          {needle.length > 0 && <span className="cr-small cr-muted">{labels.matches(matchCount)}</span>}
+        </div>
+
+        <div className="cr-toolbar-group cr-push">
+          {formats.map((format) => (
+            <button key={format} type="button" className="cr-button" disabled={!printed || exporting !== null} onClick={() => exportAs(format)}>
+              {formatLabel[format]}
+            </button>
+          ))}
+          <button type="button" className="cr-button" disabled={!printed || exporting !== null} onClick={() => exportAs("Pdf", true)}>
+            {labels.print}
+          </button>
+        </div>
+      </div>
+
+      {info && info.parameters.some((p) => !p.hidden) && (
+        <div className="cr-viewer-params">
+          <ParameterForm parameters={info.parameters} values={values} onChange={setValues} loadOptions={loadOptions} labels={overrides} disabled={running} />
+          <button type="button" className="cr-button cr-primary" disabled={running || missing.length > 0 || !name} onClick={run}>
+            {running ? labels.running : labels.run}
+          </button>
+        </div>
+      )}
+      {info && !info.parameters.some((p) => !p.hidden) && !printed && !running && (
+        <div className="cr-viewer-params">
+          <button type="button" className="cr-button cr-primary" disabled={!name} onClick={run}>
+            {labels.run}
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div className="cr-alert" role="alert">
+          {error}
+        </div>
+      )}
+
+      <div className="cr-viewer-pages" ref={scroller} onScroll={onScroll} aria-busy={running}>
+        {!printed && !running && <div className="cr-muted cr-viewer-empty">{labels.empty}</div>}
+        {printed && printed.pages.length === 0 && <div className="cr-muted cr-viewer-empty">{labels.noPages}</div>}
+        {printed &&
+          printed.pages.map((p, i) => (
+            <PageView
+              key={p.number}
+              page={p}
+              width={printed.pageWidth}
+              height={printed.pageHeight}
+              scale={scale}
+              render={Math.abs(i - page) <= 2}
+              needle={needle}
+              culture={culture}
+            />
+          ))}
+      </div>
+      {printed && <div className="cr-status cr-small cr-muted">{labels.rows(printed.rowCount)}</div>}
+    </div>
+  );
+}
+
+function matches(element: PrintedTextElement, needle: string, culture: string): boolean {
+  return element.lines.some((line) => line.toLocaleLowerCase(culture || undefined).includes(needle));
+}
+
+/** Bir sayfa: yalnızca görünen sayfanın çevresindekiler çizilir (büyük belgelerde hızlı kaydırma). */
+function PageView({
+  page,
+  width,
+  height,
+  scale,
+  render,
+  needle,
+  culture,
+}: {
+  page: PrintedPage;
+  width: number;
+  height: number;
+  scale: number;
+  render: boolean;
+  needle: string;
+  culture: string;
+}) {
+  const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: GAP };
+  const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
+  return (
+    <div className="cr-doc-page" style={outer} data-page={page.number}>
+      {render && (
+        <div className="cr-doc-sheet" style={inner}>
+          {page.elements.map((element, i) => (
+            <Element key={i} element={element} highlight={needle.length > 0 && element.type === "text" && matches(element, needle, culture)} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const color = (value: string | null | undefined) => (value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined);
+
+function Element({ element, highlight }: { element: PrintedElement; highlight: boolean }) {
+  const box: CSSProperties = { left: `${element.x}pt`, top: `${element.y}pt`, width: `${element.width}pt`, height: `${element.height}pt` };
+  switch (element.type) {
+    case "text": {
+      const border = `${element.borderWidth}pt solid ${color(element.borderColor) ?? "#000"}`;
+      const style: CSSProperties = {
+        ...box,
+        fontFamily: element.fontFamily ? `"${element.fontFamily}", Helvetica, Arial, sans-serif` : undefined,
+        fontSize: `${element.fontSize}pt`,
+        lineHeight: `${element.lineHeight}pt`,
+        padding: `${element.padding}pt`,
+        color: color(element.color),
+        background: color(element.background),
+        fontWeight: element.bold ? "bold" : undefined,
+        fontStyle: element.italic ? "italic" : undefined,
+        textAlign: element.align === "Center" ? "center" : element.align === "Right" ? "right" : "left",
+        display: element.verticalAlign === "Top" ? undefined : "flex",
+        flexDirection: element.verticalAlign === "Top" ? undefined : "column",
+        justifyContent: element.verticalAlign === "Middle" ? "center" : element.verticalAlign === "Bottom" ? "flex-end" : undefined,
+        borderTop: element.borderWidth > 0 && element.borderTop ? border : undefined,
+        borderRight: element.borderWidth > 0 && element.borderRight ? border : undefined,
+        borderBottom: element.borderWidth > 0 && element.borderBottom ? border : undefined,
+        borderLeft: element.borderWidth > 0 && element.borderLeft ? border : undefined,
+      };
+      const text = element.lines.join("\n");
+      return (
+        <div className={"cr-doc-text" + (highlight ? " cr-doc-match" : "")} style={style}>
+          {element.verticalAlign === "Top" ? text : <span>{text}</span>}
+        </div>
+      );
+    }
+    case "line": {
+      const length = Math.sqrt(element.width * element.width + element.height * element.height);
+      const angle = (Math.atan2(element.height, element.width) * 180) / Math.PI;
+      return (
+        <div
+          className="cr-doc-shape"
+          style={{
+            left: `${element.x}pt`,
+            top: `${element.y}pt`,
+            width: `${length}pt`,
+            height: 0,
+            borderTop: `${element.thickness}pt solid ${color(element.color) ?? "#000"}`,
+            transformOrigin: "0 0",
+            transform: `rotate(${angle}deg)`,
+          }}
+        />
+      );
+    }
+    case "rectangle":
+      return (
+        <div
+          className="cr-doc-shape"
+          style={{
+            ...box,
+            background: color(element.fill),
+            border: element.borderWidth > 0 && color(element.borderColor) ? `${element.borderWidth}pt solid ${color(element.borderColor)}` : undefined,
+          }}
+        />
+      );
+    case "path": {
+      if (element.points.length < 2) return null;
+      const d = element.points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ") + (element.closed ? " Z" : "");
+      return (
+        <svg
+          className="cr-doc-shape"
+          style={{ left: `${element.x}pt`, top: `${element.y}pt`, overflow: "visible" }}
+          width={`${element.width}pt`}
+          height={`${element.height}pt`}
+          viewBox={`0 0 ${element.width} ${element.height}`}
+        >
+          <path
+            d={d}
+            fill={color(element.fill) ?? "none"}
+            stroke={element.stroke && element.strokeWidth > 0 ? color(element.stroke) : undefined}
+            strokeWidth={element.strokeWidth}
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+    }
+  }
+}

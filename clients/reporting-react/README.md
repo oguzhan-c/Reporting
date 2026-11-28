@@ -22,7 +22,20 @@ export function ReportsPage() {
 | `ReportDesigner` | Tam tasarımcı: kaynak seçimi, sürükle-bırak alanlar, ayarlar, tablo/grafik, dışa aktarma, kayıtlı raporlar |
 | `PivotTable` | `ReportResult`'ı çapraz tablo olarak çizer (çok düzeyli sütun başlıkları, girintili satır grupları, daraltma) |
 | `ReportChart` | Sütun / çizgi / pasta (SVG); kategori = en alt satırlar, seri = en alt sütunlar |
-| `createReportingClient` | Uçların tipli istemcisi (`sources`, `run`, `export`, `savedReports` ...) |
+| `DocumentViewer` | Belge raporu (.cfxreport) görüntüleyici: rapor ve dil seçimi, parametre formu, sayfalar, gezinme, yakınlaştırma, belgede arama, PDF / Excel / CSV / HTML, yazdırma |
+| `ParameterForm` | Parametre formu (metin, sayı, tarih, evet/hayır; seçenekli ve kademeli parametreler) |
+| `createReportingClient` | Uçların tipli istemcisi (`sources`, `run`, `export`, `savedReports`, `documents`, `documentPages`, `exportDocument` ...) |
+
+Belge görüntüleyici:
+
+```tsx
+import { DocumentViewer } from "@canfx/reporting-react";
+
+<DocumentViewer client={client} report="Fatura" initialParameters={{ invoiceId: 42 }} culture="tr-TR" />
+// report verilmezse kullanıcının görebildiği belge raporları listelenir
+```
+
+Görüntüleyicinin teması: `.cr-viewer { --cr-desk; --cr-match; ... }`; metinleri `labels` (bkz. `turkishViewerLabels`).
 
 Tema: `.cr-designer, .cr-table-wrap, .cr-chart { --cr-bg; --cr-fg; --cr-muted; --cr-border; --cr-panel; --cr-accent;
 --cr-accent-fg; --cr-danger; --cr-header; --cr-group; --cr-total; --cr-radius; --cr-chart-1..8 }`. `.dark` sınıfı ve

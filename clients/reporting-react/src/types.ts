@@ -31,7 +31,10 @@ export type ReportAggregate =
   | "Var"
   | "VarP"
   | "First"
-  | "Last";
+  | "Last"
+  | "ApproxCountDistinct"
+  | "ApproxMedian"
+  | "ApproxPercentile";
 
 export type MeasureDisplay =
   | "Value"
@@ -277,4 +280,187 @@ export interface SaveReportRequest {
 /** Hücre değeri: satır, sütun ve değer sırasıyla. */
 export function cellValue(result: ReportResult, row: number, column: number, measure: number): ReportScalar {
   return result.values[row]?.[column * result.measures.length + measure] ?? null;
+}
+
+// ---------------------------------------------------------------------- belge raporları (.cfxreport)
+
+export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv";
+
+/** Belge raporu (<c>GET /documents</c>): parametreleri istenen dilde. */
+export interface ReportDocumentInfo {
+  name: string;
+  title?: string | null;
+  dataSource?: string | null;
+  parameters: ReportParameter[];
+  /** Basılabildiği diller (kendi dili + çeviriler). */
+  languages: string[];
+}
+
+export interface ReportDocumentRunRequest {
+  parameters?: ReportParameterValues;
+  /** Basılacak dil (ör. "en-US"); boşsa raporun dili. */
+  culture?: string | null;
+}
+
+export interface ReportDocumentExportRequest extends ReportDocumentRunRequest {
+  format: ReportDocumentFormat;
+}
+
+export type PrintedTextAlign = "Left" | "Center" | "Right";
+export type PrintedVerticalAlign = "Top" | "Middle" | "Bottom";
+
+interface PrintedBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** Metin kutusu (pt; satırlar sunucuda kaydırılmış). */
+export interface PrintedTextElement extends PrintedBox {
+  type: "text";
+  lines: string[];
+  fontFamily?: string | null;
+  fontSize: number;
+  bold: boolean;
+  italic: boolean;
+  color: string;
+  background?: string | null;
+  align: PrintedTextAlign;
+  verticalAlign: PrintedVerticalAlign;
+  lineHeight: number;
+  padding: number;
+  borderWidth: number;
+  borderColor: string;
+  borderTop: boolean;
+  borderRight: boolean;
+  borderBottom: boolean;
+  borderLeft: boolean;
+}
+
+export interface PrintedLineElement extends PrintedBox {
+  type: "line";
+  color: string;
+  thickness: number;
+}
+
+export interface PrintedRectangleElement extends PrintedBox {
+  type: "rectangle";
+  fill?: string | null;
+  borderColor?: string | null;
+  borderWidth: number;
+}
+
+/** Grafik yolu: noktalar kutunun sol üst köşesine göre. */
+export interface PrintedPathElement extends PrintedBox {
+  type: "path";
+  points: { x: number; y: number }[];
+  closed: boolean;
+  fill?: string | null;
+  stroke?: string | null;
+  strokeWidth: number;
+}
+
+export type PrintedElement = PrintedTextElement | PrintedLineElement | PrintedRectangleElement | PrintedPathElement;
+
+export interface PrintedPage {
+  number: number;
+  elements: PrintedElement[];
+}
+
+/** Sayfalanmış belge (<c>POST /documents/{name}/pages</c>); ölçüler punto. */
+export interface PrintedDocument {
+  pageWidth: number;
+  pageHeight: number;
+  pages: PrintedPage[];
+  title?: string | null;
+  culture?: string | null;
+  parameters?: Record<string, unknown> | null;
+  rowCount: number;
+}
+
+// ---------------------------------------------------------------------- arka plan işleri
+
+export type ReportExportStatus = "Queued" | "Running" | "Completed" | "Failed";
+
+/** Kuyruklu dışa aktarma (<c>POST /exports</c>). */
+export interface ReportExportJob {
+  id: string;
+  document: string;
+  format: ReportDocumentFormat;
+  status: ReportExportStatus;
+  error?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
+  expiresAt: string;
+  pages: number;
+  fileName?: string | null;
+}
+
+/** Zamanlanmış gönderim (<c>/subscriptions</c>). */
+export interface ReportSubscriptionRequest {
+  name: string;
+  document: string;
+  /** Cron: dakika saat gün ay haftanın-günü (ör. "0 8 * * 1-5"). */
+  schedule: string;
+  /** Virgül ya da noktalı virgülle e-posta adresleri. */
+  recipients: string;
+  format?: ReportDocumentFormat;
+  parameters?: ReportParameterValues;
+  culture?: string | null;
+  /** IANA saat dilimi, ör. "Europe/Istanbul". */
+  timeZone?: string | null;
+  subject?: string | null;
+  enabled?: boolean;
+}
+
+export interface ReportSubscription extends Required<Omit<ReportSubscriptionRequest, "parameters">> {
+  id: string;
+  parameters: ReportParameterValues;
+  nextRunAt?: string | null;
+  lastRunAt?: string | null;
+  lastError?: string | null;
+}
+
+// ---------------------------------------------------------------------- gösterge panelleri
+
+export type ReportWidgetKind = "Kpi" | "Chart" | "Table";
+export type ReportWidgetChart = "Bar" | "Line" | "Pie";
+
+export interface ReportDashboardWidgetInfo {
+  name: string;
+  title?: string | null;
+  kind: ReportWidgetKind;
+  chart: ReportWidgetChart;
+  /** 12 sütunluk ızgarada genişlik. */
+  width: number;
+  height: number;
+  allowed: boolean;
+}
+
+export interface ReportDashboardInfo {
+  name: string;
+  title?: string | null;
+  description?: string | null;
+  parameters: ReportParameter[];
+  widgets: ReportDashboardWidgetInfo[];
+}
+
+export interface ReportWidgetResult {
+  name: string;
+  title?: string | null;
+  kind: ReportWidgetKind;
+  chart: ReportWidgetChart;
+  width: number;
+  height: number;
+  /** Gösterilen değerin sırası. */
+  measure: number;
+  result?: ReportResult | null;
+  error?: string | null;
+}
+
+export interface ReportDashboardResult {
+  name: string;
+  title?: string | null;
+  widgets: ReportWidgetResult[];
 }

@@ -27,8 +27,11 @@ interface ItemSettingsProps {
 
 const groupings: DateGrouping[] = ["Year", "YearQuarter", "YearMonth", "YearWeek", "Date", "Quarter", "Month", "DayOfWeek", "DayOfMonth", "Hour", "None"];
 const sorts: DimensionSort[] = ["KeyAscending", "KeyDescending", "MeasureDescending", "MeasureAscending"];
-const numericAggregates: ReportAggregate[] = ["Sum", "Count", "CountDistinct", "Average", "Min", "Max", "Median", "Percentile", "StdDev", "StdDevP", "Var", "VarP", "First", "Last"];
-const otherAggregates: ReportAggregate[] = ["Count", "CountDistinct", "Min", "Max", "First", "Last"];
+const numericAggregates: ReportAggregate[] = [
+  "Sum", "Count", "CountDistinct", "Average", "Min", "Max", "Median", "Percentile", "StdDev", "StdDevP", "Var", "VarP", "First", "Last",
+  "ApproxCountDistinct", "ApproxMedian", "ApproxPercentile",
+];
+const otherAggregates: ReportAggregate[] = ["Count", "CountDistinct", "ApproxCountDistinct", "Min", "Max", "First", "Last"];
 const displays: MeasureDisplay[] = [
   "Value",
   "PercentOfGrandTotal",
@@ -217,7 +220,7 @@ function MeasureEditor({
           ))}
         </select>
       </Field>
-      {measure.aggregate === "Percentile" && (
+      {(measure.aggregate === "Percentile" || measure.aggregate === "ApproxPercentile") && (
         <Field label={labels.percentile}>
           <input
             className="cr-input"
