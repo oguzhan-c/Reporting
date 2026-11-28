@@ -50,6 +50,7 @@ public sealed class ReportDocumentEngine
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(data);
         sources ??= new ReportDocumentSources();
+        document = document.WithStyleSheet(sources.StyleSheets);
         ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions, sources.Data.ToDictionary(p => p.Key, p => p.Value.Fields, StringComparer.OrdinalIgnoreCase), sources.Reports);
 
         ReportEngineOptions options = OptionsFor(document, culture);
@@ -67,7 +68,8 @@ public sealed class ReportDocumentEngine
         ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, CultureInfo? culture = null, ReportDocumentSources? sources = null)
     {
         ReportEngineOptions options = OptionsFor(document, culture);
-        return new Run(document.Localize(options.Culture), data, values, options, sources ?? new ReportDocumentSources(), _fonts).Execute();
+        sources ??= new ReportDocumentSources();
+        return new Run(document.WithStyleSheet(sources.StyleSheets).Localize(options.Culture), data, values, options, sources, _fonts).Execute();
     }
 
     private ReportEngineOptions OptionsFor(ReportDocument document, CultureInfo? culture)
@@ -537,6 +539,8 @@ public sealed class ReportDocumentEngine
             context = context with { RowNumber = instance.RowNumber, AllRows = band.Owner._allRows, Parent = instance.Parent ?? context.Parent };
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
+            if (band.Rules.Length > 0 && StyleRules.Match(band.Rules, instance.Row, context).Visible == false)
+                return Measured.Hidden;
 
             int autoLevel = instance.Kind switch
             {
@@ -548,6 +552,8 @@ public sealed class ReportDocumentEngine
             foreach (CompiledItem item in band.Items)
             {
                 if (item.Visible is { } itemVisible && !ReportValue.IsTrue(itemVisible.Evaluate(instance.Row, context)))
+                    continue;
+                if (item.HiddenByRules(instance.Row, context))
                     continue;
                 ItemLayout layout = item.Layout(instance.Row, context);
                 layouts.Add((item, item.Y, layout.Height, item.Y + item.DesignHeight, layout.Height - item.DesignHeight, layout));
@@ -928,6 +934,13 @@ public sealed class ReportDocumentEngine
                 || _rowBindings?.Any(b => b?.UsesPageInfo == true) == true
                 || _cellBindings?.Any(r => r.Any(b => b?.UsesPageInfo == true)) == true;
 
+            /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
+            public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>
+                (_rules.Length > 0 && StyleRules.Match(_rules, row, context).Visible is { } visible ? !visible : _style.Visible == false);
+
+            /// <summary>Kural ve ifade biçimi birleşik (ifade üstte).</summary>
+            private ReportStyle Ruled(object?[] row, ReportEvaluationContext context) => StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context));
+
             /// <summary>Bağlantı, çapa ve yer imi; hiçbiri tanımlı değilse boş.</summary>
             public Navigation? Navigate(object?[] row, ReportEvaluationContext context, int autoLevel)
             {
@@ -948,13 +961,13 @@ public sealed class ReportDocumentEngine
                 {
                     case LineItem line:
                     {
-                        ReportStyle bound = Bound(row, context);
+                        ReportStyle bound = Ruled(row, context);
                         return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = bound.Color ?? line.Color, Thickness = bound.BorderWidth ?? line.Thickness }, null, DesignHeight);
                     }
 
                     case RectangleItem rectangle:
                     {
-                        ReportStyle bound = Bound(row, context);
+                        ReportStyle bound = Ruled(row, context);
                         return new ItemLayout(
                             new PrintedRectangle(X, Y, Width, DesignHeight)
                             {
@@ -1081,6 +1094,8 @@ public sealed class ReportDocumentEngine
                 {
                     if (child.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(row, context)))
                         continue;
+                    if (child.HiddenByRules(row, context))
+                        continue;
                     ItemLayout layout = child.Layout(row, context);
                     Navigation? navigation = child.Navigate(row, context, -1); // düzey bandda belirlenir
                     if (layout.Parts is { } childParts)
@@ -1103,7 +1118,7 @@ public sealed class ReportDocumentEngine
                 }
 
                 double height = panel.CanGrow ? bottom : DesignHeight;
-                ReportStyle bound = Bound(row, context);
+                ReportStyle bound = Ruled(row, context);
                 var parts = new List<PrintedElement>(inner.Count + 1)
                 {
                     new PrintedRectangle(0, 0, Width, height)

@@ -101,6 +101,26 @@ public sealed class ReportDocument
     /// </summary>
     public ReportExportOptions? ExportOptions { get; set; }
 
+    /// <summary>
+    /// Stil sayfası (DevExpress'teki StyleSheet): kayıtlı ortak biçimler (<c>AddStyleSheet</c>, gömülü <c>.cfxstyles</c>).
+    /// Raporun kendi <see cref="Styles"/>'ındaki aynı adlı biçim sayfadakinin önüne geçer.
+    /// </summary>
+    public string? StyleSheet { get; set; }
+
+    /// <summary>Stil sayfasının biçimleri eklenmiş kopya (raporun aynı adlıları kalır); sayfa yoksa kendisi.</summary>
+    public ReportDocument WithStyleSheet(Func<string, ReportStyleSheet?>? sheets)
+    {
+        if (string.IsNullOrWhiteSpace(StyleSheet) || sheets is null)
+            return this;
+        ReportStyleSheet sheet = sheets(StyleSheet) ?? throw new ReportDefinitionException(ReportText.Format("'{0}' stil sayfası yok.", StyleSheet));
+        ReportDocument copy = ReportDocumentJson.Deserialize(ReportDocumentJson.Serialize(this));
+        copy.StoredVersion = StoredVersion;
+        copy.StyleSheet = null; // birleştirildi: denetim bütün biçimleri görür
+        foreach ((string name, ReportStyle style) in sheet.Styles)
+            copy.Styles.TryAdd(name, style);
+        return copy;
+    }
+
     /// <summary>Satırları okuyan tanım (kaynak, parametreler, hesaplanmış alanlar, filtreler).</summary>
     public ReportDefinition ToDefinition() => new()
     {
@@ -477,6 +497,9 @@ public sealed record ReportStyle
 
     /// <summary>Yazı tipi ailesi (<see cref="ReportFontCollection"/>).</summary>
     public string? FontFamily { get; init; }
+
+    /// <summary>Görünürlük: kuralla uygulanınca <c>false</c> öğeyi ya da bandı gizler.</summary>
+    public bool? Visible { get; init; }
 }
 
 /// <summary>Bant öğesi (konum bandın sol üst köşesine göre, mm).</summary>
@@ -576,8 +599,14 @@ public sealed record FormattingRule
     /// <summary>Koşul (ifade; toplama fonksiyonları ve <c>RowNumber()</c> kullanılabilir): <c>[amount] &gt; 1000</c>.</summary>
     public string Condition { get; init; } = string.Empty;
 
-    /// <summary>Uygulanacak adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
+    /// <summary>Uygulanacak adlı biçim (<see cref="ReportDocument.Styles"/>); <see cref="Visible"/> verilmişse boş olabilir.</summary>
     public string Style { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Koşul doğruysa görünürlük (DevExpress'teki Formatting.Visible): <c>false</c> öğeyi (bantta bandı) gizler, <c>true</c>
+    /// gizleyen önceki kuralı geri alır. Biçimin <see cref="ReportStyle.Visible"/>'ının önüne geçer.
+    /// </summary>
+    public bool? Visible { get; init; }
 }
 
 /// <summary>

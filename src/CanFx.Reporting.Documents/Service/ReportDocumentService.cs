@@ -49,10 +49,27 @@ public interface IReportDocumentService
 public sealed class ReportDocumentLibrary
 {
     private readonly Dictionary<string, ReportDocument> _documents = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, ReportStyleSheet> _styleSheets = new(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlyList<ReportDocument> Documents => _documents.Values.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToArray();
 
     public ReportDocument? Find(string name) => _documents.GetValueOrDefault(name);
+
+    /// <summary>Kayıtlı stil sayfaları.</summary>
+    public IReadOnlyList<ReportStyleSheet> StyleSheets => _styleSheets.Values.OrderBy(s => s.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+
+    /// <summary>Adı verilen stil sayfası; yoksa <see langword="null"/>.</summary>
+    public ReportStyleSheet? FindStyleSheet(string name) => _styleSheets.GetValueOrDefault(name);
+
+    /// <summary>Stil sayfası ekler; adı yoksa ya da aynı ad varsa hata.</summary>
+    public void AddStyleSheet(ReportStyleSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (string.IsNullOrWhiteSpace(sheet.Name))
+            throw new ArgumentException(ReportText.Get("Stil sayfasının adı (Name) boş."), nameof(sheet));
+        if (!_styleSheets.TryAdd(sheet.Name, sheet))
+            throw new ArgumentException(ReportText.Format("'{0}' adlı stil sayfası zaten kayıtlı.", sheet.Name), nameof(sheet));
+    }
 
     /// <summary>Raporu ekler; adı yoksa hata, aynı ad ikinci kez eklenirse hata.</summary>
     public void Add(ReportDocument document)
@@ -72,6 +89,29 @@ public sealed class ReportDocumentLibrary
     public void AddEmbedded(Assembly assembly)
     {
         ArgumentNullException.ThrowIfNull(assembly);
+        foreach (string resource in assembly.GetManifestResourceNames().Where(n => n.EndsWith(ReportStyleSheet.Extension, StringComparison.OrdinalIgnoreCase)))
+        {
+            using Stream sheetStream = assembly.GetManifestResourceStream(resource)!;
+            using var sheetReader = new StreamReader(sheetStream);
+            ReportStyleSheet sheet;
+            try
+            {
+                sheet = ReportStyleSheet.Deserialize(sheetReader.ReadToEnd());
+            }
+            catch (ReportDefinitionException ex)
+            {
+                throw new ReportDefinitionException($"'{resource}': {ex.Message}", ex);
+            }
+
+            if (string.IsNullOrWhiteSpace(sheet.Name))
+            {
+                string withoutExtension = resource[..^ReportStyleSheet.Extension.Length];
+                sheet = sheet with { Name = withoutExtension[(withoutExtension.LastIndexOf('.') + 1)..] };
+            }
+
+            AddStyleSheet(sheet);
+        }
+
         foreach (string resource in assembly.GetManifestResourceNames().Where(n => n.EndsWith(ReportDocumentJson.Extension, StringComparison.OrdinalIgnoreCase)))
         {
             using Stream stream = assembly.GetManifestResourceStream(resource)!;
@@ -140,6 +180,7 @@ internal sealed class ReportDocumentService(
         ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document = document.WithStyleSheet(library.FindStyleSheet);
 
         // Önbellek: yalnızca kimin adına çalıştığı biliniyorsa (anahtarda tenant ve kullanıcı var).
         string? key = null;
@@ -169,7 +210,7 @@ internal sealed class ReportDocumentService(
         ReportDocument? Resolve(string name) => stored.GetValueOrDefault(name) ?? library.Find(name);
 
         // Alt raporların kaynakları: her biri bir kez okunur (yetki denetimiyle), ana satırlara göre motorda süzülür.
-        var sources = new ReportDocumentSources { Reports = Resolve };
+        var sources = new ReportDocumentSources { Reports = Resolve, StyleSheets = library.FindStyleSheet };
         var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in ReportDocumentSources.Subreports(document, Resolve).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -245,7 +286,7 @@ public static class ReportDocumentServiceCollectionExtensions
 {
     /// <summary>
     /// Belge raporları: <see cref="IReportDocumentService"/> ve verilen assembly'lere gömülü <c>.cfxreport</c> dosyaları.
-    /// Proje dosyasında: <c>&lt;EmbeddedResource Include="Reports\**\*.cfxreport" /&gt;</c>.
+    /// Proje dosyasında: <c>&lt;EmbeddedResource Include="Reports\**\*.cfxreport" /&gt;</c> (stil sayfaları <c>*.cfxstyles</c>).
     /// </summary>
     /// <example>
     /// <code>
@@ -295,6 +336,14 @@ public static class ReportDocumentServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(builder);
         builder.Services.TryAddSingleton<IReportDocumentStore, InMemoryReportDocumentStore>();
+        return builder;
+    }
+
+    /// <summary>Stil sayfası ekler (raporlarda <c>"styleSheet": "ad"</c>); gömülü <c>.cfxstyles</c> dosyaları <c>AddDocuments</c> ile yüklenir.</summary>
+    public static CanReportingBuilder AddStyleSheet(this CanReportingBuilder builder, ReportStyleSheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        Library(builder.Services).AddStyleSheet(sheet);
         return builder;
     }
 

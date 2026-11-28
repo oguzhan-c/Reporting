@@ -436,5 +436,11 @@
   "'{0}' koleksiyon toplaması değil (Sum, Avg, Min, Max, Count, CountDistinct, Exists)": "'{0}' is not a collection aggregate (Sum, Avg, Min, Max, Count, CountDistinct, Exists)",
   "'Exists' değer almaz: Exists()": "'Exists' takes no value: Exists()",
   "'{0}' koşulu": "the condition of '{0}'",
-  "'{0}' değer ve koşul ister: {0}([alan], koşul)": "'{0}' needs a value and a condition: {0}([field], condition)"
+  "'{0}' değer ve koşul ister: {0}([alan], koşul)": "'{0}' needs a value and a condition: {0}([field], condition)",
+  "'{0}' stil sayfası yok.": "Style sheet '{0}' does not exist.",
+  "Stil sayfası boş.": "The style sheet is empty.",
+  "Stil sayfası okunamadı (JSON hatalı): {0}": "The style sheet could not be read (invalid JSON): {0}",
+  "Stil sayfasının adı (Name) boş.": "The style sheet name (Name) is empty.",
+  "'{0}' adlı stil sayfası zaten kayıtlı.": "A style sheet named '{0}' is already registered.",
+  "{0}: biçim (Style) ya da görünürlük (Visible) verilmeli.": "{0}: a style (Style) or visibility (Visible) must be given."
 }

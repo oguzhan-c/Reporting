@@ -13,14 +13,17 @@ public sealed class ReportDocumentSources
     /// <summary>Adı verilen raporu bulur (<see cref="SubreportItem.ReportName"/>); yoksa <see langword="null"/>.</summary>
     public Func<string, ReportDocument?>? Reports { get; init; }
 
+    /// <summary>Adı verilen stil sayfasını bulur (<see cref="ReportDocument.StyleSheet"/>); yoksa <see langword="null"/>.</summary>
+    public Func<string, ReportStyleSheet?>? StyleSheets { get; init; }
+
     /// <summary>Alt raporun tanımı: dosyadaki ya da adıyla bulunan.</summary>
     /// <exception cref="ReportDefinitionException">Adı verilen rapor yok.</exception>
     internal ReportDocument Resolve(SubreportItem item)
     {
         if (item.Report is { } inline)
-            return inline;
+            return inline.WithStyleSheet(StyleSheets);
         if (!string.IsNullOrWhiteSpace(item.ReportName) && Reports?.Invoke(item.ReportName) is { } named)
-            return named;
+            return named.WithStyleSheet(StyleSheets);
         throw new ReportDefinitionException(ReportText.Format("Alt rapor bulunamadı: '{0}'.", item.ReportName));
     }
 

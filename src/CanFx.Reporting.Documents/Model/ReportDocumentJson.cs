@@ -121,6 +121,9 @@ public static class ReportDocumentJson
         else if (document.Page.ContentWidth <= 0 || paperHeight - document.Page.MarginTop - document.Page.MarginBottom <= 0)
             errors.Add(ReportText.Get("Sayfa: kenar boşlukları kağıttan büyük."));
 
+        // Stil sayfası birleştirilmemişse (tasarımcı) biçimleri burada bilinmez: adlar denetlenmez.
+        bool HasStyle(string name) => document.Styles.ContainsKey(name) || !string.IsNullOrWhiteSpace(document.StyleSheet);
+
         DocumentScope scope = DocumentScope.Create(document, fields, ReportParameterResolver.Bindings(document.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions, parent);
 
         for (int i = 0; i < document.Groups.Count; i++)
@@ -168,7 +171,7 @@ public static class ReportDocumentJson
                 string owner = $"{name}.{path}{(item.Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}";
                 if (item.Width < 0 || item.Height < 0)
                     errors.Add(ReportText.Format("{0}: genişlik ve yükseklik negatif olamaz.", owner));
-                if (item.Style is { Length: > 0 } style && !document.Styles.ContainsKey(style))
+                if (item.Style is { Length: > 0 } style && !HasStyle(style))
                     errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
@@ -533,14 +536,16 @@ public static class ReportDocumentJson
                     errors.Add(ReportText.Format("{0}: koşul boş olamaz.", $"{owner}.Rules[{r}]"));
                 else
                     Check($"{owner}.Rules[{r}].Condition", rule.Condition, expressionScope);
-                if (!document.Styles.ContainsKey(rule.Style))
+                if (string.IsNullOrEmpty(rule.Style) && rule.Visible is null)
+                    errors.Add(ReportText.Format("{0}: biçim (Style) ya da görünürlük (Visible) verilmeli.", $"{owner}.Rules[{r}]"));
+                else if (rule.Style.Length > 0 && !HasStyle(rule.Style))
                     errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", $"{owner}.Rules[{r}]", rule.Style));
             }
         }
 
         void CheckStyle(string owner, string? style)
         {
-            if (style is { Length: > 0 } && !document.Styles.ContainsKey(style))
+            if (style is { Length: > 0 } && !HasStyle(style))
                 errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
         }
 

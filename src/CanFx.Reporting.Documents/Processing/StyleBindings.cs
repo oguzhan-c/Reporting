@@ -120,6 +120,7 @@ internal sealed class StyleBindings
         BorderSides = top.BorderSides ?? bottom.BorderSides,
         Padding = top.Padding ?? bottom.Padding,
         FontFamily = top.FontFamily ?? bottom.FontFamily,
+        Visible = top.Visible ?? bottom.Visible,
     };
 
     public static readonly ReportStyle Empty = new();
@@ -130,12 +131,19 @@ internal sealed class StyleBindings
 /// <summary>Biçimlendirme kuralları ve tek/çift satır biçimleri.</summary>
 internal static class StyleRules
 {
-    /// <summary>Kuralları derler; koşulu boş ya da biçimi olmayan kural atlanır (denetim bildirir).</summary>
+    /// <summary>
+    /// Kuralları derler; koşulu boş ya da biçimi (ve görünürlüğü) olmayan kural atlanır (denetim bildirir). Kuralın
+    /// <see cref="FormattingRule.Visible"/>'ı biçimin görünürlüğünün önüne geçer.
+    /// </summary>
     public static (ReportExpression Condition, ReportStyle Style)[] Compile(
         IEnumerable<FormattingRule>? rules, ReportExpressionScope scope, IReadOnlyDictionary<string, ReportStyle> styles) =>
         (rules ?? [])
-            .Where(r => !string.IsNullOrWhiteSpace(r.Condition) && styles.ContainsKey(r.Style))
-            .Select(r => (ReportExpression.Parse(r.Condition, scope), styles[r.Style]))
+            .Where(r => !string.IsNullOrWhiteSpace(r.Condition) && (styles.ContainsKey(r.Style) || (string.IsNullOrEmpty(r.Style) && r.Visible is not null)))
+            .Select(r =>
+            {
+                ReportStyle style = styles.GetValueOrDefault(r.Style) ?? StyleBindings.Empty;
+                return (ReportExpression.Parse(r.Condition, scope), r.Visible is { } visible ? style with { Visible = visible } : style);
+            })
             .ToArray();
 
     /// <summary>Koşulu tutan kuralların biçimleri birleşik (sonraki kural öncekini ezer); kural yoksa boş biçim.</summary>
