@@ -433,6 +433,8 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(PageBreakItem), "pagebreak")]
 [JsonDerivedType(typeof(BarcodeItem), "barcode")]
 [JsonDerivedType(typeof(PanelItem), "panel")]
+[JsonDerivedType(typeof(SparklineItem), "sparkline")]
+[JsonDerivedType(typeof(GaugeItem), "gauge")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -803,6 +805,91 @@ public sealed record PanelItem : ReportItem
     public double BorderWidth { get; init; }
 
     public bool CanGrow { get; init; } = true;
+}
+
+/// <summary>Sparkline görünümü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<SparklineView>))]
+public enum SparklineView
+{
+    Line,
+    Area,
+    Bar,
+
+    /// <summary>Kazanç / kayıp: artı değerler yukarı, eksiler aşağı eşit çubuk.</summary>
+    WinLoss,
+}
+
+/// <summary>
+/// Sparkline (DevExpress'teki XRSparkline): küçük çizgi / alan / çubuk grafik. <see cref="Value"/> satırda bir sayı
+/// dizisi veriyorsa (alan: <c>decimal[]</c>) o dizi; vermiyorsa bandın kapsamındaki her satır için hesaplanan değerler
+/// (grup altlığında grubun satırları).
+/// </summary>
+public sealed record SparklineItem : ReportItem
+{
+    /// <summary>Değer ifadesi: <c>[amount]</c> ya da dizi alanı <c>[monthlySales]</c>.</summary>
+    public string Value { get; init; } = string.Empty;
+
+    public SparklineView View { get; init; } = SparklineView.Line;
+
+    public string? Color { get; init; }
+
+    public string? NegativeColor { get; init; }
+
+    /// <summary>Çizgi kalınlığı (pt).</summary>
+    public double LineWidth { get; init; } = 1;
+
+    public bool HighlightMax { get; init; }
+
+    public bool HighlightMin { get; init; }
+
+    public bool HighlightStart { get; init; }
+
+    public bool HighlightEnd { get; init; } = true;
+
+    public bool HighlightNegative { get; init; } = true;
+}
+
+/// <summary>Gauge türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<GaugeKind>))]
+public enum GaugeKind
+{
+    /// <summary>Yarım daire, ibreli.</summary>
+    Circular,
+
+    /// <summary>Yatay çubuk.</summary>
+    Linear,
+}
+
+/// <summary>Gauge renk aralığı (ör. 0-50 kırmızı, 50-80 sarı, 80-100 yeşil).</summary>
+public sealed record GaugeRange(double From, double To, string Color);
+
+/// <summary>Gauge (DevExpress'teki XRGauge): değer en az / en çok arasında; renk aralıkları, hedef işareti, değer yazısı.</summary>
+public sealed record GaugeItem : ReportItem
+{
+    /// <summary>Değer ifadesi (toplama kullanılabilir): <c>Sum([amount]) / ?hedef * 100</c>.</summary>
+    public string Value { get; init; } = "0";
+
+    /// <summary>Hedef ifadesi (isteğe bağlı): ince çizgiyle işaretlenir.</summary>
+    public string? Target { get; init; }
+
+    public GaugeKind Kind { get; init; } = GaugeKind.Circular;
+
+    public double Minimum { get; init; }
+
+    public double Maximum { get; init; } = 100;
+
+    public List<GaugeRange> Ranges { get; init; } = [];
+
+    public string? Color { get; init; }
+
+    public string? TextColor { get; init; }
+
+    public bool ShowValue { get; init; } = true;
+
+    /// <summary>Değer yazısının biçimi (varsayılan <c>N0</c>).</summary>
+    public string? Format { get; init; }
+
+    public double? FontSize { get; init; }
 }
 
 /// <summary>Öğe ağacı yardımcıları.</summary>

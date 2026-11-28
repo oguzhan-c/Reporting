@@ -631,6 +631,8 @@ public sealed class ReportDocumentEngine
             private readonly (ReportExpression Condition, ReportStyle Style)[][][]? _cellRules; // Table: satır → hücrelerin kuralları
             private readonly ReportExpression? _checked; // CheckBox: işaret ifadesi
             private readonly CompiledItem[]? _children; // Panel: içindeki öğeler
+            private readonly ReportExpression? _indicator; // Sparkline / Gauge: değer
+            private readonly ReportExpression? _target; // Gauge: hedef
             private readonly ReportExpression? _imageSource; // Image: satıra göre görüntü
             private readonly ReportImageData? _image; // Image: sabit görüntü
             private readonly ReportStyle? _odd; // bandın tek / çift satır biçimleri
@@ -665,6 +667,15 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is SparklineItem spark)
+                    _indicator = ReportExpression.Parse(string.IsNullOrWhiteSpace(spark.Value) ? "0" : spark.Value, run._scope.Full);
+                if (item is GaugeItem gauge)
+                {
+                    _indicator = ReportExpression.Parse(string.IsNullOrWhiteSpace(gauge.Value) ? "0" : gauge.Value, run._scope.Full);
+                    if (!string.IsNullOrWhiteSpace(gauge.Target))
+                        _target = ReportExpression.Parse(gauge.Target, run._scope.Full);
+                }
+
                 if (item is PanelItem panel)
                     _children = panel.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, odd, even)).ToArray();
                 if (item is BarcodeItem code)
@@ -724,6 +735,8 @@ public sealed class ReportDocumentEngine
                 || _bindings?.UsesPageInfo == true
                 || _imageSource?.UsesPageInfo == true
                 || _checked?.UsesPageInfo == true
+                || _indicator?.UsesPageInfo == true
+                || _target?.UsesPageInfo == true
                 || _children?.Any(c => c.UsesPageInfo || c.Visible?.UsesPageInfo == true) == true
                 || StyleRules.UsesPageInfo(_rules)
                 || _rowRules?.Any(StyleRules.UsesPageInfo) == true
@@ -771,6 +784,24 @@ public sealed class ReportDocumentEngine
                         return Barcode(code, row, context);
                     case PanelItem panel:
                         return Panel(panel, row, context);
+                    case SparklineItem spark:
+                    {
+                        // Satırda dizi varsa o; yoksa kapsamın satırları.
+                        object? own = _indicator!.Evaluate(row, context);
+                        List<double> sparkValues = IndicatorLayout.Sequence(own)
+                            ?? (context.Rows ?? _run._data.Rows).Select(r => IndicatorLayout.Number(_indicator.Evaluate(r, context))).OfType<double>().ToList();
+                        return new ItemLayout(null, IndicatorLayout.Sparkline(spark, sparkValues, Width, DesignHeight), DesignHeight);
+                    }
+
+                    case GaugeItem gauge:
+                    {
+                        double? gaugeValue = IndicatorLayout.Number(_indicator!.Evaluate(row, context));
+                        double? gaugeTarget = _target is null ? null : IndicatorLayout.Number(_target.Evaluate(row, context));
+                        double gaugeSize = Bound(row, context).FontSize ?? gauge.FontSize ?? _style.FontSize ?? 9;
+                        string gaugeText = IndicatorLayout.Text(gaugeValue, gauge.Format, _run._culture);
+                        return new ItemLayout(null, IndicatorLayout.Gauge(gauge, gaugeValue, gaugeTarget, gaugeText, Width, DesignHeight, gaugeSize), DesignHeight);
+                    }
+
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }

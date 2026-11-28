@@ -221,6 +221,17 @@ public static class ReportDocumentJson
                 if (item is SubreportItem subreport)
                     CheckSubreport(owner, subreport);
 
+                if (item is SparklineItem spark)
+                    Check($"{owner}.Value", spark.Value, scope.Full);
+                if (item is GaugeItem gauge)
+                {
+                    Check($"{owner}.Value", gauge.Value, scope.Full);
+                    if (!string.IsNullOrWhiteSpace(gauge.Target))
+                        Check($"{owner}.Target", gauge.Target, scope.Full);
+                    if (gauge.Maximum <= gauge.Minimum)
+                        errors.Add(ReportText.Format("{0}: Maximum, Minimum'dan büyük olmalı.", owner));
+                }
+
                 if (item is BarcodeItem barcode)
                 {
                     try

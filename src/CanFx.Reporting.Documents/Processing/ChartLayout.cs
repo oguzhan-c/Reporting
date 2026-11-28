@@ -432,7 +432,7 @@ internal static class ChartLayout
             IsDecoration = true,
         };
 
-    private static PrintedPath Path(List<PrintedPoint> points, bool closed, string? fill, string? stroke, double strokeWidth)
+    internal static PrintedPath Path(List<PrintedPoint> points, bool closed, string? fill, string? stroke, double strokeWidth)
     {
         double minX = points.Min(p => p.X), minY = points.Min(p => p.Y);
         double maxX = points.Max(p => p.X), maxY = points.Max(p => p.Y);
@@ -448,7 +448,7 @@ internal static class ChartLayout
     }
 
     /// <summary>Alan dolgusu: rengin beyazla yarı yarıya karışımı (saydamlık yerine).</summary>
-    private static string Tint(string color)
+    internal static string Tint(string color)
     {
         (double r, double g, double b) = TextLayout.Rgb(color);
         int Mix(double v) => (int)Math.Round(((v + 1) / 2) * 255);
