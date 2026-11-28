@@ -26,6 +26,12 @@ public sealed record ReportField(string Name, ReportDataType Type)
     /// <summary>Hesaplanmış alan mı.</summary>
     public bool IsCalculated { get; init; }
 
+    /// <summary>
+    /// İç içe koleksiyon alanı (ör. siparişin satırları): öğelerin alanları. Değeri <see cref="ReportDataSet"/>'tir; belge
+    /// raporunda detay raporunun <c>DataMember</c>'ı olarak kullanılır. Tipi <see cref="ReportDataType.String"/> görünür.
+    /// </summary>
+    public IReadOnlyList<ReportField>? Items { get; init; }
+
     public static ReportDataType TypeOf(Type type)
     {
         Type t = Nullable.GetUnderlyingType(type) ?? type;
@@ -65,7 +71,10 @@ public sealed class ReportDataSet
     /// <summary>Alanın sırası (büyük/küçük harf duyarsız); yoksa -1.</summary>
     public int IndexOf(string name) => _indexes.GetValueOrDefault(name, -1);
 
-    /// <summary>Nesnelerden: herkese açık özellikler alan olur (adlar camelCase: <c>UnitPrice</c> → <c>unitPrice</c>).</summary>
+    /// <summary>
+    /// Nesnelerden: herkese açık özellikler alan olur (adlar camelCase: <c>UnitPrice</c> → <c>unitPrice</c>). Nesne
+    /// koleksiyonu olan özellikler (<c>List&lt;Satir&gt;</c>) iç içe alan olur (<see cref="ReportField.Items"/>).
+    /// </summary>
     public static ReportDataSet From<T>(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);
@@ -103,13 +112,32 @@ public sealed class ReportDataSet
             ParameterExpression item = Expression.Parameter(typeof(T), "item");
             NewArrayExpression values = Expression.NewArrayInit(
                 typeof(object),
-                properties.Select(p => Expression.Convert(Expression.Property(item, p), typeof(object)))
+                properties.Select(p => ItemType(p.PropertyType) is { } element
+                    ? (Expression)Expression.Call(typeof(Accessor<T>).GetMethod(nameof(Nested), BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(element), Expression.Property(item, p))
+                    : Expression.Convert(Expression.Property(item, p), typeof(object)))
             );
 
             return (
-                properties.Select(Describe).ToArray(),
+                properties.Select(p => ItemType(p.PropertyType) is { } element
+                    ? Describe(p) with { Items = (ReportField[])typeof(Accessor<>).MakeGenericType(element).GetMethod(nameof(FieldsOf), BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, null)! }
+                    : Describe(p)).ToArray(),
                 Expression.Lambda<Func<T, object?[]>>(values, item).Compile()
             );
         }
+
+        /// <summary>İç içe koleksiyonun öğe tipi (sınıf; metin ve kendisi değil); değilse boş.</summary>
+        private static Type? ItemType(Type type)
+        {
+            if (type == typeof(string) || type.IsArray && type.GetElementType() == typeof(byte))
+                return null;
+            Type? element = type.IsArray
+                ? type.GetElementType()
+                : type.GetInterfaces().Append(type).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+            return element is { IsClass: true } && element != typeof(string) && element != typeof(T) ? element : null;
+        }
+
+        private static ReportField[] FieldsOf() => Instance.Fields;
+
+        private static object Nested<TItem>(IEnumerable<TItem>? items) => items is null ? From(Array.Empty<TItem>()) : From(items);
     }
 }

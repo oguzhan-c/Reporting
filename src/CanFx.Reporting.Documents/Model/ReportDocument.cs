@@ -159,10 +159,16 @@ public sealed record DetailReportBand
     /// <summary>Alt satırdaki anahtar ifadesi (ör. <c>[orderId]</c>).</summary>
     public string? ChildKey { get; init; }
 
+    /// <summary>
+    /// İç içe koleksiyon (DevExpress'teki DataMember): alt satırlar ana satırın bu alanından (ör. siparişin
+    /// <c>lines</c> listesi; <see cref="ReportField.Items"/>). Verilirse anahtarlar ve detay raporunun veri kaynağı gerekmez.
+    /// </summary>
+    public string? DataMember { get; init; }
+
     /// <summary>Alt satır yokken de bantları basılsın mı (NoData bandı dahil).</summary>
     public bool PrintWhenEmpty { get; init; }
 
-    /// <summary>Alt satırların raporu (<see cref="ReportDocument.DataSource"/> zorunlu).</summary>
+    /// <summary>Alt satırların raporu (<see cref="DataMember"/> yoksa <see cref="ReportDocument.DataSource"/> zorunlu).</summary>
     public ReportDocument Report { get; init; } = new();
 
     /// <summary>Çalışacak kopya: ana raporun parametreleri, (eksikse) biçimleri ve görüntüleri, sayfa ayarları eklenir.</summary>

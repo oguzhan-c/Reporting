@@ -310,7 +310,7 @@ public sealed class ReportDocumentEngine
         {
             foreach (DetailRun detail in Details)
             {
-                object? key = ReportValue.Normalize(detail.ParentKey.Evaluate(row, _options.TimeProvider));
+                object? key = detail.Key(row);
                 List<object?[]> children = key is not null && detail.Index.TryGetValue(key, out List<object?[]>? found) ? found : [];
                 if (children.Count == 0 && !detail.Definition.PrintWhenEmpty)
                     continue;
@@ -330,6 +330,8 @@ public sealed class ReportDocumentEngine
         private DetailRun CreateDetail(DetailReportBand definition)
         {
             ReportDocument child = definition.Prepare(_document).Localize(_culture);
+            if (!string.IsNullOrWhiteSpace(definition.DataMember))
+                return CreateMemberDetail(definition, child);
             if (string.IsNullOrWhiteSpace(child.DataSource) || !_sources.Data.TryGetValue(child.DataSource, out ReportDataSet? data))
                 throw new ReportDefinitionException(ReportText.Format("Detay raporunun veri kaynağı verilmedi: '{0}'.", child.DataSource));
             ReportDataSet filtered = new ReportEngine(_options).Filter(child.ToDefinition().Bind(_values), data);
@@ -348,10 +350,61 @@ public sealed class ReportDocumentEngine
                 bucket.Add(source);
             }
 
-            return new DetailRun(definition, run, ReportExpression.Parse(definition.ParentKey!, _scope.Plain), index);
+            ReportExpression parentKey = ReportExpression.Parse(definition.ParentKey!, _scope.Plain);
+            return new DetailRun(definition, run, row => ReportValue.Normalize(parentKey.Evaluate(row, _options.TimeProvider)), index);
         }
 
-        private sealed record DetailRun(DetailReportBand Definition, Run Child, ReportExpression ParentKey, Dictionary<object, List<object?[]>> Index);
+        /// <summary>
+        /// İç içe koleksiyondan detay: bütün ana satırların öğeleri tek veride (sonda ana satırın sırası), bir kez süzülür ve
+        /// sıralanır, ana satıra göre dizinlenir.
+        /// </summary>
+        private DetailRun CreateMemberDetail(DetailReportBand definition, ReportDocument child)
+        {
+            int column = _data.IndexOf(definition.DataMember!);
+            if (column < 0 || _data.Fields[column].Items is not { } itemFields)
+                throw new ReportDefinitionException(ReportText.Format("{0}: '{1}' alanı iç içe koleksiyon değil.", "DetailReports", definition.DataMember));
+
+            var masters = new Dictionary<object?[], decimal>(ReferenceEqualityComparer.Instance);
+            var items = new List<object?[]>();
+            for (int i = 0; i < _data.Rows.Count; i++)
+            {
+                object?[] master = _data.Rows[i];
+                masters[master] = i;
+                if (master[column] is not ReportDataSet nested)
+                    continue;
+                foreach (object?[] item in nested.Rows)
+                {
+                    var row = new object?[itemFields.Count + 1];
+                    Array.Copy(item, row, Math.Min(item.Length, itemFields.Count));
+                    row[^1] = (decimal)i;
+                    items.Add(row);
+                }
+            }
+
+            var data = new ReportDataSet([.. itemFields, new ReportField(MasterField, ReportDataType.Number)], items);
+            ReportDataSet filtered = new ReportEngine(_options).Filter(child.ToDefinition().Bind(_values), data);
+            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth);
+            List<object?[]> sorted = run.Sorted();
+            run._allRows = sorted;
+
+            int key = itemFields.Count;
+            var index = new Dictionary<object, List<object?[]>>();
+            foreach (object?[] source in sorted)
+            {
+                if (source[key] is not { } owner)
+                    continue;
+                if (!index.TryGetValue(owner, out List<object?[]>? bucket))
+                    index[owner] = bucket = [];
+                bucket.Add(source);
+            }
+
+            return new DetailRun(definition, run, row => masters.TryGetValue(row, out decimal i) ? (object?)i : null, index);
+        }
+
+        /// <summary>İç içe koleksiyon detayında öğe satırının ana satır sırası (gizli alan).</summary>
+        private const string MasterField = "__master";
+
+        private sealed record DetailRun(DetailReportBand Definition, Run Child, Func<object?[], object?> Key, Dictionary<object, List<object?[]>> Index);
 
         /// <summary>Yön ifadesi verilmişse parametrelerle bir kez hesaplanır (doğruysa azalan).</summary>
         private bool Direction(bool descending, string? expression, object?[] sample) =>

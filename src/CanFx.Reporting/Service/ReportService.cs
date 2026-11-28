@@ -442,6 +442,123 @@ public sealed class CanReportingBuilder
         Services.AddSingleton(source);
         return this;
     }
+
+    /// <summary>
+    /// Satırları her çalıştırmada kancadan alan kaynak (parametrelere göre veri: servis, API …). Satır dizileri
+    /// <paramref name="fields"/> sırasında; filtreler ve özetler bellekte.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddRowsSource("kur", [new("doviz", ReportDataType.String), new("alis", ReportDataType.Number)], async (ctx, ct) =&gt;
+    ///     (await ctx.Services.GetRequiredService&lt;IKurServisi&gt;().GetirAsync((DateTime?)ctx.Parameters["tarih"], ct))
+    ///         .Select(k =&gt; new object?[] { k.Doviz, k.Alis }))
+    /// </code>
+    /// </example>
+    public CanReportingBuilder AddRowsSource(
+        string name, IReadOnlyList<ReportField> fields, Func<ReportSourceContext, CancellationToken, Task<IEnumerable<object?[]>>> rows, Action<ReportSourceOptions>? configure = null) =>
+        AddSource(new RowsReportSource(name, fields, rows, Configure(configure)));
+
+    /// <summary>Nesnelerden kaynak (her çalıştırmada kancadan): özellikler alan olur, nesne koleksiyonları iç içe alan.</summary>
+    public CanReportingBuilder AddObjectSource<T>(string name, Func<ReportSourceContext, CancellationToken, Task<IEnumerable<T>>> items, Action<ReportSourceOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        return AddSource(new RowsReportSource(name, ReportDataSet.From(Array.Empty<T>()).Fields, async (context, cancellationToken) =>
+            ReportDataSet.From(await items(context, cancellationToken).ConfigureAwait(false)).Rows, Configure(configure)));
+    }
+
+    /// <summary>
+    /// JSON kaynağı: belge kancadan (her çalıştırmada; adres parametrelerden kurulabilir), satırlar <paramref name="rowsPath"/>
+    /// dizisinden, alanlar iç içe yollarla.
+    /// </summary>
+    public CanReportingBuilder AddJsonSource(
+        string name, IReadOnlyList<ReportJsonField> fields, Func<ReportSourceContext, CancellationToken, Task<Stream>> json, string? rowsPath = null,
+        Action<ReportSourceOptions>? configure = null) =>
+        AddSource(new JsonReportSource(name, fields, json, rowsPath, Configure(configure)));
+
+    /// <summary>JSON metninden kaynak (sabit veri, örnek, test).</summary>
+    public CanReportingBuilder AddJsonText(string name, IReadOnlyList<ReportJsonField> fields, string json, string? rowsPath = null, Action<ReportSourceOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        return AddJsonSource(name, fields, (_, _) => Task.FromResult<Stream>(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))), rowsPath, configure);
+    }
+
+    /// <summary>JSON dosyasından kaynak (her çalıştırmada okunur).</summary>
+    public CanReportingBuilder AddJsonFile(string name, IReadOnlyList<ReportJsonField> fields, string path, string? rowsPath = null, Action<ReportSourceOptions>? configure = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return AddJsonSource(name, fields, (_, _) => Task.FromResult<Stream>(File.OpenRead(path)), rowsPath, configure);
+    }
+
+    /// <summary>
+    /// HTTP'den JSON kaynağı: adres parametrelerden kurulur (<paramref name="url"/>), istemci isteğin servislerinden
+    /// (<paramref name="client"/>; ör. <c>IHttpClientFactory</c> ile adlı istemci, kimlik doğrulama başlıklarıyla).
+    /// </summary>
+    public CanReportingBuilder AddJsonHttp(
+        string name, IReadOnlyList<ReportJsonField> fields, Func<IServiceProvider, HttpClient> client, Func<ReportSourceContext, string> url, string? rowsPath = null,
+        Action<ReportSourceOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        ArgumentNullException.ThrowIfNull(url);
+        return AddJsonSource(name, fields, async (context, cancellationToken) =>
+        {
+            HttpResponseMessage response = await client(context.Services).GetAsync(new Uri(url(context), UriKind.RelativeOrAbsolute), HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode)
+            {
+                response.Dispose();
+                throw new ReportDefinitionException(ReportText.Format("'{0}' kaynağı okunamadı: HTTP {1}.", name, (int)response.StatusCode));
+            }
+
+            return await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        }, rowsPath, configure);
+    }
+
+    /// <summary>
+    /// SQL kaynağı (ADO.NET): sorgu koddan, raporun parametreleri <c>@ad</c> komut parametresi olarak bağlanır.
+    /// Bağlantı isteğin servislerinden (ör. <c>sp =&gt; new SqlConnection(cs)</c> ya da DbContext'in bağlantısı).
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddSqlSource("bakiye", [new("hesap", ReportDataType.String), new("tutar", ReportDataType.Number)],
+    ///     sp =&gt; new NpgsqlConnection(sp.GetRequiredService&lt;IConfiguration&gt;().GetConnectionString("Rapor")),
+    ///     "SELECT hesap, tutar FROM bakiye WHERE tarih &lt;= @tarih")
+    /// </code>
+    /// </example>
+    public CanReportingBuilder AddSqlSource(
+        string name, IReadOnlyList<ReportField> fields, Func<IServiceProvider, System.Data.Common.DbConnection> connection, string sql,
+        Action<ReportSourceOptions>? configure = null, int? commandTimeout = null) =>
+        AddSource(new SqlReportSource(name, fields, connection, sql, Configure(configure), commandTimeout));
+
+    /// <summary>
+    /// Türetilmiş (adlı) sorgu: <paramref name="baseSource"/> kaynağının üstüne sabit filtreler ve hesaplanmış alanlar.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddDerivedSource("aktifMusteriler", "musteriler", filters: [new ReportFilter("aktif", FilterOperator.Equal, [true])])
+    /// </code>
+    /// </example>
+    public CanReportingBuilder AddDerivedSource(
+        string name, string baseSource, IReadOnlyList<ReportFilter>? filters = null, IReadOnlyList<ReportCalculatedField>? calculated = null,
+        string? caption = null, string? permission = null)
+    {
+        // Temel kaynak çalışırken kayıtlı kaynaklardan bulunur (kayıt sırası önemli değil).
+        IReportDataSource[]? all = null;
+        DerivedReportSource? self = null;
+        IServiceCollection services = Services;
+        self = new DerivedReportSource(name, baseSource, n =>
+        {
+            all ??= services.Where(d => d.ServiceType == typeof(IReportDataSource) && d.ImplementationInstance is IReportDataSource)
+                .Select(d => (IReportDataSource)d.ImplementationInstance!).ToArray();
+            return all.FirstOrDefault(s => !ReferenceEquals(s, self) && string.Equals(s.Name, n, StringComparison.OrdinalIgnoreCase));
+        }, filters, calculated, caption, permission);
+        return AddSource(self);
+    }
+
+    private static ReportSourceOptions Configure(Action<ReportSourceOptions>? configure)
+    {
+        var options = new ReportSourceOptions();
+        configure?.Invoke(options);
+        return options;
+    }
 }
 
 public static class ReportingServiceCollectionExtensions

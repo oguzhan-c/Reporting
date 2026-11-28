@@ -407,6 +407,23 @@ public static class ReportDocumentJson
 
         void CheckDetail(string owner, DetailReportBand detail)
         {
+            if (!string.IsNullOrWhiteSpace(detail.DataMember))
+            {
+                // İç içe koleksiyon: alanlar ana satırın alanından.
+                ReportField? member = fields.FirstOrDefault(f => string.Equals(f.Name, detail.DataMember, StringComparison.OrdinalIgnoreCase));
+                if (member?.Items is not { } itemFields)
+                {
+                    errors.Add(ReportText.Format("{0}: '{1}' alanı iç içe koleksiyon değil.", owner, detail.DataMember));
+                    return;
+                }
+
+                if (depth + 1 > ReportDocumentSources.MaxDepth)
+                    return;
+                foreach (string error in ValidateCore(detail.Prepare(document), itemFields, limits, functions, sourceFields, reports, depth + 1))
+                    errors.Add($"{owner} → {error}");
+                return;
+            }
+
             bool keys = !string.IsNullOrWhiteSpace(detail.ParentKey) && !string.IsNullOrWhiteSpace(detail.ChildKey);
             if (!keys)
                 errors.Add(ReportText.Format("{0}: ParentKey ve ChildKey verilmeli (ör. [id] ve [orderId]).", owner));

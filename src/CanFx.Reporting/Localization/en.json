@@ -423,5 +423,11 @@
   "{0}: ayrıntı raporunun adı boş.": "{0}: drill-through report name is empty.",
   "ExportOptions.PageRange: '{0}' sayfa listesi değil (ör. 1,3-5).": "ExportOptions.PageRange: '{0}' is not a page list (e.g. 1,3-5).",
   "ExportOptions.Csv.Separator: '{0}' tek karakter olmalı.": "ExportOptions.Csv.Separator: '{0}' must be a single character.",
-  "ExportOptions.Xlsx.SheetName: '{0}' Excel sayfa adı olamaz (1-31 karakter, \\ / ? * [ ] : yok).": "ExportOptions.Xlsx.SheetName: '{0}' cannot be an Excel sheet name (1-31 characters, no \\ / ? * [ ] :)."
+  "ExportOptions.Xlsx.SheetName: '{0}' Excel sayfa adı olamaz (1-31 karakter, \\ / ? * [ ] : yok).": "ExportOptions.Xlsx.SheetName: '{0}' cannot be an Excel sheet name (1-31 characters, no \\ / ? * [ ] :).",
+  "'{0}' kaynağının satırında {1} değer var, {2} alan bekleniyordu.": "A row of source '{0}' has {1} values, {2} fields were expected.",
+  "'{0}' kaynağında satır dizisi bulunamadı ('{1}').": "No row array found in source '{0}' ('{1}').",
+  "'{0}' parametresi çok değerli: SQL kaynağında tek değer kullanılabilir.": "Parameter '{0}' has multiple values: an SQL source accepts a single value.",
+  "'{0}' kaynağı kendinden türetilemez.": "Source '{0}' cannot be derived from itself.",
+  "'{0}' kaynağı okunamadı: HTTP {1}.": "Source '{0}' could not be read: HTTP {1}.",
+  "{0}: '{1}' alanı iç içe koleksiyon değil.": "{0}: field '{1}' is not a nested collection."
 }
