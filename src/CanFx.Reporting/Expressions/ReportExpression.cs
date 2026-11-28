@@ -327,6 +327,8 @@ public sealed class ReportExpression
                     return context.Time.GetLocalNow().DateTime.Date;
                 case "now":
                     return context.Time.GetLocalNow().DateTime;
+                case var relative when ReportFunctions.RelativeDates.Contains(relative):
+                    return ReportFunctions.Relative(relative, args[0].Evaluate(context), context.Time.GetLocalNow().DateTime, context.Settings.Culture.DateTimeFormat.FirstDayOfWeek);
             }
 
             var values = new object?[args.Length];

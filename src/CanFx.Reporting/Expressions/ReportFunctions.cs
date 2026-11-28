@@ -70,6 +70,59 @@ internal static class ReportFunctions
         new("tostr", 1, 1, [null], T, "ToStr(x)", "Metne çevirir (kültürden bağımsız)", false),
         new("format", 2, 2, [null, T], T, "Format(x, 'N2')", "Raporun kültürüyle biçimler (.NET biçim dizesi)", false),
         new("formatstring", 1, -1, [T, null], T, "FormatString('{0}, {1:N2}', a, b, ...)", "Değerleri kalıba yerleştirir (raporun kültürüyle; {0}, {1:N2} ...)", false),
+
+        new("minute", 1, 1, [D], N, "Minute(tarih)", "Dakika (0-59)", false),
+        new("second", 1, 1, [D], N, "Second(tarih)", "Saniye (0-59)", false),
+        new("addhours", 2, 2, [D, N], D, "AddHours(tarih, saat)", "Saat ekler", false),
+        new("addminutes", 2, 2, [D, N], D, "AddMinutes(tarih, dakika)", "Dakika ekler", false),
+        new("addseconds", 2, 2, [D, N], D, "AddSeconds(tarih, saniye)", "Saniye ekler", false),
+        new("addmilliseconds", 2, 2, [D, N], D, "AddMilliseconds(tarih, milisaniye)", "Milisaniye ekler", false),
+        new("addticks", 2, 2, [D, N], D, "AddTicks(tarih, tik)", "Tik (100 ns) ekler", false),
+        new("datediffhour", 2, 2, [D, D], N, "DateDiffHour(başlangıç, bitiş)", "Saat farkı", false),
+        new("datediffminute", 2, 2, [D, D], N, "DateDiffMinute(başlangıç, bitiş)", "Dakika farkı", false),
+
+        new("istoday", 1, 1, [D], B, "IsToday(tarih)", "Bugün mü", false),
+        new("isyesterday", 1, 1, [D], B, "IsYesterday(tarih)", "Dün mü", false),
+        new("istomorrow", 1, 1, [D], B, "IsTomorrow(tarih)", "Yarın mı", false),
+        new("isthisweek", 1, 1, [D], B, "IsThisWeek(tarih)", "Bu hafta mı (hafta kültürün ilk gününden)", false),
+        new("islastweek", 1, 1, [D], B, "IsLastWeek(tarih)", "Geçen hafta mı", false),
+        new("isnextweek", 1, 1, [D], B, "IsNextWeek(tarih)", "Gelecek hafta mı", false),
+        new("isthismonth", 1, 1, [D], B, "IsThisMonth(tarih)", "Bu ay mı", false),
+        new("islastmonth", 1, 1, [D], B, "IsLastMonth(tarih)", "Geçen ay mı", false),
+        new("isnextmonth", 1, 1, [D], B, "IsNextMonth(tarih)", "Gelecek ay mı", false),
+        new("isthisquarter", 1, 1, [D], B, "IsThisQuarter(tarih)", "Bu çeyrek mi", false),
+        new("islastquarter", 1, 1, [D], B, "IsLastQuarter(tarih)", "Geçen çeyrek mi", false),
+        new("isthisyear", 1, 1, [D], B, "IsThisYear(tarih)", "Bu yıl mı", false),
+        new("islastyear", 1, 1, [D], B, "IsLastYear(tarih)", "Geçen yıl mı", false),
+        new("isnextyear", 1, 1, [D], B, "IsNextYear(tarih)", "Gelecek yıl mı", false),
+        new("isyeartodate", 1, 1, [D], B, "IsYearToDate(tarih)", "Yıl başından bugüne mi", false),
+        new("ismonthtodate", 1, 1, [D], B, "IsMonthToDate(tarih)", "Ay başından bugüne mi", false),
+        new("isbeyondthisyear", 1, 1, [D], B, "IsBeyondThisYear(tarih)", "Bu yıldan sonra mı", false),
+        new("isprioryear", 1, 1, [D], B, "IsPriorYear(tarih)", "Geçen yıldan önce mi", false),
+
+        new("sign", 1, 1, [N], N, "Sign(sayı)", "İşaret (-1, 0, 1)", false),
+        new("exp", 1, 1, [N], N, "Exp(sayı)", "e üzeri", false),
+        new("log", 1, 2, [N, N], N, "Log(sayı[, taban])", "Logaritma (varsayılan doğal; pozitif olmayan sayıda boş)", false),
+        new("log10", 1, 1, [N], N, "Log10(sayı)", "10 tabanında logaritma", false),
+        new("sin", 1, 1, [N], N, "Sin(radyan)", "Sinüs", false),
+        new("cos", 1, 1, [N], N, "Cos(radyan)", "Kosinüs", false),
+        new("tan", 1, 1, [N], N, "Tan(radyan)", "Tanjant", false),
+        new("asin", 1, 1, [N], N, "Asin(sayı)", "Ters sinüs (radyan)", false),
+        new("acos", 1, 1, [N], N, "Acos(sayı)", "Ters kosinüs (radyan)", false),
+        new("atan", 1, 1, [N], N, "Atan(sayı)", "Ters tanjant (radyan)", false),
+        new("atan2", 2, 2, [N, N], N, "Atan2(y, x)", "y / x'in ters tanjantı (radyan)", false),
+        new("tonumber", 1, 1, [null], N, "ToNumber(x)", "Sayıya çevirir (nokta ya da raporun ondalık ayracı; olmazsa boş)", false),
+        new("todate", 1, 1, [null], D, "ToDate(x)", "Tarihe çevirir (2026-01-31 ya da raporun kültürü; olmazsa boş)", false),
+
+        new("isnullorempty", 1, 1, [null], B, "IsNullOrEmpty(metin)", "Boş ya da boş metin mi", false),
+        new("charindex", 2, 3, [T, T, N], N, "CharIndex(aranan, metin[, başlangıç])", "Aranan metnin yeri (0'dan; yoksa -1)", false),
+        new("insert", 3, 3, [T, N, T], T, "Insert(metin, yer, eklenen)", "Metnin içine ekler", false),
+        new("remove", 2, 3, [T, N, N], T, "Remove(metin, başlangıç[, uzunluk])", "Parçayı siler", false),
+        new("padleft", 2, 3, [T, N, T], T, "PadLeft(metin, uzunluk[, karakter])", "Soldan doldurur (ör. sıfırla)", false),
+        new("padright", 2, 3, [T, N, T], T, "PadRight(metin, uzunluk[, karakter])", "Sağdan doldurur", false),
+        new("ascii", 1, 1, [T], N, "Ascii(metin)", "İlk karakterin kodu", false),
+        new("char", 1, 1, [N], T, "Char(kod)", "Koddan karakter", false),
+        new("argb", 3, 4, [N, N, N, N], T, "Argb([a,] r, g, b)", "Renk (#RRGGBB; saydamlık yok sayılır)", false),
     }.ToDictionary(f => f.Name, StringComparer.Ordinal);
 
     /// <summary>
@@ -129,9 +182,71 @@ internal static class ReportFunctions
                 return a[0] is string s2 && a[1] is string p2 && culture.CompareInfo.IsPrefix(s2, p2, CompareOptions.IgnoreCase);
             case "endswith":
                 return a[0] is string s3 && a[1] is string p3 && culture.CompareInfo.IsSuffix(s3, p3, CompareOptions.IgnoreCase);
+            case "isnullorempty":
+                return a[0] is null || a[0] is string { Length: 0 };
+            case "charindex":
+            {
+                if (a[0] is not string needle || a[1] is not string haystack)
+                    return null;
+                int from = a.Length > 2 && ReportValue.ToDecimal(a[2]) is { } st ? Math.Clamp((int)st, 0, haystack.Length) : 0;
+                return (decimal)haystack.IndexOf(needle, from, StringComparison.Ordinal);
+            }
+
+            case "insert":
+                if (a[0] is not string into || ReportValue.ToDecimal(a[1]) is not { } at)
+                    return a[0] as string;
+                return Limit(into.Insert(Math.Clamp((int)at, 0, into.Length), a[2] as string ?? string.Empty), limits);
+            case "remove":
+            {
+                if (a[0] is not string cut || ReportValue.ToDecimal(a[1]) is not { } begin)
+                    return a[0] as string;
+                int start = Math.Clamp((int)begin, 0, cut.Length);
+                int count = a.Length > 2 && ReportValue.ToDecimal(a[2]) is { } c ? Math.Clamp((int)c, 0, cut.Length - start) : cut.Length - start;
+                return cut.Remove(start, count);
+            }
+
+            case "padleft" or "padright":
+            {
+                if (a[0] is not string pad || ReportValue.ToDecimal(a[1]) is not { } width)
+                    return a[0] as string;
+                char fill = a.Length > 2 && a[2] is string { Length: > 0 } f ? f[0] : ' ';
+                int total = Math.Clamp((int)width, 0, limits.MaxTextLength);
+                return name == "padleft" ? pad.PadLeft(total, fill) : pad.PadRight(total, fill);
+            }
+
+            case "ascii":
+                return a[0] is string { Length: > 0 } code ? (decimal)code[0] : null;
+            case "char":
+                return ReportValue.ToDecimal(a[0]) is { } ch && ch is >= 0 and <= char.MaxValue ? ((char)(int)ch).ToString() : null;
+            case "argb":
+            {
+                decimal?[] parts = a.Skip(a.Length == 4 ? 1 : 0).Select(ReportValue.ToDecimal).ToArray();
+                if (parts.Any(x => x is null))
+                    return null;
+                return string.Create(CultureInfo.InvariantCulture, $"#{Math.Clamp((int)parts[0]!.Value, 0, 255):X2}{Math.Clamp((int)parts[1]!.Value, 0, 255):X2}{Math.Clamp((int)parts[2]!.Value, 0, 255):X2}");
+            }
+
+            case "tonumber":
+                return a[0] switch
+                {
+                    null => null,
+                    string t when decimal.TryParse(t, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal inv) => inv,
+                    string t when decimal.TryParse(t, NumberStyles.Number, culture, out decimal local) => local,
+                    string => null,
+                    var other => ReportValue.ToDecimal(other),
+                };
+            case "todate":
+                return a[0] switch
+                {
+                    null => null,
+                    string t when DateTime.TryParse(t, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime inv) => inv,
+                    string t when DateTime.TryParse(t, culture, DateTimeStyles.None, out DateTime local) => local,
+                    string => null,
+                    var other => ReportValue.ToDate(other),
+                };
         }
 
-        if (name is "year" or "quarter" or "month" or "day" or "hour" or "dayofweek" or "week" or "date" or "startofmonth" or "startofyear")
+        if (name is "year" or "quarter" or "month" or "day" or "hour" or "minute" or "second" or "dayofweek" or "week" or "date" or "startofmonth" or "startofyear")
         {
             if (ReportValue.ToDate(a[0]) is not { } d)
                 return null;
@@ -142,6 +257,8 @@ internal static class ReportFunctions
                 "month" => (decimal)d.Month,
                 "day" => (decimal)d.Day,
                 "hour" => (decimal)d.Hour,
+                "minute" => (decimal)d.Minute,
+                "second" => (decimal)d.Second,
                 "dayofweek" => d.DayOfWeek == DayOfWeek.Sunday ? 7m : (decimal)(int)d.DayOfWeek,
                 "week" => (decimal)ISOWeek.GetWeekOfYear(d),
                 "startofmonth" => new DateTime(d.Year, d.Month, 1, 0, 0, 0, d.Kind),
@@ -150,7 +267,7 @@ internal static class ReportFunctions
             };
         }
 
-        if (name is "adddays" or "addmonths" or "addyears")
+        if (name is "adddays" or "addmonths" or "addyears" or "addhours" or "addminutes" or "addseconds" or "addmilliseconds" or "addticks")
         {
             if (ReportValue.ToDate(a[0]) is not { } d || ReportValue.ToDecimal(a[1]) is not { } n)
                 return null;
@@ -159,6 +276,11 @@ internal static class ReportFunctions
                 return name switch
                 {
                     "adddays" => d.AddDays((double)n),
+                    "addhours" => d.AddHours((double)n),
+                    "addminutes" => d.AddMinutes((double)n),
+                    "addseconds" => d.AddSeconds((double)n),
+                    "addmilliseconds" => d.AddMilliseconds((double)n),
+                    "addticks" => d.AddTicks((long)n),
                     "addmonths" => d.AddMonths((int)n),
                     _ => d.AddYears((int)n),
                 };
@@ -169,13 +291,15 @@ internal static class ReportFunctions
             }
         }
 
-        if (name is "datediffday" or "datediffmonth" or "datediffyear")
+        if (name is "datediffday" or "datediffmonth" or "datediffyear" or "datediffhour" or "datediffminute")
         {
             if (ReportValue.ToDate(a[0]) is not { } from || ReportValue.ToDate(a[1]) is not { } to)
                 return null;
             return name switch
             {
                 "datediffday" => (decimal)(to.Date - from.Date).TotalDays,
+                "datediffhour" => (decimal)Math.Floor((to - from).TotalHours),
+                "datediffminute" => (decimal)Math.Floor((to - from).TotalMinutes),
                 "datediffmonth" => (decimal)(((to.Year - from.Year) * 12) + to.Month - from.Month),
                 _ => (decimal)(to.Year - from.Year),
             };
@@ -196,8 +320,70 @@ internal static class ReportFunctions
             "sqrt" => n2[0] < 0 ? null : ReportValue.ToDecimal(Math.Sqrt((double)n2[0]!.Value)),
             "min" => Math.Min(n2[0]!.Value, n2[1]!.Value),
             "max" => Math.Max(n2[0]!.Value, n2[1]!.Value),
+            "sign" => (decimal)Math.Sign(n2[0]!.Value),
+            "exp" => Real(Math.Exp((double)n2[0]!.Value)),
+            "log" when n2[0] <= 0 || (a.Length > 1 && (n2[1] <= 0 || n2[1] == 1)) => null,
+            "log" => Real(a.Length > 1 ? Math.Log((double)n2[0]!.Value, (double)n2[1]!.Value) : Math.Log((double)n2[0]!.Value)),
+            "log10" => n2[0] <= 0 ? null : Real(Math.Log10((double)n2[0]!.Value)),
+            "sin" => Real(Math.Sin((double)n2[0]!.Value)),
+            "cos" => Real(Math.Cos((double)n2[0]!.Value)),
+            "tan" => Real(Math.Tan((double)n2[0]!.Value)),
+            "asin" => Real(Math.Asin((double)n2[0]!.Value)),
+            "acos" => Real(Math.Acos((double)n2[0]!.Value)),
+            "atan" => Real(Math.Atan((double)n2[0]!.Value)),
+            "atan2" => Real(Math.Atan2((double)n2[0]!.Value, (double)n2[1]!.Value)),
             _ => throw new InvalidOperationException(name),
         };
+    }
+
+    /// <summary>double sonucu decimal'e (NaN, sonsuz ya da aralık dışı: boş); 15 anlamlı basamağa yuvarlanır.</summary>
+    private static decimal? Real(double value) =>
+        double.IsFinite(value) && Math.Abs(value) < 7.9e27
+            ? Math.Round((decimal)value, Math.Clamp(15 - (int)Math.Floor(Math.Log10(Math.Max(1, Math.Abs(value)))), 0, 28), MidpointRounding.AwayFromZero)
+            : null;
+
+    /// <summary>Göreli tarih fonksiyonları (bugüne göre; <c>IsThisMonth([orderDate])</c>).</summary>
+    public static readonly HashSet<string> RelativeDates = new(StringComparer.Ordinal)
+    {
+        "istoday", "isyesterday", "istomorrow", "isthisweek", "islastweek", "isnextweek", "isthismonth", "islastmonth", "isnextmonth",
+        "isthisquarter", "islastquarter", "isthisyear", "islastyear", "isnextyear", "isyeartodate", "ismonthtodate", "isbeyondthisyear", "isprioryear",
+    };
+
+    /// <summary>Tarih göreli aralıkta mı (gün olarak, iki uç dahil); tarih boşsa boş.</summary>
+    public static object? Relative(string name, object? value, DateTime today, DayOfWeek firstDay)
+    {
+        if (ReportValue.ToDate(value) is not { } date)
+            return null;
+        DateTime day = date.Date;
+        today = today.Date;
+        switch (name)
+        {
+            case "isbeyondthisyear":
+                return day.Year > today.Year;
+            case "isprioryear":
+                return day.Year < today.Year - 1;
+        }
+
+        (string preset, DateTime at) = name switch
+        {
+            "istoday" => ("Today", today),
+            "isyesterday" => ("Yesterday", today),
+            "istomorrow" => ("Today", today.AddDays(1)),
+            "isthisweek" => ("ThisWeek", today),
+            "islastweek" => ("LastWeek", today),
+            "isnextweek" => ("ThisWeek", today.AddDays(7)),
+            "isthismonth" => ("ThisMonth", today),
+            "islastmonth" => ("LastMonth", today),
+            "isnextmonth" => ("ThisMonth", today.AddMonths(1)),
+            "isthisquarter" => ("ThisQuarter", today),
+            "islastquarter" => ("LastQuarter", today),
+            "isthisyear" => ("ThisYear", today),
+            "islastyear" => ("LastYear", today),
+            "isnextyear" => ("ThisYear", today.AddYears(1)),
+            "isyeartodate" => ("YearToDate", today),
+            _ => ("MonthToDate", today),
+        };
+        return ReportDateRange.TryResolve(preset, at, firstDay, out DateTime start, out DateTime end) && day >= start && day <= end;
     }
 
     public static string ToText(object? value) => ReportValue.ToText(value, CultureInfo.InvariantCulture) ?? string.Empty;
