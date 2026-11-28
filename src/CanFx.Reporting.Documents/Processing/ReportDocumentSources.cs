@@ -24,7 +24,7 @@ public sealed class ReportDocumentSources
         throw new ReportDefinitionException(ReportText.Format("Alt rapor bulunamadı: '{0}'.", item.ReportName));
     }
 
-    /// <summary>Dokümanın (alt raporlar dahil, iç içe) kullandığı alt rapor tanımları.</summary>
+    /// <summary>Dokümanın (alt raporlar ve detay raporları dahil, iç içe) kullandığı alt rapor tanımları.</summary>
     internal static IEnumerable<ReportDocument> Subreports(ReportDocument document, Func<string, ReportDocument?>? reports, int depth = 0)
     {
         if (depth >= MaxDepth)
@@ -40,6 +40,14 @@ public sealed class ReportDocumentSources
                 foreach (ReportDocument nested in Subreports(sub, reports, depth + 1))
                     yield return nested;
             }
+        }
+
+        // Detay raporları da kendi kaynaklarını okur.
+        foreach (DetailReportBand detail in document.DetailReports)
+        {
+            yield return detail.Report;
+            foreach (ReportDocument nested in Subreports(detail.Report, reports, depth + 1))
+                yield return nested;
         }
     }
 

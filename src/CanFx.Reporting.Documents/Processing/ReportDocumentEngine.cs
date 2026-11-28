@@ -227,6 +227,63 @@ public sealed class ReportDocumentEngine
                 : sorted;
         }
 
+        // ------------------------------------------------------------ detay raporları
+
+        private List<DetailRun>? _details;
+
+        private List<DetailRun> Details => _details ??= _document.DetailReports.Select(CreateDetail).ToList();
+
+        /// <summary>
+        /// Ana satırın detay raporları: ilişkili alt satırların bant örnekleri ana listeye eklenir. Alt raporun rapor başlığı
+        /// ve altlığı sıradan bant olarak, detay satırları sayfa toplamlarına girmeden yerleşir.
+        /// </summary>
+        private void AddDetailReports(List<Instance> list, object?[] row)
+        {
+            foreach (DetailRun detail in Details)
+            {
+                object? key = ReportValue.Normalize(detail.ParentKey.Evaluate(row, _options.TimeProvider));
+                List<object?[]> children = key is not null && detail.Index.TryGetValue(key, out List<object?[]>? found) ? found : [];
+                if (children.Count == 0 && !detail.Definition.PrintWhenEmpty)
+                    continue;
+                foreach (Instance child in detail.Child.Instances(children))
+                {
+                    list.Add(child switch
+                    {
+                        { IsDetailRow: true } => child with { IsDetailRow = false },
+                        { Kind: BandKind.ReportHeader or BandKind.ReportFooter } => child with { Kind = BandKind.Detail },
+                        _ => child,
+                    });
+                }
+            }
+        }
+
+        /// <summary>Detay raporunun çalıştırması: alt kaynak bir kez süzülür, sıralanır ve alt anahtara göre dizinlenir.</summary>
+        private DetailRun CreateDetail(DetailReportBand definition)
+        {
+            ReportDocument child = definition.Prepare(_document).Localize(_culture);
+            if (string.IsNullOrWhiteSpace(child.DataSource) || !_sources.Data.TryGetValue(child.DataSource, out ReportDataSet? data))
+                throw new ReportDefinitionException(ReportText.Format("Detay raporunun veri kaynağı verilmedi: '{0}'.", child.DataSource));
+            ReportDataSet filtered = new ReportEngine(_options).Filter(child.ToDefinition().Bind(_values), data);
+            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth);
+            List<object?[]> sorted = run.Sorted();
+            run._allRows = sorted;
+
+            ReportExpression childKey = ReportExpression.Parse(definition.ChildKey!, run._scope.Plain);
+            var index = new Dictionary<object, List<object?[]>>();
+            foreach (object?[] source in sorted)
+            {
+                if (ReportValue.Normalize(childKey.Evaluate(source, _options.TimeProvider)) is not { } key)
+                    continue;
+                if (!index.TryGetValue(key, out List<object?[]>? bucket))
+                    index[key] = bucket = [];
+                bucket.Add(source);
+            }
+
+            return new DetailRun(definition, run, ReportExpression.Parse(definition.ParentKey!, _scope.Plain), index);
+        }
+
+        private sealed record DetailRun(DetailReportBand Definition, Run Child, ReportExpression ParentKey, Dictionary<object, List<object?[]>> Index);
+
         /// <summary>Yön ifadesi verilmişse parametrelerle bir kez hesaplanır (doğruysa azalan).</summary>
         private bool Direction(bool descending, string? expression, object?[] sample) =>
             string.IsNullOrWhiteSpace(expression) ? descending : ReportValue.IsTrue(ReportExpression.Parse(expression, _scope.Plain).Evaluate(sample, _options.TimeProvider));
@@ -300,11 +357,14 @@ public sealed class ReportDocumentEngine
         {
             if (level == groupKeys.Length)
             {
-                if (_document.Detail is { } detail)
+                CompiledBand? band = _document.Detail is { } detail ? Compiled(detail) : null;
+                if (band is null && _document.DetailReports.Count == 0)
+                    return;
+                for (int i = 0; i < rows.Count; i++)
                 {
-                    CompiledBand band = Compiled(detail);
-                    for (int i = 0; i < rows.Count; i++)
+                    if (band is not null)
                         list.Add(Instance.ForBand(band, BandKind.Detail, rows[i], rows) with { IsDetailRow = true, RowNumber = i + 1 });
+                    AddDetailReports(list, rows[i]);
                 }
 
                 return;
@@ -352,7 +412,7 @@ public sealed class ReportDocumentEngine
         private Measured Measure(Instance instance, ReportEvaluationContext context)
         {
             CompiledBand band = instance.Band!;
-            context = context with { RowNumber = instance.RowNumber, AllRows = _allRows };
+            context = context with { RowNumber = instance.RowNumber, AllRows = band.Owner._allRows };
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
@@ -468,6 +528,7 @@ public sealed class ReportDocumentEngine
             public CompiledBand(ReportBand band, Run run)
             {
                 Band = band;
+                Owner = run;
                 Height = TextLayout.Millimeters(band.Height);
                 Background = band.Background;
                 bool pageBand = ReferenceEquals(band, run._document.PageHeader) || ReferenceEquals(band, run._document.PageFooter);
@@ -493,6 +554,9 @@ public sealed class ReportDocumentEngine
             }
 
             public ReportBand Band { get; }
+
+            /// <summary>Bandı derleyen çalıştırma (detay raporunun bantları kendi çalıştırmasına aittir).</summary>
+            public Run Owner { get; }
 
             public double Height { get; }
 

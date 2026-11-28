@@ -85,6 +85,13 @@ public sealed class ReportDocument
     /// <summary>Hiç satır yoksa detay yerine.</summary>
     public ReportBand? NoData { get; set; }
 
+    /// <summary>
+    /// Detay raporları (DevExpress'teki DetailReport bandı, master-detail): her detay satırından sonra ilişkili alt
+    /// satırlar kendi bantlarıyla basılır ve ana raporla birlikte sayfalanır (alt raporun grup başlıkları yeni sayfada
+    /// tekrar basılır). Sırayla basılır.
+    /// </summary>
+    public List<DetailReportBand> DetailReports { get; set; } = [];
+
     /// <summary>Satırları okuyan tanım (kaynak, parametreler, hesaplanmış alanlar, filtreler).</summary>
     public ReportDefinition ToDefinition() => new()
     {
@@ -123,6 +130,43 @@ public sealed class ReportDocument
             if (NoData is not null)
                 yield return ("NoData", NoData);
         }
+    }
+}
+
+/// <summary>
+/// Detay raporu: <see cref="Report"/> ilişkili satırların raporudur (kendi veri kaynağı, filtreleri, hesaplanmış alanları,
+/// sıralaması, grupları, ReportHeader / Detail / ReportFooter / NoData bantları). Satırlar ana satıra
+/// <see cref="ParentKey"/> = <see cref="ChildKey"/> ilişkisiyle bağlanır, ör. <c>[id]</c> = <c>[orderId]</c>.
+/// Ana raporun parametreleri, biçimleri ve görüntüleri kullanılır; sayfa başlığı ve altlığı kullanılmaz.
+/// </summary>
+/// <remarks>Alt kaynak bir kez okunur ve anahtara göre dizinlenir (her ana satır için sorgu yok).</remarks>
+public sealed record DetailReportBand
+{
+    public string? Name { get; init; }
+
+    /// <summary>Ana satırdaki anahtar ifadesi (ör. <c>[id]</c>).</summary>
+    public string? ParentKey { get; init; }
+
+    /// <summary>Alt satırdaki anahtar ifadesi (ör. <c>[orderId]</c>).</summary>
+    public string? ChildKey { get; init; }
+
+    /// <summary>Alt satır yokken de bantları basılsın mı (NoData bandı dahil).</summary>
+    public bool PrintWhenEmpty { get; init; }
+
+    /// <summary>Alt satırların raporu (<see cref="ReportDocument.DataSource"/> zorunlu).</summary>
+    public ReportDocument Report { get; init; } = new();
+
+    /// <summary>Çalışacak kopya: ana raporun parametreleri, (eksikse) biçimleri ve görüntüleri, sayfa ayarları eklenir.</summary>
+    internal ReportDocument Prepare(ReportDocument master)
+    {
+        ReportDocument child = ReportDocumentJson.Deserialize(ReportDocumentJson.Serialize(Report));
+        child.Parameters = master.Parameters;
+        child.Page = master.Page;
+        foreach ((string name, ReportStyle style) in master.Styles)
+            child.Styles.TryAdd(name, style);
+        foreach ((string name, string image) in master.Images)
+            child.Images.TryAdd(name, image);
+        return child;
     }
 }
 

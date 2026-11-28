@@ -255,6 +255,9 @@ public static class ReportDocumentJson
             }
         }
 
+        for (int d = 0; d < document.DetailReports.Count; d++)
+            CheckDetail($"DetailReports[{d}]{(document.DetailReports[d].Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}", document.DetailReports[d]);
+
         foreach ((string name, string data) in document.Images)
         {
             if (ReportImage.Load(data, null) is null)
@@ -287,6 +290,43 @@ public static class ReportDocumentJson
         }
 
         return errors;
+
+        void CheckDetail(string owner, DetailReportBand detail)
+        {
+            bool keys = !string.IsNullOrWhiteSpace(detail.ParentKey) && !string.IsNullOrWhiteSpace(detail.ChildKey);
+            if (!keys)
+                errors.Add(ReportText.Format("{0}: ParentKey ve ChildKey verilmeli (ör. [id] ve [orderId]).", owner));
+            else
+                Check($"{owner}.ParentKey", detail.ParentKey, scope.Plain);
+            if (string.IsNullOrWhiteSpace(detail.Report.DataSource))
+            {
+                errors.Add(ReportText.Format("{0}: detay raporunun veri kaynağı (DataSource) verilmeli.", owner));
+                return;
+            }
+
+            if (sourceFields is null)
+                return; // alanlar bilinmiyor: çalışırken denetlenir
+            if (!sourceFields.TryGetValue(detail.Report.DataSource, out IReadOnlyList<ReportField>? childFields))
+            {
+                errors.Add(ReportText.Format("{0}: '{1}' veri kaynağı yok.", owner, detail.Report.DataSource));
+                return;
+            }
+
+            if (depth + 1 > ReportDocumentSources.MaxDepth)
+            {
+                errors.Add(ReportText.Format("Alt raporlar çok derin iç içe (sınır {0}): rapor kendini çağırıyor olabilir.", ReportDocumentSources.MaxDepth));
+                return;
+            }
+
+            ReportDocument child = detail.Prepare(document);
+            foreach (string error in ValidateCore(child, childFields, limits, functions, sourceFields, reports, depth + 1))
+                errors.Add($"{owner} → {error}");
+            if (keys)
+            {
+                DocumentScope childScope = DocumentScope.Create(child, childFields, ReportParameterResolver.Bindings(child.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions);
+                Check($"{owner}.ChildKey", detail.ChildKey, childScope.Plain);
+            }
+        }
 
         void CheckSubreport(string owner, SubreportItem item)
         {

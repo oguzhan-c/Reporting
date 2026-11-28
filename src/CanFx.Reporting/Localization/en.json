@@ -281,5 +281,8 @@
   "{0}: Top negatif olamaz.": "{0}: Top cannot be negative.",
   "{0}: ColumnCount en az 1 olmalı.": "{0}: ColumnCount must be at least 1.",
   "{0}: çok sütun yalnızca detay bandında kullanılır.": "{0}: multiple columns are only used in the detail band.",
-  "{0}: sütunlar sayfanın genişliğine sığmıyor.": "{0}: the columns do not fit the page width."
+  "{0}: sütunlar sayfanın genişliğine sığmıyor.": "{0}: the columns do not fit the page width.",
+  "{0}: ParentKey ve ChildKey verilmeli (ör. [id] ve [orderId]).": "{0}: ParentKey and ChildKey are required (e.g. [id] and [orderId]).",
+  "{0}: detay raporunun veri kaynağı (DataSource) verilmeli.": "{0}: the detail report needs a data source (DataSource).",
+  "Detay raporunun veri kaynağı verilmedi: '{0}'.": "The detail report's data source was not supplied: '{0}'."
 }
