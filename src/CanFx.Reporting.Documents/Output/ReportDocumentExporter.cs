@@ -92,7 +92,22 @@ public static class ReportDocumentExporter
         switch (element)
         {
             case PrintedText text:
-                var style = new StringBuilder(box);
+                bool rotated = text.Angle is 90 or 180 or 270;
+                var style = new StringBuilder(rotated ? string.Empty : box);
+                if (rotated)
+                {
+                    // Döndürülmüş metin: dış kutu yerinde (arka plan, kenarlık), iç kutu döndürülmüş boyutta ve transform ile.
+                    bool sideways = text.Angle != 180;
+                    double width = sideways ? text.Height : text.Width, height = sideways ? text.Width : text.Height;
+                    string transform = text.Angle switch
+                    {
+                        90 => $"translate(0,{N(text.Height)}pt) rotate(-90deg)",
+                        180 => $"translate({N(text.Width)}pt,{N(text.Height)}pt) rotate(180deg)",
+                        _ => $"translate({N(text.Width)}pt,0) rotate(90deg)",
+                    };
+                    style.Append(CultureInfo.InvariantCulture, $"position:absolute;left:0;top:0;box-sizing:border-box;overflow:hidden;white-space:pre;width:{N(width)}pt;height:{N(height)}pt;transform-origin:0 0;transform:{transform}");
+                }
+
                 if (FamilyName(text.FontFamily) is { } family)
                     style.Append(";font-family:'").Append(family).Append("',Helvetica,Arial,sans-serif");
                 style.Append(CultureInfo.InvariantCulture, $";font-size:{N(text.FontSize)}pt;line-height:{N(text.LineHeight)}pt;padding:{N(text.Padding)}pt;color:{Color(text.Color)}");
@@ -100,8 +115,10 @@ public static class ReportDocumentExporter
                     style.Append(";font-weight:bold");
                 if (text.Italic)
                     style.Append(";font-style:italic");
+                var frame = new StringBuilder(box); // döndürülmüşte dış kutunun biçimi
+                StringBuilder outer = rotated ? frame : style;
                 if (text.Background is { } background)
-                    style.Append(";background:").Append(Color(background));
+                    outer.Append(";background:").Append(Color(background));
                 style.Append(";text-align:").Append(text.Align.ToString().ToLowerInvariant());
                 if (text.VerticalAlign != VerticalAlign.Top)
                 {
@@ -111,17 +128,21 @@ public static class ReportDocumentExporter
 
                 string border = $"{N(text.BorderWidth)}pt solid {Color(text.BorderColor)}";
                 if (text.BorderTop)
-                    style.Append(";border-top:").Append(border);
+                    outer.Append(";border-top:").Append(border);
                 if (text.BorderRight)
-                    style.Append(";border-right:").Append(border);
+                    outer.Append(";border-right:").Append(border);
                 if (text.BorderBottom)
-                    style.Append(";border-bottom:").Append(border);
+                    outer.Append(";border-bottom:").Append(border);
                 if (text.BorderLeft)
-                    style.Append(";border-left:").Append(border);
+                    outer.Append(";border-left:").Append(border);
 
+                if (rotated)
+                    html.Append("<div style=\"").Append(frame).Append("\">");
                 html.Append("<div style=\"").Append(style).Append("\">");
                 string body = string.Join("\n", text.Lines.Select(WebUtility.HtmlEncode));
                 html.Append(text.VerticalAlign == VerticalAlign.Top ? body : $"<span>{body}</span>").Append("</div>");
+                if (rotated)
+                    html.Append("</div>");
                 break;
 
             case PrintedLine line:
@@ -274,46 +295,26 @@ public static class ReportDocumentExporter
 
                 if (text.Lines.Count > 0)
                 {
-                    double block = text.Lines.Count * text.LineHeight;
-                    double inner = text.Height - (2 * text.Padding);
-                    double top = text.Y + text.Padding + text.VerticalAlign switch
+                    if (text.Angle is 90 or 180 or 270)
                     {
-                        VerticalAlign.Middle => Math.Max(0, (inner - block) / 2),
-                        VerticalAlign.Bottom => Math.Max(0, inner - block),
-                        _ => 0,
-                    };
-
-                    // Kutu dışına taşan metin kesilir.
-                    pdf.Append("q ").Append(CultureInfo.InvariantCulture, $"{N(text.X)} {N(Flip(text.Y + text.Height))} {N(text.Width)} {N(text.Height)} re W n\n");
-                    (double r, double g, double b) = TextLayout.Rgb(text.Color);
-                    EmbeddedFont? embedded = fonts.For(text);
-                    string font = embedded?.Resource ?? (text.Bold, text.Italic) switch
-                    {
-                        (true, true) => "F4",
-                        (true, false) => "F2",
-                        (false, true) => "F3",
-                        _ => "F1",
-                    };
-                    double ascent = embedded?.AscentRatio ?? 0.8;
-
-                    for (int i = 0; i < text.Lines.Count; i++)
-                    {
-                        string content = embedded is null ? PdfFont.Prepare(text.Lines[i]) : text.Lines[i];
-                        double width = embedded?.Face.Width(content, text.FontSize) ?? PdfFont.Width(content, text.Bold, text.FontSize);
-                        double x = text.Align switch
+                        // Satırlar döndürülmüş kutuda (90 / 270'te genişlik ↔ yükseklik) yerel koordinatlarla çizilir; cm kutuya taşır.
+                        bool sideways = text.Angle != 180;
+                        PrintedText local = text with { X = 0, Y = 0, Width = sideways ? text.Height : text.Width, Height = sideways ? text.Width : text.Height, Angle = 0 };
+                        double x = text.X, bottom = Flip(text.Y + text.Height), right = text.X + text.Width, top = bottom + text.Height;
+                        string matrix = text.Angle switch
                         {
-                            TextAlign.Center => text.X + ((text.Width - width) / 2),
-                            TextAlign.Right => text.X + text.Width - text.Padding - width,
-                            _ => text.X + text.Padding,
+                            90 => $"0 1 -1 0 {N(right)} {N(bottom)}",
+                            180 => $"-1 0 0 -1 {N(right)} {N(top)}",
+                            _ => $"0 -1 1 0 {N(x)} {N(top)}",
                         };
-
-                        // Taban çizgisi: satırın üstünden yazı boyutunun ~%80'i (Helvetica'nın yükselişi) + satır aralığının yarısı.
-                        double baseline = top + (i * text.LineHeight) + ((text.LineHeight - text.FontSize) / 2) + (text.FontSize * ascent);
-                        pdf.Append(CultureInfo.InvariantCulture, $"BT /{font} {N(text.FontSize)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(Flip(baseline))} Td ")
-                            .Append(embedded is null ? PdfString(content) : embedded.Encode(content)).Append(" Tj ET\n");
+                        pdf.Append("q ").Append(matrix).Append(" cm\n");
+                        TextLines(pdf, local, y => local.Height - y, fonts);
+                        pdf.Append("Q\n");
                     }
-
-                    pdf.Append("Q\n");
+                    else
+                    {
+                        TextLines(pdf, text, Flip, fonts);
+                    }
                 }
 
                 if (text.BorderWidth > 0)
@@ -332,6 +333,53 @@ public static class ReportDocumentExporter
 
                 break;
         }
+    }
+
+    /// <summary>Metnin satırları (kutuya kesilir); <paramref name="flip"/> üstten uzaklığı PDF'in y'sine çevirir.</summary>
+    private static void TextLines(StringBuilder pdf, PrintedText text, Func<double, double> flip, PdfFonts fonts)
+    {
+        double Flip(double y) => flip(y);
+
+        double block = text.Lines.Count * text.LineHeight;
+        double inner = text.Height - (2 * text.Padding);
+        double top = text.Y + text.Padding + text.VerticalAlign switch
+        {
+            VerticalAlign.Middle => Math.Max(0, (inner - block) / 2),
+            VerticalAlign.Bottom => Math.Max(0, inner - block),
+            _ => 0,
+        };
+
+        // Kutu dışına taşan metin kesilir.
+        pdf.Append("q ").Append(CultureInfo.InvariantCulture, $"{N(text.X)} {N(Flip(text.Y + text.Height))} {N(text.Width)} {N(text.Height)} re W n\n");
+        (double r, double g, double b) = TextLayout.Rgb(text.Color);
+        EmbeddedFont? embedded = fonts.For(text);
+        string font = embedded?.Resource ?? (text.Bold, text.Italic) switch
+        {
+            (true, true) => "F4",
+            (true, false) => "F2",
+            (false, true) => "F3",
+            _ => "F1",
+        };
+        double ascent = embedded?.AscentRatio ?? 0.8;
+
+        for (int i = 0; i < text.Lines.Count; i++)
+        {
+            string content = embedded is null ? PdfFont.Prepare(text.Lines[i]) : text.Lines[i];
+            double width = embedded?.Face.Width(content, text.FontSize) ?? PdfFont.Width(content, text.Bold, text.FontSize);
+            double x = text.Align switch
+            {
+                TextAlign.Center => text.X + ((text.Width - width) / 2),
+                TextAlign.Right => text.X + text.Width - text.Padding - width,
+                _ => text.X + text.Padding,
+            };
+
+            // Taban çizgisi: satırın üstünden yazı boyutunun ~%80'i (Helvetica'nın yükselişi) + satır aralığının yarısı.
+            double baseline = top + (i * text.LineHeight) + ((text.LineHeight - text.FontSize) / 2) + (text.FontSize * ascent);
+            pdf.Append(CultureInfo.InvariantCulture, $"BT /{font} {N(text.FontSize)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(Flip(baseline))} Td ")
+                .Append(embedded is null ? PdfString(content) : embedded.Encode(content)).Append(" Tj ET\n");
+        }
+
+        pdf.Append("Q\n");
     }
 
     private static void Rect(StringBuilder pdf, double x, double y, double width, double height, string color, bool fillOnly, double lineWidth)

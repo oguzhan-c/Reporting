@@ -79,6 +79,10 @@ public sealed record PrintedText(double X, double Y, double Width, double Height
 
     public VerticalAlign VerticalAlign { get; init; }
 
+    /// <summary>Döndürme (derece, saat yönünün tersine: 0, 90, 180, 270). Satırlar döndürülmüş kutuya göre kaydırıldı.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public int Angle { get; init; }
+
     /// <summary>Satır yüksekliği (pt).</summary>
     public double LineHeight { get; init; }
 

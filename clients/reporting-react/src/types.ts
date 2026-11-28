@@ -336,6 +336,8 @@ export interface PrintedTextElement extends PrintedBox {
   borderRight: boolean;
   borderBottom: boolean;
   borderLeft: boolean;
+  /** Döndürme (derece, saat yönünün tersine: 90, 180, 270); yoksa 0. */
+  angle?: number;
 }
 
 export interface PrintedLineElement extends PrintedBox {

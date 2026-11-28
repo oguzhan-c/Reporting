@@ -154,6 +154,8 @@ public static class ReportDocumentJson
 
                 if (item is TextItem text)
                 {
+                    if ((((text.Angle % 360) + 360) % 360) is not (0 or 90 or 180 or 270))
+                        errors.Add(ReportText.Format("{0}: Angle 0, 90, 180 ya da 270 olmalı.", owner));
                     try
                     {
                         TextTemplate.Parse(text.Text, scope.Full);

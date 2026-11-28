@@ -599,13 +599,34 @@ public sealed class ReportDocumentEngine
                 string sides = rule.BorderSides ?? text.BorderSides ?? style.BorderSides ?? "All";
                 bool Side(string name) => sides.Contains("All", StringComparison.OrdinalIgnoreCase) || sides.Contains(name, StringComparison.OrdinalIgnoreCase);
 
-                string value = _template!.Evaluate(row, context, (v, f) => _run.Format(v, f ?? text.Format));
-                List<string> lines = TextLayout.Wrap(value, Width - (2 * padding), measure, text.WordWrap);
+                string Value(object?[] source, ReportEvaluationContext at) =>
+                    _template!.Evaluate(source, at, (v, f) => v is null && text.NullValueText is { } empty ? empty : _run.Format(v, f ?? text.Format));
+                string value = Value(row, context);
+
+                // Art arda aynı değer: detayda önceki (ve birleştirmede sonraki) satırın metniyle karşılaştırılır.
+                bool duplicate = false, continues = false;
+                if (text.ProcessDuplicates != DuplicateMode.Leave && context.RowNumber > 0 && context.Rows is { } scope && context.RowNumber <= scope.Count)
+                {
+                    int index = context.RowNumber - 1;
+                    duplicate = index > 0 && Value(scope[index - 1], context with { RowNumber = index }) == value;
+                    continues = text.ProcessDuplicates == DuplicateMode.Merge && index + 1 < scope.Count && Value(scope[index + 1], context with { RowNumber = index + 2 }) == value;
+                }
+
+                int angle = ((text.Angle % 360) + 360) % 360;
+                bool sideways = angle is 90 or 270;
+                double lineWidth = (sideways ? DesignHeight : Width) - (2 * padding); // döndürülmüş kutunun genişliği
+                List<string> lines = duplicate ? [] : TextLayout.Wrap(value, lineWidth, measure, text.WordWrap);
                 double lineHeight = size * TextLayout.LineFactor;
                 double needed = (lines.Count * lineHeight) + (2 * padding);
-                double height = text.CanGrow ? Math.Max(DesignHeight, needed) : DesignHeight;
-                if (text.CanShrink && value.Length == 0)
+                bool grows = text.CanGrow && !sideways;
+                double height = grows ? Math.Max(DesignHeight, needed) : DesignHeight;
+                if ((text.CanShrink && value.Length == 0) || (duplicate && text.ProcessDuplicates == DuplicateMode.SuppressAndShrink))
                     height = 0;
+                if (text.Trimming == TextTrimming.Ellipsis && lines.Count > 0)
+                {
+                    int fit = grows ? lines.Count : Math.Max(1, (int)Math.Floor(((sideways ? Width : DesignHeight) - (2 * padding) + 0.01) / lineHeight));
+                    lines = TextLayout.Ellipsis(lines, fit, lineWidth, measure);
+                }
 
                 var element = new PrintedText(X, Y, Width, height, lines)
                 {
@@ -621,10 +642,11 @@ public sealed class ReportDocumentEngine
                     Padding = padding,
                     BorderWidth = borderWidth,
                     BorderColor = rule.BorderColor ?? text.BorderColor ?? style.BorderColor ?? "#000000",
-                    BorderTop = borderWidth > 0 && Side("Top"),
+                    BorderTop = borderWidth > 0 && Side("Top") && !(duplicate && text.ProcessDuplicates == DuplicateMode.Merge),
                     BorderRight = borderWidth > 0 && Side("Right"),
-                    BorderBottom = borderWidth > 0 && Side("Bottom"),
+                    BorderBottom = borderWidth > 0 && Side("Bottom") && !continues,
                     BorderLeft = borderWidth > 0 && Side("Left"),
+                    Angle = angle,
                 };
                 return new ItemLayout(element, null, height);
             }

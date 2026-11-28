@@ -212,6 +212,29 @@ internal static class TextLayout
     public static List<string> Wrap(string text, double width, bool bold, double size, bool wordWrap) =>
         Wrap(text, width, t => Width(t, bold, size), wordWrap);
 
+    /// <summary>
+    /// İlk <paramref name="fit"/> satır kalır; atılan satır varsa ya da bir satır genişliğe sığmıyorsa satır "…" ile biter
+    /// (sığana kadar sondan harf atılır).
+    /// </summary>
+    public static List<string> Ellipsis(List<string> lines, int fit, double width, Func<string, double> measure)
+    {
+        const string Mark = "…";
+        var result = lines.Take(Math.Max(1, fit)).ToList();
+        for (int i = 0; i < result.Count; i++)
+        {
+            bool cut = i == result.Count - 1 && result.Count < lines.Count;
+            string line = result[i];
+            if (!cut && measure(line) <= width)
+                continue;
+            string trimmed = line.TrimEnd();
+            while (trimmed.Length > 0 && measure(trimmed + Mark) > width)
+                trimmed = trimmed[..^1].TrimEnd();
+            result[i] = trimmed + Mark;
+        }
+
+        return result;
+    }
+
     /// <summary>Genişliğe sığacak satırlar (kelime sınırında; tek kelime sığmazsa harf harf bölünür).</summary>
     public static List<string> Wrap(string text, double width, Func<string, double> measure, bool wordWrap)
     {

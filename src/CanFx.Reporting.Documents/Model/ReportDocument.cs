@@ -405,6 +405,18 @@ public sealed record TextItem : ReportItem
     /// <summary>Satır kaydırma; kapalıysa tek satır, taşan kısım kesilir.</summary>
     public bool WordWrap { get; init; } = true;
 
+    /// <summary>İfadenin değeri boşsa (null) yerine yazılacak metin (DevExpress'teki NullValueText), ör. <c>-</c>.</summary>
+    public string? NullValueText { get; init; }
+
+    /// <summary>Döndürme (derece, saat yönünün tersine): 0, 90 (aşağıdan yukarı), 180, 270 (yukarıdan aşağı). 90 ve 270'te öğe büyümez.</summary>
+    public int Angle { get; init; }
+
+    /// <summary>Sığmayan metnin sonu: <see cref="TextTrimming.Ellipsis"/> son görünen satırı "…" ile bitirir (büyümeyen öğede).</summary>
+    public TextTrimming Trimming { get; init; }
+
+    /// <summary>Detayda art arda aynı değerler (DevExpress'teki ProcessDuplicatesMode); karşılaştırma basılan metinle, grup içinde.</summary>
+    public DuplicateMode ProcessDuplicates { get; init; }
+
     /// <summary>Yazı tipi ailesi; boşsa biçimin, o da boşsa raporun (<see cref="ReportDocument.Font"/>).</summary>
     public string? FontFamily { get; init; }
 
@@ -621,6 +633,34 @@ public sealed record SubreportItem : ReportItem
 
     /// <summary>Alt raporun parametreleri ← ana raporun ifadeleri (ana satırda hesaplanır; toplama fonksiyonları kullanılabilir).</summary>
     public Dictionary<string, string> Parameters { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Sığmayan metnin kesilmesi.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<TextTrimming>))]
+public enum TextTrimming
+{
+    /// <summary>Sığmayan satırlar kesilir.</summary>
+    None,
+
+    /// <summary>Son görünen satır (ya da kaydırılmayan uzun satır) "…" ile biter.</summary>
+    Ellipsis,
+}
+
+/// <summary>Art arda aynı değerlerin basılışı.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<DuplicateMode>))]
+public enum DuplicateMode
+{
+    /// <summary>Her satırda basılır.</summary>
+    Leave,
+
+    /// <summary>Tekrarlanan değer basılmaz, kutular birleşir (aradaki yatay kenarlıklar çizilmez).</summary>
+    Merge,
+
+    /// <summary>Tekrarlanan değer basılmaz, kutu yerinde kalır.</summary>
+    Suppress,
+
+    /// <summary>Tekrarlanan değer basılmaz, kutu küçülür (bant <see cref="ReportBand.CanShrink"/> ise bant da).</summary>
+    SuppressAndShrink,
 }
 
 /// <summary>Görüntünün kutuya yerleşimi.</summary>

@@ -449,6 +449,46 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
         borderLeft: element.borderWidth > 0 && element.borderLeft ? border : undefined,
       };
       const text = element.lines.join("\n");
+      const angle = element.angle ?? 0;
+      if (angle === 90 || angle === 180 || angle === 270) {
+        // Dış kutu yerinde (arka plan, kenarlık); iç kutu döndürülmüş boyutta.
+        const sideways = angle !== 180;
+        const frame: CSSProperties = {
+          ...box,
+          background: style.background,
+          borderTop: style.borderTop,
+          borderRight: style.borderRight,
+          borderBottom: style.borderBottom,
+          borderLeft: style.borderLeft,
+        };
+        const transform =
+          angle === 90
+            ? `translate(0, ${element.height}pt) rotate(-90deg)`
+            : angle === 180
+              ? `translate(${element.width}pt, ${element.height}pt) rotate(180deg)`
+              : `translate(${element.width}pt, 0) rotate(90deg)`;
+        const inner: CSSProperties = {
+          ...style,
+          left: 0,
+          top: 0,
+          width: `${sideways ? element.height : element.width}pt`,
+          height: `${sideways ? element.width : element.height}pt`,
+          background: undefined,
+          borderTop: undefined,
+          borderRight: undefined,
+          borderBottom: undefined,
+          borderLeft: undefined,
+          transformOrigin: "0 0",
+          transform,
+        };
+        return (
+          <div className="cr-doc-shape" style={frame}>
+            <div className={"cr-doc-text" + (highlight ? " cr-doc-match" : "")} style={inner}>
+              {element.verticalAlign === "Top" ? text : <span>{text}</span>}
+            </div>
+          </div>
+        );
+      }
       return (
         <div className={"cr-doc-text" + (highlight ? " cr-doc-match" : "")} style={style}>
           {element.verticalAlign === "Top" ? text : <span>{text}</span>}
