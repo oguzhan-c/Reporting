@@ -308,7 +308,7 @@ export function cellValue(result: ReportResult, row: number, column: number, mea
 
 // ---------------------------------------------------------------------- belge raporları (.cfxreport)
 
-export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv";
+export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv" | "Docx";
 
 /** Belge raporu (<c>GET /documents</c>): parametreleri istenen dilde. */
 export interface ReportDocumentInfo {

@@ -36,6 +36,7 @@ export interface DocumentViewerLabels {
   excel: string;
   csv: string;
   html: string;
+  word: string;
   noPages: string;
   rows: (count: number) => string;
   multiHint: string;
@@ -92,6 +93,7 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   excel: "Excel",
   csv: "CSV",
   html: "HTML",
+  word: "Word",
   noPages: "Raporda gösterilecek sayfa yok.",
   rows: (count) => `${count} satır`,
   multiHint: "Birden fazla değeri virgülle ayır",

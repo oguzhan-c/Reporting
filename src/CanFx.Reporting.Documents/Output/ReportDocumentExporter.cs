@@ -15,9 +15,10 @@ public enum ReportDocumentFormat
     Html,
     Xlsx,
     Csv,
+    Docx,
 }
 
-/// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel ve CSV.</summary>
+/// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel, CSV ve Word.</summary>
 public static class ReportDocumentExporter
 {
     /// <summary>Belgeyi istenen biçimde dosyaya çevirir.</summary>
@@ -38,6 +39,7 @@ public static class ReportDocumentExporter
             ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html)),
             ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName),
             ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
+            ReportDocumentFormat.Docx => ReportDocumentWord.ToDocx(pages, effective.Pdf?.Author),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -48,6 +50,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Html => "text/html; charset=utf-8",
         ReportDocumentFormat.Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ReportDocumentFormat.Csv => "text/csv; charset=utf-8",
+        ReportDocumentFormat.Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         _ => "application/octet-stream",
     };
 
@@ -57,6 +60,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Html => ".html",
         ReportDocumentFormat.Xlsx => ".xlsx",
         ReportDocumentFormat.Csv => ".csv",
+        ReportDocumentFormat.Docx => ".docx",
         _ => string.Empty,
     };
 

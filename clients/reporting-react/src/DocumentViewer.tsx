@@ -43,7 +43,7 @@ const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /**
  * Belge görüntüleyici: rapor ve dil seçimi, parametre formu, sayfalar (kaydırarak; görünmeyen sayfalar çizilmez),
- * sayfa gezinme, yakınlaştırma (genişliğe sığdır), belgede arama, PDF / Excel / CSV / HTML dışa aktarma ve yazdırma.
+ * sayfa gezinme, yakınlaştırma (genişliğe sığdır), belgede arama, PDF / Excel / Word / CSV / HTML dışa aktarma ve yazdırma.
  */
 export function DocumentViewer({
   client,
@@ -51,7 +51,7 @@ export function DocumentViewer({
   culture: initialCulture,
   initialParameters,
   autoRun = true,
-  formats = ["Pdf", "Xlsx", "Csv", "Html"],
+  formats = ["Pdf", "Xlsx", "Docx", "Csv", "Html"],
   labels: overrides,
   onNotify,
   onReportChange,
@@ -305,7 +305,7 @@ export function DocumentViewer({
     }
   };
 
-  const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html };
+  const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html, Docx: labels.word };
   const languages = info?.languages ?? [];
   const missing = info ? missingParameters(info.parameters, values) : [];
 
