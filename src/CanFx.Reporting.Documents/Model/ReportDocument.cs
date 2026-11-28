@@ -839,6 +839,13 @@ public sealed record ChartItem : ReportItem
     /// <summary>Değer biçimi (eksen ve etiketler); boşsa ölçeğe göre.</summary>
     public string? Format { get; init; }
 
+    /// <summary>
+    /// Değer etiketinin deseni (DevExpress'teki TextPattern; <see cref="ShowValues"/> açıkken): <c>{A}</c> kategori,
+    /// <c>{S}</c> seri adı, <c>{V}</c> değer (<see cref="Format"/> ya da <c>{V:N0}</c>), <c>{VP}</c> serinin toplamına oranı
+    /// (varsayılan <c>P0</c>, <c>{VP:0.0%}</c>). Ör. <c>{A}: {V} ({VP})</c>. Boşsa yalnızca değer (pastada oran).
+    /// </summary>
+    public string? LabelPattern { get; init; }
+
     /// <summary>En çok kategori (fazlası atılır; sıralamayla "ilk N" yapılır).</summary>
     public int MaxCategories { get; init; } = 30;
 

@@ -112,7 +112,10 @@ internal static class ChartLayout
                     double barTop = Math.Min(y, zero);
                     parts.Add(new PrintedRectangle(x, barTop, Math.Max(0.5, bar - 0.5), Math.Abs(zero - y)) { Fill = series[s].Color, IsDecoration = true });
                     if (chart.ShowValues)
-                        parts.Add(Label(x - 10, barTop - line, bar + 20, format(value, valueFormat), size, TextAlign.Center));
+                    {
+                        double valueWidth = chart.LabelPattern is { Length: > 0 } ? slot : bar + 20;
+                        parts.Add(Label(x + (bar / 2) - (valueWidth / 2), barTop - line, valueWidth, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Center));
+                    }
                 }
             }
 
@@ -149,7 +152,7 @@ internal static class ChartLayout
                 for (int c = 0; c < n; c++)
                 {
                     if (series[s].Values[c] is { } value)
-                        parts.Add(Label(plotLeft + (c * slot), Y(value) - line - 1, slot, format(value, valueFormat), size, TextAlign.Center));
+                        parts.Add(Label(plotLeft + (c * slot), Y(value) - line - 1, slot, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Center));
                 }
             }
         }
@@ -201,7 +204,7 @@ internal static class ChartLayout
                 double left = Math.Min(x, zero);
                 parts.Add(new PrintedRectangle(left, y, Math.Abs(x - zero), Math.Max(0.5, bar - 0.5)) { Fill = series[s].Color, IsDecoration = true });
                 if (chart.ShowValues)
-                    parts.Add(Label(Math.Max(x, zero) + 2, y + ((bar - line) / 2), 60, format(value, valueFormat), size, TextAlign.Left));
+                    parts.Add(Label(Math.Max(x, zero) + 2, y + ((bar - line) / 2), chart.LabelPattern is { Length: > 0 } ? 120 : 60, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Left));
             }
         }
     }
@@ -255,8 +258,10 @@ internal static class ChartLayout
             {
                 double middle = angle + (sweep / 2);
                 double distance = inner > 0 ? (radius + inner) / 2 : radius * 0.65;
-                string text = format(value / total, "P0");
-                parts.Add(Label(cx + (distance * Math.Cos(middle)) - 20, cy + (distance * Math.Sin(middle)) - (line / 2), 40, text, size, TextAlign.Center, color: "#FFFFFF", bold: true));
+                bool patterned = chart.LabelPattern is { Length: > 0 };
+                string text = patterned ? ValueText(chart, categories[c], series, value, chart.Format ?? "N0", format) : format(value / total, "P0");
+                double labelWidth = patterned ? 80 : 40;
+                parts.Add(Label(cx + (distance * Math.Cos(middle)) - (labelWidth / 2), cy + (distance * Math.Sin(middle)) - (line / 2), labelWidth, text, size, TextAlign.Center, color: "#FFFFFF", bold: true));
             }
 
             angle += sweep;
@@ -341,6 +346,57 @@ internal static class ChartLayout
     }
 
     /// <summary>Adımın ondalık hanesi kadar: 0.25 → N2, 5 → N0.</summary>
+    /// <summary>Değer etiketi: desen yoksa biçimli değer; desende {A}, {S}, {V[:biçim]}, {VP[:biçim]} yerine konur ({{ ve }} sabit).</summary>
+    internal static string ValueText(ChartItem chart, string category, Series series, double value, string valueFormat, Func<double, string, string> format)
+    {
+        string? pattern = chart.LabelPattern;
+        if (string.IsNullOrEmpty(pattern))
+            return format(value, valueFormat);
+
+        double total = series.Values.Sum(v => v is { } x && x > 0 ? x : 0);
+        var text = new System.Text.StringBuilder();
+        for (int i = 0; i < pattern.Length; i++)
+        {
+            char c = pattern[i];
+            if ((c == '{' || c == '}') && i + 1 < pattern.Length && pattern[i + 1] == c)
+            {
+                text.Append(c);
+                i++;
+                continue;
+            }
+
+            int close = c == '{' ? pattern.IndexOf('}', i + 1) : -1;
+            if (close < 0)
+            {
+                text.Append(c);
+                continue;
+            }
+
+            string token = pattern[(i + 1)..close];
+            int colon = token.IndexOf(':', StringComparison.Ordinal);
+            string name = (colon < 0 ? token : token[..colon]).Trim().ToUpperInvariant();
+            string? custom = colon < 0 ? null : token[(colon + 1)..];
+            string? part = name switch
+            {
+                "A" => category,
+                "S" => series.Caption,
+                "V" => format(value, custom ?? valueFormat),
+                "VP" => total > 0 ? format(value / total, custom ?? "P0") : string.Empty,
+                _ => null,
+            };
+            if (part is null)
+            {
+                text.Append(c); // tanınmayan: olduğu gibi
+                continue;
+            }
+
+            text.Append(part);
+            i = close;
+        }
+
+        return text.ToString();
+    }
+
     private static string AutoFormat(double step)
     {
         int decimals = 0;
