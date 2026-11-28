@@ -150,6 +150,13 @@ public static class ReportDocumentJson
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
             CheckBindings(name, band.Bindings, pageBand ? scope.Full : scope.Aggregates);
             CheckRules(name, band.Rules, pageBand ? scope.Full : scope.Aggregates);
+            if (band.ColumnCount < 1)
+                errors.Add(ReportText.Format("{0}: ColumnCount en az 1 olmalı.", name));
+            else if (band.ColumnCount > 1 && name != "Detail")
+                errors.Add(ReportText.Format("{0}: çok sütun yalnızca detay bandında kullanılır.", name));
+            else if (band.ColumnCount > 1 && band.ColumnWidth is { } columnWidth
+                     && (columnWidth * band.ColumnCount) + (band.ColumnSpacing * (band.ColumnCount - 1)) > document.Page.ContentWidth + 0.01)
+                errors.Add(ReportText.Format("{0}: sütunlar sayfanın genişliğine sığmıyor.", name));
             CheckStyle($"{name}.OddStyle", band.OddStyle);
             CheckStyle($"{name}.EvenStyle", band.EvenStyle);
 

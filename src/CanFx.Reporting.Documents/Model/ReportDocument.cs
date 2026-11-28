@@ -294,7 +294,32 @@ public sealed record ReportBand
     /// <summary>Bandın biçimlendirme kuralları: koşul tutarsa biçimin arka planı bandın arka planı olur.</summary>
     public List<FormattingRule> Rules { get; init; } = [];
 
+    /// <summary>
+    /// Çok sütunlu detay (DevExpress'teki MultiColumn; etiket, kartvizit): detay bandı bu kadar sütuna dizilir. Yalnızca
+    /// detay bandında ve sayfalı çıktıda; öğeler sütun genişliğine göre yerleştirilir. 1: tek sütun.
+    /// </summary>
+    public int ColumnCount { get; init; } = 1;
+
+    /// <summary>Sütun genişliği (mm); boşsa sayfa genişliği sütunlara bölünür (aradaki boşluklar çıkarılarak).</summary>
+    public double? ColumnWidth { get; init; }
+
+    /// <summary>Sütunlar arası boşluk (mm).</summary>
+    public double ColumnSpacing { get; init; }
+
+    /// <summary>Diziliş: soldan sağa sonra aşağı (etiket) ya da yukarıdan aşağı sonra sağa (sayfa dolunca sonraki sütun).</summary>
+    public ColumnDirection ColumnDirection { get; init; }
+
     public List<ReportItem> Items { get; init; } = [];
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<ColumnDirection>))]
+public enum ColumnDirection
+{
+    /// <summary>Satır satır: sütunlar soldan sağa dolar, sonra alt satıra geçilir.</summary>
+    AcrossThenDown,
+
+    /// <summary>Sütun sütun: sütun sayfanın sonuna kadar dolar, sonra sonraki sütunun başına geçilir.</summary>
+    DownThenAcross,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<TextAlign>))]

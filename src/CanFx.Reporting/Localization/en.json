@@ -278,5 +278,8 @@
   "{0}: Angle 0, 90, 180 ya da 270 olmalı.": "{0}: Angle must be 0, 90, 180 or 270.",
   "kapsam bekleniyordu: 'Group' ya da 'Report'": "scope expected: 'Group' or 'Report'",
   "kapsam 'Group' ya da 'Report' olmalı, '{0}' verildi": "scope must be 'Group' or 'Report', '{0}' given",
-  "{0}: Top negatif olamaz.": "{0}: Top cannot be negative."
+  "{0}: Top negatif olamaz.": "{0}: Top cannot be negative.",
+  "{0}: ColumnCount en az 1 olmalı.": "{0}: ColumnCount must be at least 1.",
+  "{0}: çok sütun yalnızca detay bandında kullanılır.": "{0}: multiple columns are only used in the detail band.",
+  "{0}: sütunlar sayfanın genişliğine sığmıyor.": "{0}: the columns do not fit the page width."
 }

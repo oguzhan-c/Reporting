@@ -421,7 +421,7 @@ public sealed class ReportDocumentEngine
                 ?? StyleRules.Parity(band.Odd, band.Even, context.RowNumber)?.Background
                 ?? band.Background;
             if (background is not null)
-                elements.Insert(0, new PrintedRectangle(0, 0, ContentWidth, bandHeight) { Fill = background });
+                elements.Insert(0, new PrintedRectangle(0, 0, band.Width ?? ContentWidth, bandHeight) { Fill = background });
 
             return new Measured(bandHeight, elements);
         }
@@ -473,6 +473,17 @@ public sealed class ReportDocumentEngine
                 bool pageBand = ReferenceEquals(band, run._document.PageHeader) || ReferenceEquals(band, run._document.PageFooter);
                 if (!string.IsNullOrWhiteSpace(band.Visible))
                     Visible = ReportExpression.Parse(band.Visible, pageBand ? run._scope.Full : run._scope.Aggregates);
+                if (band.ColumnCount > 1 && ReferenceEquals(band, run._document.Detail))
+                {
+                    double spacing = TextLayout.Millimeters(Math.Max(0, band.ColumnSpacing));
+                    double width = band.ColumnWidth is { } fixedWidth && fixedWidth > 0
+                        ? TextLayout.Millimeters(fixedWidth)
+                        : (run.ContentWidth - (spacing * (band.ColumnCount - 1))) / band.ColumnCount;
+                    Columns = band.ColumnCount;
+                    Width = width;
+                    ColumnStep = width + spacing;
+                }
+
                 Odd = StyleRules.Named(band.OddStyle, run._document.Styles);
                 Even = StyleRules.Named(band.EvenStyle, run._document.Styles);
                 Items = band.Items.Select(i => new CompiledItem(i, run, Odd, Even)).ToArray();
@@ -494,6 +505,13 @@ public sealed class ReportDocumentEngine
 
             /// <summary>Bandın kuralları (arka plan).</summary>
             public (ReportExpression Condition, ReportStyle Style)[] Rules { get; }
+
+            /// <summary>Çok sütunlu detayda sütun sayısı (yoksa 1), sütun genişliği ve bir sütundan ötekine uzaklık (pt).</summary>
+            public int Columns { get; } = 1;
+
+            public double? Width { get; }
+
+            public double ColumnStep { get; }
 
             /// <summary>Tek / çift satır biçimleri.</summary>
             public ReportStyle? Odd { get; }
@@ -1034,6 +1052,7 @@ public sealed class ReportDocumentEngine
             private bool _breakPending;
             private readonly List<Instance> _all = [];
             private int _cursor;
+            private ColumnRun? _columns; // çok sütunlu detayın sürmekte olan dizilişi
 
             public Paginator(Run run)
             {
@@ -1082,6 +1101,15 @@ public sealed class ReportDocumentEngine
 
             private void Place(Instance instance)
             {
+                bool columned = instance is { IsDetailRow: true, Band.Columns: > 1 };
+                if (_columns is not null && (!columned || !ReferenceEquals(_columns.Band, instance.Band) || !ReferenceEquals(_columns.Rows, instance.Rows)))
+                    EndColumns();
+                if (columned)
+                {
+                    PlaceColumn(instance);
+                    return;
+                }
+
                 if (instance.Band is null)
                 {
                     PlaceGroupBoundary(instance);
@@ -1120,6 +1148,97 @@ public sealed class ReportDocumentEngine
 
                 if (instance.Band.Band.PageBreakAfter)
                     _breakPending = true;
+            }
+
+            /// <summary>
+            /// Çok sütunlu detay satırı: soldan sağa (satırın en yüksek bandı kadar aşağı inilir) ya da yukarıdan aşağı (sütun
+            /// dolunca sonraki sütunun başına; sütunlar bitince yeni sayfa). Bant bölünmez; gruba göre diziliş baştan başlar.
+            /// </summary>
+            private void PlaceColumn(Instance instance)
+            {
+                CompiledBand band = instance.Band!;
+                Measured measured = _run.Measure(instance, Context(instance.Rows, 999, 999));
+                if (measured.IsHidden)
+                    return;
+                double height = measured.Height;
+                if (_columns is null || !ReferenceEquals(_columns.Page, _page))
+                    _columns = new ColumnRun(band, instance.Rows, _page, _page.Y);
+
+                ColumnRun run = _columns;
+                if (band.Band.ColumnDirection == ColumnDirection.AcrossThenDown)
+                {
+                    if (run.Index == 0 && run.RowTop + height > BodyBottom + 0.01 && _page.HasBody)
+                    {
+                        NewPage();
+                        run = _columns = new ColumnRun(band, instance.Rows, _page, _page.Y);
+                    }
+
+                    PutAt(instance, run.Index * band.ColumnStep, run.RowTop);
+                    run.RowHeight = Math.Max(run.RowHeight, height);
+                    run.Bottom = Math.Max(run.Bottom, run.RowTop + height);
+                    if (++run.Index == band.Columns)
+                    {
+                        run.Index = 0;
+                        run.RowTop += run.RowHeight;
+                        run.RowHeight = 0;
+                    }
+                }
+                else
+                {
+                    // Sığmıyorsa sonraki sütunun başı; sütun kalmadıysa (ya da sütun boşken sığmıyorsa) yeni sayfa.
+                    bool fresh = false;
+                    while (run.ColumnY + height > BodyBottom + 0.01 && !fresh)
+                    {
+                        if (run.ColumnY > run.Top + 0.01 && run.Index + 1 < band.Columns)
+                        {
+                            run.Index++;
+                            run.ColumnY = run.Top;
+                            continue;
+                        }
+
+                        if (!_page.HasBody)
+                            break;
+                        NewPage();
+                        run = _columns = new ColumnRun(band, instance.Rows, _page, _page.Y);
+                        fresh = true;
+                    }
+
+                    PutAt(instance, run.Index * band.ColumnStep, run.ColumnY);
+                    run.ColumnY += height;
+                    run.Bottom = Math.Max(run.Bottom, run.ColumnY);
+                }
+
+                _page.Y = run.Bottom;
+            }
+
+            /// <summary>Sütunlu diziliş biter: sonraki bant en uzun sütunun altından başlar.</summary>
+            private void EndColumns()
+            {
+                if (_columns is { } run && ReferenceEquals(run.Page, _page))
+                    _page.Y = Math.Max(_page.Y, run.Bottom);
+                _columns = null;
+            }
+
+            /// <summary>Sürmekte olan sütunlu diziliş (sayfa başına).</summary>
+            private sealed class ColumnRun(CompiledBand band, IReadOnlyList<object?[]> rows, PageState page, double top)
+            {
+                public CompiledBand Band { get; } = band;
+
+                public IReadOnlyList<object?[]> Rows { get; } = rows;
+
+                public PageState Page { get; } = page;
+
+                public double Top { get; } = top;
+
+                public int Index { get; set; }
+
+                public double RowTop { get; set; } = top;
+
+                public double RowHeight { get; set; }
+
+                public double ColumnY { get; set; } = top;
+
+                public double Bottom { get; set; } = top;
             }
 
             private void PlaceGroupBoundary(Instance boundary)
@@ -1197,9 +1316,17 @@ public sealed class ReportDocumentEngine
 
             private void Put(Instance instance, Measured measured) => PutPart(instance, measured.Height, slice: null);
 
+            /// <summary>Bandı verilen konuma koyar (sütunlu detay); sayfanın Y'sini çağıran yönetir.</summary>
+            private void PutAt(Instance instance, double x, double y)
+            {
+                _page.Bands.Add((instance, y, null, x));
+                _page.HasBody = true;
+                _page.Rows.Add(instance.Row);
+            }
+
             private void PutPart(Instance instance, double height, Slice? slice)
             {
-                _page.Bands.Add((instance, _page.Y, slice));
+                _page.Bands.Add((instance, _page.Y, slice, 0));
                 _page.Y += height;
                 if (instance.Kind != BandKind.ReportHeader)
                     _page.HasBody = true;
@@ -1259,8 +1386,8 @@ public sealed class ReportDocumentEngine
                 if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
                     AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), _run._top, number, total);
 
-                foreach ((Instance instance, double y, Slice? slice) in page.Bands)
-                    AddBand(elements, instance, y, number, total, slice);
+                foreach ((Instance instance, double y, Slice? slice, double x) in page.Bands)
+                    AddBand(elements, instance, y, number, total, slice, x);
 
                 if (_run._document.PageFooter is { } footer && (!first || footer.PrintOnFirstPage) && (!last || footer.PrintOnLastPage))
                 {
@@ -1271,13 +1398,13 @@ public sealed class ReportDocumentEngine
                 return new PrintedPage(number, elements);
             }
 
-            private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total, Slice? slice = null)
+            private void AddBand(List<PrintedElement> elements, Instance instance, double y, int number, int total, Slice? slice = null, double x = 0)
             {
                 Measured measured = _run.Measure(instance, Context(instance.Rows, number, total));
                 IReadOnlyList<PrintedElement> part = slice is null ? measured.Elements : slice.Of(measured);
                 bool pageBand = instance.Kind is BandKind.PageHeader or BandKind.PageFooter;
                 foreach (PrintedElement element in part)
-                    elements.Add(element with { X = element.X + _run._left, Y = element.Y + y, IsPageBand = pageBand });
+                    elements.Add(element with { X = element.X + _run._left + x, Y = element.Y + y, IsPageBand = pageBand });
             }
 
             /// <summary>Bölünmüş bandın bir parçası: <see cref="Index"/> kesimden sonraki kısım (son parçada kesim yok).</summary>
@@ -1304,7 +1431,8 @@ public sealed class ReportDocumentEngine
 
                 public bool HasBody { get; set; }
 
-                public List<(Instance Instance, double Y, Slice? Slice)> Bands { get; } = [];
+                /// <summary>Bantlar: üstten konum, bölünmüşse parçası, soldan kayma (sütunlu detay).</summary>
+                public List<(Instance Instance, double Y, Slice? Slice, double X)> Bands { get; } = [];
 
                 /// <summary>Bu sayfadaki detay satırları (sayfa toplamları).</summary>
                 public List<object?[]> Rows { get; } = [];
