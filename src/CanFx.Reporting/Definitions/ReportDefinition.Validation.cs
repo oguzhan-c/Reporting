@@ -82,6 +82,11 @@ public sealed partial class ReportDefinition
                 ReportParameter? parameter = Parameters.FirstOrDefault(p => string.Equals(p.Name, parameterName, StringComparison.OrdinalIgnoreCase));
                 if (parameter is null)
                     errors.Add(ReportText.Format("'{0}' filtresi: '{1}' parametresi yok.", filter.Field, parameterName));
+                else if (parameter.Range)
+                {
+                    if (filter.Operator != FilterOperator.Between)
+                        errors.Add(ReportText.Format("'{0}' filtresi: aralık parametresi '{1}' yalnızca Between ile kullanılabilir.", filter.Field, parameterName));
+                }
                 else if (parameter.MultiValue && filter.Operator is not (FilterOperator.In or FilterOperator.NotIn))
                     errors.Add(ReportText.Format("'{0}' filtresi: çok değerli '{1}' parametresi yalnızca In / NotIn ile kullanılabilir.", filter.Field, parameterName));
                 else if (filter.Operator == FilterOperator.Between)
@@ -195,6 +200,19 @@ public sealed partial class ReportDefinition
                 errors.Add(ReportText.Format("{0} birden fazla kez tanımlı.", label));
             if (parameter.MaxValues <= 0)
                 errors.Add(ReportText.Format("{0}: MaxValues pozitif olmalı.", label));
+            if (parameter.Range)
+            {
+                if (parameter.Type is not (ReportDataType.Date or ReportDataType.Number))
+                    errors.Add(ReportText.Format("{0}: aralık yalnızca tarih ya da sayı olabilir.", label));
+                if (parameter.MultiValue || parameter.Options.Count > 0 || parameter.Lookup is not null || !string.IsNullOrWhiteSpace(parameter.DefaultExpression))
+                    errors.Add(ReportText.Format("{0}: aralık parametresi çok değerli olamaz, seçenek ve varsayılan ifade almaz.", label));
+                if (!string.IsNullOrWhiteSpace(parameter.DefaultRange) && (parameter.Type != ReportDataType.Date || !ReportDateRange.TryResolve(parameter.DefaultRange, DateTime.Today, DayOfWeek.Monday, out _, out _)))
+                    errors.Add(ReportText.Format("{0}: '{1}' hazır aralık değil ({2}).", label, parameter.DefaultRange, string.Join(", ", ReportDateRange.Presets.Select(preset => preset.Name))));
+            }
+            else if (!string.IsNullOrWhiteSpace(parameter.DefaultRange))
+            {
+                errors.Add(ReportText.Format("{0}: DefaultRange yalnızca aralık parametresinde (Range).", label));
+            }
 
             var used = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             dependencies[parameter.Name] = used;

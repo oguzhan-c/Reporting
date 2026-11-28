@@ -63,6 +63,17 @@ public sealed record ReportParameter(string Name, ReportDataType Type)
     /// <summary>Kullanıcıya gösterilmez (varsayılanı kullanılır; ör. rapor içi sabit).</summary>
     public bool Hidden { get; init; }
 
+    /// <summary>
+    /// Aralık parametresi (tarih ya da sayı; DevExpress'teki Date Range): değer <c>[başlangıç, bitiş]</c>, <c>{"start": ..., "end": ...}</c>
+    /// ya da tarih için hazır aralığın adı (<c>ThisMonth</c>, <see cref="ReportDateRange"/>). İfadede <c>?ad_Start</c> ve
+    /// <c>?ad_End</c> (<c>[orderDate] between (?donem_Start, ?donem_End)</c>), yapısal filtrede <see cref="FilterOperator.Between"/>.
+    /// Tarihte bitiş günün sonudur (saatli değerler o gün dahil).
+    /// </summary>
+    public bool Range { get; init; }
+
+    /// <summary>Tarih aralığının varsayılan hazır aralığı (<c>ThisMonth</c>, <c>Last30Days</c> ...); <see cref="DefaultValue"/> yerine.</summary>
+    public string? DefaultRange { get; init; }
+
     [JsonIgnore]
     public string DisplayName => string.IsNullOrWhiteSpace(Caption) ? Name : Caption;
 }
@@ -98,10 +109,84 @@ internal static class ReportParameterResolver
             if (string.IsNullOrWhiteSpace(parameter.Name))
                 continue;
             object? value = values is not null && values.TryGetValue(parameter.Name, out object? v) ? v : null;
-            bindings.TryAdd(parameter.Name, new ReportParameterBinding(parameter.Type, parameter.MultiValue, value));
+            bindings.TryAdd(parameter.Name, new ReportParameterBinding(parameter.Type, parameter.MultiValue || parameter.Range, value));
+            if (parameter.Range)
+            {
+                // Aralığın uçları: ?ad_Start, ?ad_End.
+                IReadOnlyList<object?> ends = AsList(value);
+                bindings.TryAdd(parameter.Name + StartSuffix, new ReportParameterBinding(parameter.Type, false, ends.Count == 2 ? ends[0] : null));
+                bindings.TryAdd(parameter.Name + EndSuffix, new ReportParameterBinding(parameter.Type, false, ends.Count == 2 ? ends[1] : null));
+            }
         }
 
         return bindings;
+    }
+
+    public const string StartSuffix = "_Start";
+
+    public const string EndSuffix = "_End";
+
+    /// <summary>
+    /// Aralık değeri: iki elemanlı dizi, <c>{start, end}</c> nesnesi ya da (tarihte) hazır aralığın adı. İki uç birlikte
+    /// verilir (ikisi de boşsa değer boş); tarihte saatsiz bitiş günün sonuna alınır.
+    /// </summary>
+    /// <exception cref="ReportDefinitionException">Değer aralık değil ya da başlangıç bitişten sonra.</exception>
+    public static object? ConvertRange(ReportParameter parameter, object? raw, DateTime today, DayOfWeek firstDay)
+    {
+        raw = raw switch
+        {
+            JsonElement { ValueKind: JsonValueKind.Array } array => array.EnumerateArray().Select(e => (object?)e).ToArray(),
+            JsonElement { ValueKind: JsonValueKind.Object } json => new object?[]
+            {
+                Property(json, "start"),
+                Property(json, "end"),
+            },
+            JsonElement { ValueKind: JsonValueKind.String } text => text.GetString(),
+            JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined } => null,
+            _ => raw,
+        };
+        if (raw is null || raw is string { Length: 0 })
+            return null;
+
+        ReportDefinitionException NotRange() => new(ReportText.Format(
+            "'{0}' parametresi: bir aralık bekleniyordu (başlangıç ve bitiş ya da ThisMonth gibi hazır aralık).", parameter.DisplayName));
+
+        if (raw is string name)
+        {
+            if (parameter.Type == ReportDataType.Date && ReportDateRange.TryResolve(name, today, firstDay, out DateTime start, out DateTime end))
+                return new object?[] { start, end.AddDays(1).AddTicks(-1) };
+            throw NotRange();
+        }
+
+        if (raw is not System.Collections.IEnumerable list)
+            throw NotRange();
+        List<object?> items = list.Cast<object?>().ToList();
+        if (items.Count != 2)
+            throw NotRange();
+
+        ReportParameter single = parameter with { MultiValue = false, Range = false };
+        object? from = Single(single, items[0]);
+        object? to = Single(single, items[1]);
+        if (from is null && to is null)
+            return null;
+        if (from is null || to is null)
+            throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi: aralığın iki ucu da verilmeli.", parameter.DisplayName));
+        if (to is DateTime date && date.TimeOfDay == TimeSpan.Zero)
+            to = date.AddDays(1).AddTicks(-1);
+        if (ReportValue.Compare(from, to) > 0)
+            throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi: başlangıç bitişten sonra.", parameter.DisplayName));
+        return new object?[] { from, to };
+
+        static object? Property(JsonElement json, string name)
+        {
+            foreach (JsonProperty property in json.EnumerateObject())
+            {
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+                    return property.Value;
+            }
+
+            return null;
+        }
     }
 
     /// <summary>Parametre adı geçerli mi (ifadede <c>?ad</c> okunabilmeli).</summary>
@@ -155,6 +240,9 @@ internal static class ReportParameterResolver
     /// <exception cref="ReportDefinitionException">Değer tipine çevrilemiyor.</exception>
     public static object? Convert(ReportParameter parameter, object? raw)
     {
+        if (parameter.Range)
+            return ConvertRange(parameter, raw, DateTime.Today, CultureInfo.CurrentCulture.DateTimeFormat.FirstDayOfWeek);
+
         if (raw is JsonElement { ValueKind: JsonValueKind.Array } array)
             raw = array.EnumerateArray().Select(e => (object?)e).ToArray();
         else if (raw is JsonElement { ValueKind: JsonValueKind.Null or JsonValueKind.Undefined })
@@ -264,7 +352,7 @@ internal static class ReportParameterResolver
             try
             {
                 bool isGiven = given.TryGetValue(parameter.Name, out object? raw);
-                value = isGiven ? Convert(parameter, raw) : null;
+                value = !isGiven ? null : parameter.Range ? ConvertRange(parameter, raw, Today(options), options.Culture.DateTimeFormat.FirstDayOfWeek) : Convert(parameter, raw);
                 if (IsEmpty(value) && (!isGiven || !parameter.AllowNull))
                     value = Default(definition, parameter, values, options);
             }
@@ -310,8 +398,17 @@ internal static class ReportParameterResolver
         return values;
     }
 
+    private static DateTime Today(ReportEngineOptions options) => options.TimeProvider.GetLocalNow().DateTime.Date;
+
     private static object? Default(ReportDefinition definition, ReportParameter parameter, IReadOnlyDictionary<string, object?> resolved, ReportEngineOptions options)
     {
+        if (parameter.Range)
+        {
+            DayOfWeek firstDay = options.Culture.DateTimeFormat.FirstDayOfWeek;
+            object? preset = string.IsNullOrWhiteSpace(parameter.DefaultRange) ? parameter.DefaultValue : parameter.DefaultRange;
+            return preset is null ? null : ConvertRange(parameter, preset, Today(options), firstDay);
+        }
+
         if (!string.IsNullOrWhiteSpace(parameter.DefaultExpression))
         {
             ReportExpression expression = ReportExpression.Parse(parameter.DefaultExpression, new ReportExpressionScope(_ => -1)
