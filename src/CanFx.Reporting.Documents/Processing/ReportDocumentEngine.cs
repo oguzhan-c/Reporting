@@ -200,10 +200,11 @@ public sealed class ReportDocumentEngine
 
         private List<object?[]> Sorted()
         {
-            var keys = _document.Groups.Select(g => (Expression: ReportExpression.Parse(g.Expression, _scope.Plain), g.Descending))
-                .Concat(_document.Sort.Select(s => (Expression: ReportExpression.Parse(s.Expression, _scope.Plain), s.Descending)))
-                .ToArray();
             var rows = _data.Rows.ToList();
+            object?[] sample = rows.Count > 0 ? rows[0] : _emptyRow;
+            var keys = _document.Groups.Select(g => (Expression: ReportExpression.Parse(g.Expression, _scope.Plain), Descending: Direction(g.Descending, g.DescendingExpression, sample)))
+                .Concat(_document.Sort.Select(s => (Expression: ReportExpression.Parse(s.Expression, _scope.Plain), Descending: Direction(s.Descending, s.DescendingExpression, sample))))
+                .ToArray();
             if (keys.Length == 0)
                 return rows;
 
@@ -220,7 +221,55 @@ public sealed class ReportDocumentEngine
 
                 return a.Index.CompareTo(b.Index); // kararlı
             });
-            return evaluated.Select(e => e.Row).ToList();
+            List<object?[]> sorted = evaluated.Select(e => e.Row).ToList();
+            return _document.Groups.Any(g => !string.IsNullOrWhiteSpace(g.SortExpression) || g.Top is not null)
+                ? Arrange(sorted, 0, keys.Take(_document.Groups.Count).Select(k => k.Expression).ToArray())
+                : sorted;
+        }
+
+        /// <summary>Yön ifadesi verilmişse parametrelerle bir kez hesaplanır (doğruysa azalan).</summary>
+        private bool Direction(bool descending, string? expression, object?[] sample) =>
+            string.IsNullOrWhiteSpace(expression) ? descending : ReportValue.IsTrue(ReportExpression.Parse(expression, _scope.Plain).Evaluate(sample, _options.TimeProvider));
+
+        /// <summary>
+        /// Grupları toplamlarına göre sıralar ve ilk N'i bırakır (düzey düzey, iç gruplar kendi içinde): sıralı satırlar
+        /// gruplara bölünür, gruplar <see cref="ReportGroup.SortExpression"/> ile sıralanır (kararlı), satırlar yeniden dizilir.
+        /// </summary>
+        private List<object?[]> Arrange(List<object?[]> rows, int level, ReportExpression[] groupKeys)
+        {
+            if (level == groupKeys.Length || rows.Count == 0)
+                return rows;
+            ReportGroup group = _document.Groups[level];
+            var parts = new List<List<object?[]>>();
+            int start = 0;
+            while (start < rows.Count)
+            {
+                object? key = groupKeys[level].Evaluate(rows[start], _options.TimeProvider);
+                int end = start + 1;
+                while (end < rows.Count && ReportValue.AreEqual(groupKeys[level].Evaluate(rows[end], _options.TimeProvider), key))
+                    end++;
+                parts.Add(Arrange(rows.GetRange(start, end - start), level + 1, groupKeys));
+                start = end;
+            }
+
+            if (!string.IsNullOrWhiteSpace(group.SortExpression))
+            {
+                ReportExpression summary = ReportExpression.Parse(group.SortExpression, _scope.Aggregates);
+                CompareInfo compare = _culture.CompareInfo;
+                var ranked = parts
+                    .Select((part, index) => (Part: part, Index: index, Value: summary.Evaluate(part[0], new ReportEvaluationContext { TimeProvider = _options.TimeProvider, Rows = part })))
+                    .ToList();
+                ranked.Sort((a, b) =>
+                {
+                    int result = ReportValue.Compare(a.Value, b.Value, compare);
+                    return result != 0 ? (group.SortDescending ? -result : result) : a.Index.CompareTo(b.Index);
+                });
+                parts = ranked.Select(r => r.Part).ToList();
+            }
+
+            if (group.Top is int top)
+                parts = parts.Take(Math.Max(0, top)).ToList();
+            return parts.SelectMany(p => p).ToList();
         }
 
         /// <summary>Basılış sırasıyla bant örnekleri ve grup sınırları.</summary>

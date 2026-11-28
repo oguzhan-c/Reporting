@@ -277,5 +277,6 @@
   "{0}: görüntü tanınmadı (PNG, JPEG, GIF ya da BMP; base64, data: metni ya da raporun görüntüsünün adı).": "{0}: image not recognized (PNG, JPEG, GIF or BMP; base64, data: text or the name of a report image).",
   "{0}: Angle 0, 90, 180 ya da 270 olmalı.": "{0}: Angle must be 0, 90, 180 or 270.",
   "kapsam bekleniyordu: 'Group' ya da 'Report'": "scope expected: 'Group' or 'Report'",
-  "kapsam 'Group' ya da 'Report' olmalı, '{0}' verildi": "scope must be 'Group' or 'Report', '{0}' given"
+  "kapsam 'Group' ya da 'Report' olmalı, '{0}' verildi": "scope must be 'Group' or 'Report', '{0}' given",
+  "{0}: Top negatif olamaz.": "{0}: Top cannot be negative."
 }

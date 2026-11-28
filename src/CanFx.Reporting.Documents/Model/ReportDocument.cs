@@ -131,6 +131,12 @@ public sealed class ReportDocument
 public sealed record ReportSortKey(string Expression)
 {
     public bool Descending { get; init; }
+
+    /// <summary>
+    /// Yönü çalışırken belirleyen ifade (parametreyle sıralama): doğruysa azalan, ör. <c>?yon = 'Azalan'</c>. Verilirse
+    /// <see cref="Descending"/> yerine geçer. Alanı parametreye bağlamak için ifade: <c>Iif(?sira = 'Ad', [name], [code])</c>.
+    /// </summary>
+    public string? DescendingExpression { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<PaperSize>))]
@@ -203,6 +209,20 @@ public sealed record ReportPage
 public sealed record ReportGroup(string Expression)
 {
     public bool Descending { get; init; }
+
+    /// <summary>Yönü çalışırken belirleyen ifade (doğruysa azalan); bkz. <see cref="ReportSortKey.DescendingExpression"/>.</summary>
+    public string? DescendingExpression { get; init; }
+
+    /// <summary>
+    /// Grupların sırası grubun toplamına göre (DevExpress'teki Sort Groups by summary), ör. <c>Sum([amount])</c>; boşsa
+    /// grup ifadesine göre. Yön <see cref="SortDescending"/>; eşitlikte grup ifadesinin sırası korunur.
+    /// </summary>
+    public string? SortExpression { get; init; }
+
+    public bool SortDescending { get; init; }
+
+    /// <summary>İlk N grup basılır (sıralamadan sonra; ör. en çok satan 10 müşteri). Kalan gruplar rapor toplamlarına da girmez.</summary>
+    public int? Top { get; init; }
 
     public ReportBand? Header { get; init; }
 

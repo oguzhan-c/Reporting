@@ -123,9 +123,23 @@ public static class ReportDocumentJson
         DocumentScope scope = DocumentScope.Create(document, fields, ReportParameterResolver.Bindings(document.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions);
 
         for (int i = 0; i < document.Groups.Count; i++)
-            Check($"Groups[{i}].Expression", document.Groups[i].Expression, scope.Plain);
+        {
+            ReportGroup group = document.Groups[i];
+            Check($"Groups[{i}].Expression", group.Expression, scope.Plain);
+            if (!string.IsNullOrWhiteSpace(group.DescendingExpression))
+                Check($"Groups[{i}].DescendingExpression", group.DescendingExpression, scope.Plain);
+            if (!string.IsNullOrWhiteSpace(group.SortExpression))
+                Check($"Groups[{i}].SortExpression", group.SortExpression, scope.Aggregates);
+            if (group.Top < 0)
+                errors.Add(ReportText.Format("{0}: Top negatif olamaz.", $"Groups[{i}]"));
+        }
+
         for (int i = 0; i < document.Sort.Count; i++)
+        {
             Check($"Sort[{i}]", document.Sort[i].Expression, scope.Plain);
+            if (!string.IsNullOrWhiteSpace(document.Sort[i].DescendingExpression))
+                Check($"Sort[{i}].DescendingExpression", document.Sort[i].DescendingExpression, scope.Plain);
+        }
 
         foreach ((string name, ReportBand band) in document.Bands)
         {
