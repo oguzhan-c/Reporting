@@ -145,7 +145,31 @@ export interface ReportParameter {
   validateValues?: boolean;
   maxValues?: number;
   hidden?: boolean;
+  /** Aralık parametresi: değer [başlangıç, bitiş] ya da hazır aralığın adı ("ThisMonth"); ifadede ?ad_Start / ?ad_End. */
+  range?: boolean;
+  /** Tarih aralığının varsayılan hazır aralığı. */
+  defaultRange?: string | null;
 }
+
+/** Sunucunun tanıdığı hazır tarih aralıkları (ReportDateRange). */
+export const reportDateRangePresets = [
+  "Today",
+  "Yesterday",
+  "ThisWeek",
+  "LastWeek",
+  "ThisMonth",
+  "LastMonth",
+  "ThisQuarter",
+  "LastQuarter",
+  "ThisYear",
+  "LastYear",
+  "Last7Days",
+  "Last30Days",
+  "MonthToDate",
+  "YearToDate",
+] as const;
+
+export type ReportDateRangePreset = (typeof reportDateRangePresets)[number];
 
 export interface ReportHaving {
   measure: string;

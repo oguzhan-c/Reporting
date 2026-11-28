@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { downloadFile, type ReportingClient } from "./client";
 import { missingParameters, ParameterForm } from "./ParameterForm";
 import type {
@@ -60,8 +60,9 @@ export function DocumentViewer({
   const [printed, setPrinted] = useState<PrintedDocument | null>(null);
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [zoom, setZoom] = useState<number | "fit">("fit");
+  const [zoom, setZoom] = useState<number | "fit" | "page">("fit");
   const [width, setWidth] = useState(0);
+  const [viewHeight, setViewHeight] = useState(0);
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
   const [exporting, setExporting] = useState<ReportDocumentFormat | null>(null);
@@ -152,16 +153,21 @@ export function DocumentViewer({
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    const observer = new ResizeObserver(([entry]) => {
+      setWidth(entry.contentRect.width);
+      setViewHeight(entry.contentRect.height);
+    });
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
 
   const scale = useMemo(() => {
-    if (zoom !== "fit") return zoom;
+    if (typeof zoom === "number") return zoom;
     if (!printed || width <= 0) return 1;
-    return Math.max(0.25, Math.min(3, (width - 2 * GAP) / (printed.pageWidth * PT_TO_PX)));
-  }, [zoom, printed, width]);
+    const byWidth = (width - 2 * GAP) / (printed.pageWidth * PT_TO_PX);
+    const byHeight = viewHeight > 0 ? (viewHeight - 2 * GAP) / (printed.pageHeight * PT_TO_PX) : byWidth;
+    return Math.max(0.25, Math.min(3, zoom === "page" ? Math.min(byWidth, byHeight) : byWidth));
+  }, [zoom, printed, width, viewHeight]);
 
   const pageHeightPx = printed ? printed.pageHeight * PT_TO_PX * scale : 0;
   const pageCount = printed?.pages.length ?? 0;
@@ -184,6 +190,39 @@ export function DocumentViewer({
     const next = direction > 0 ? ZOOMS.find((z) => z > current + 0.01) : [...ZOOMS].reverse().find((z) => z < current - 0.01);
     if (next) setZoom(next);
   };
+
+  // Klavye: PageUp / PageDown / Home / End sayfalar arasında; Ctrl + "+" / "-" / "0" yakınlaştırma.
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.ctrlKey || e.metaKey) {
+      if (e.key === "+" || e.key === "=") zoomStep(1);
+      else if (e.key === "-") zoomStep(-1);
+      else if (e.key === "0") setZoom(1);
+      else return;
+      e.preventDefault();
+      return;
+    }
+    if (e.key === "PageDown") goTo(page + 1);
+    else if (e.key === "PageUp") goTo(page - 1);
+    else if (e.key === "Home") goTo(0);
+    else if (e.key === "End") goTo(pageCount - 1);
+    else return;
+    e.preventDefault();
+  };
+
+  // Ctrl + tekerlek yakınlaştırır (tarayıcının sayfa yakınlaştırması yerine; pasif olmayan dinleyici gerekir).
+  const zoomStepRef = useRef(zoomStep);
+  zoomStepRef.current = zoomStep;
+  useEffect(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const onWheel = (e: WheelEvent) => {
+      if (!e.ctrlKey && !e.metaKey) return;
+      e.preventDefault();
+      zoomStepRef.current(e.deltaY < 0 ? 1 : -1);
+    };
+    element.addEventListener("wheel", onWheel, { passive: false });
+    return () => element.removeEventListener("wheel", onWheel);
+  }, []);
 
   // ------------------------------------------------------------------ arama
 
@@ -305,12 +344,28 @@ export function DocumentViewer({
           <button type="button" className="cr-icon" title={labels.zoomOut} onClick={() => zoomStep(-1)}>
             −
           </button>
-          <span className="cr-small">{Math.round(scale * 100)}%</span>
+          <select
+            className="cr-input cr-zoom"
+            aria-label={labels.zoom}
+            value={typeof zoom === "number" ? String(zoom) : zoom}
+            onChange={(e) => setZoom(e.target.value === "fit" || e.target.value === "page" ? e.target.value : Number(e.target.value))}
+          >
+            {typeof zoom !== "number" && <option value={zoom}>{Math.round(scale * 100)}%</option>}
+            {ZOOMS.map((z) => (
+              <option key={z} value={String(z)}>
+                {Math.round(z * 100)}%
+              </option>
+            ))}
+            {typeof zoom === "number" && !ZOOMS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
+          </select>
           <button type="button" className="cr-icon" title={labels.zoomIn} onClick={() => zoomStep(1)}>
             +
           </button>
           <button type="button" className={"cr-button" + (zoom === "fit" ? " cr-primary" : "")} onClick={() => setZoom("fit")}>
             {labels.fitWidth}
+          </button>
+          <button type="button" className={"cr-button" + (zoom === "page" ? " cr-primary" : "")} onClick={() => setZoom("page")}>
+            {labels.fitPage}
           </button>
           <button type="button" className="cr-button" onClick={() => setZoom(1)}>
             {labels.actualSize}
@@ -363,7 +418,7 @@ export function DocumentViewer({
         </div>
       )}
 
-      <div className="cr-viewer-pages" ref={scroller} onScroll={onScroll} aria-busy={running}>
+      <div className="cr-viewer-pages" ref={scroller} onScroll={onScroll} onKeyDown={onKeyDown} tabIndex={0} aria-busy={running}>
         {!printed && !running && <div className="cr-muted cr-viewer-empty">{labels.empty}</div>}
         {printed && printed.pages.length === 0 && <div className="cr-muted cr-viewer-empty">{labels.noPages}</div>}
         {printed &&

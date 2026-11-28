@@ -20,7 +20,14 @@ export interface DocumentViewerLabels {
   zoomIn: string;
   zoomOut: string;
   fitWidth: string;
+  fitPage: string;
   actualSize: string;
+  zoom: string;
+  rangeFrom: string;
+  rangeTo: string;
+  rangeCustom: string;
+  /** Hazır tarih aralıklarının adları (ReportDateRange). */
+  rangePresets: Record<string, string>;
   search: string;
   matches: (count: number) => string;
   export: string;
@@ -55,7 +62,28 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   zoomIn: "Yakınlaştır",
   zoomOut: "Uzaklaştır",
   fitWidth: "Genişliğe sığdır",
+  fitPage: "Sayfayı sığdır",
   actualSize: "Gerçek boyut",
+  zoom: "Yakınlaştırma",
+  rangeFrom: "Başlangıç",
+  rangeTo: "Bitiş",
+  rangeCustom: "Özel aralık",
+  rangePresets: {
+    Today: "Bugün",
+    Yesterday: "Dün",
+    ThisWeek: "Bu hafta",
+    LastWeek: "Geçen hafta",
+    ThisMonth: "Bu ay",
+    LastMonth: "Geçen ay",
+    ThisQuarter: "Bu çeyrek",
+    LastQuarter: "Geçen çeyrek",
+    ThisYear: "Bu yıl",
+    LastYear: "Geçen yıl",
+    Last7Days: "Son 7 gün",
+    Last30Days: "Son 30 gün",
+    MonthToDate: "Ay başından bugüne",
+    YearToDate: "Yıl başından bugüne",
+  },
   search: "Belgede ara",
   matches: (count) => (count === 0 ? "Bulunamadı" : `${count} sonuç`),
   export: "Dışa aktar",

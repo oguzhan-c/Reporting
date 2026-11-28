@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import type { ReportParameter, ReportParameterOption, ReportParameterValue, ReportParameterValues, ReportScalar } from "./types";
+import { reportDateRangePresets, type ReportParameter, type ReportParameterOption, type ReportParameterValue, type ReportParameterValues, type ReportScalar } from "./types";
 import { turkishViewerLabels, type DocumentViewerLabels } from "./viewer-labels";
 
 export interface ParameterFormProps {
@@ -20,7 +20,7 @@ export function isEmptyValue(value: ReportParameterValue | undefined): boolean {
 /** Zorunlu parametrelerden değeri olmayanlar (varsayılanı olanlar sunucuda dolar). */
 export function missingParameters(parameters: ReportParameter[], values: ReportParameterValues): ReportParameter[] {
   return parameters.filter(
-    (p) => !p.hidden && !p.allowNull && p.defaultValue === undefined && !p.defaultExpression && isEmptyValue(values[p.name]),
+    (p) => !p.hidden && !p.allowNull && p.defaultValue === undefined && !p.defaultExpression && !p.defaultRange && isEmptyValue(values[p.name]),
   );
 }
 
@@ -64,14 +64,16 @@ export function ParameterForm({ parameters, values, onChange, loadOptions, label
         const id = `cr-param-${parameter.name}`;
         const list = parameter.options && parameter.options.length > 0 ? parameter.options : options[parameter.name];
         const value = values[parameter.name];
-        const required = !parameter.allowNull && parameter.defaultValue === undefined && !parameter.defaultExpression;
+        const required = !parameter.allowNull && parameter.defaultValue === undefined && !parameter.defaultExpression && !parameter.defaultRange;
         return (
           <div className="cr-param" key={parameter.name}>
             <label className="cr-label" htmlFor={id} title={parameter.description ?? undefined}>
               {parameter.caption || parameter.name}
               {required && <span className="cr-required" aria-label={labels.required}> *</span>}
             </label>
-            {list && list.length > 0 ? (
+            {parameter.range ? (
+              <RangeInput parameter={parameter} id={id} value={value} disabled={disabled} labels={labels} onChange={(v) => set(parameter.name, v)} />
+            ) : list && list.length > 0 ? (
               parameter.multiValue ? (
                 <div className="cr-param-list" id={id} role="group">
                   {list.map((option) => {
@@ -118,6 +120,92 @@ export function ParameterForm({ parameters, values, onChange, loadOptions, label
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/**
+ * Aralık: tarihte hazır aralık seçimi (Bu ay, Son 30 gün ...) ya da "Özel aralık" ile iki uç. Değer hazır aralığın adı
+ * (sunucu bugüne göre çözer) ya da [başlangıç, bitiş].
+ */
+function RangeInput({
+  parameter,
+  id,
+  value,
+  disabled,
+  labels,
+  onChange,
+}: {
+  parameter: ReportParameter;
+  id: string;
+  value: ReportParameterValue | undefined;
+  disabled?: boolean;
+  labels: DocumentViewerLabels;
+  onChange: (value: ReportParameterValue | undefined) => void;
+}) {
+  const isDate = parameter.type === "Date";
+  const preset = typeof value === "string" ? value : value === undefined && isDate ? (parameter.defaultRange ?? "") : "";
+  const [custom, setCustom] = useState(Array.isArray(value) || (!preset && !isDate));
+  const ends: [string, string] = Array.isArray(value) && value.length === 2 ? [key(value[0]), key(value[1])] : ["", ""];
+  const type = isDate ? "date" : "number";
+  const parse = (text: string): ReportScalar => (isDate ? text : Number.isFinite(Number(text.replace(",", "."))) ? Number(text.replace(",", ".")) : text);
+
+  const setEnd = (index: 0 | 1, text: string) => {
+    const next: [string, string] = [...ends];
+    next[index] = text;
+    onChange(next[0] === "" && next[1] === "" ? undefined : [next[0] === "" ? null : parse(next[0]), next[1] === "" ? null : parse(next[1])]);
+  };
+
+  return (
+    <div className="cr-range" id={id} role="group">
+      {isDate && (
+        <select
+          className="cr-input"
+          disabled={disabled}
+          aria-label={parameter.caption || parameter.name}
+          value={custom ? "__custom" : preset}
+          onChange={(e) => {
+            if (e.target.value === "__custom") {
+              setCustom(true);
+              onChange(undefined);
+            } else {
+              setCustom(false);
+              onChange(e.target.value === "" ? undefined : e.target.value);
+            }
+          }}
+        >
+          {parameter.allowNull && <option value="">{labels.any}</option>}
+          {reportDateRangePresets.map((name) => (
+            <option key={name} value={name}>
+              {labels.rangePresets[name] ?? name}
+            </option>
+          ))}
+          <option value="__custom">{labels.rangeCustom}</option>
+        </select>
+      )}
+      {custom && (
+        <>
+          <input
+            className="cr-input"
+            type={type}
+            disabled={disabled}
+            aria-label={labels.rangeFrom}
+            placeholder={labels.rangeFrom}
+            value={isDate ? ends[0].slice(0, 10) : ends[0]}
+            onChange={(e) => setEnd(0, e.target.value)}
+          />
+          <span className="cr-muted">–</span>
+          <input
+            className="cr-input"
+            type={type}
+            disabled={disabled}
+            aria-label={labels.rangeTo}
+            placeholder={labels.rangeTo}
+            value={isDate ? ends[1].slice(0, 10) : ends[1]}
+            onChange={(e) => setEnd(1, e.target.value)}
+          />
+        </>
+      )}
     </div>
   );
 }
