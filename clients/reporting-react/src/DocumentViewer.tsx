@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { downloadFile, type ReportingClient } from "./client";
 import { missingParameters, ParameterForm } from "./ParameterForm";
+import { parseDrillLink } from "./types";
 import type {
   PrintedDocument,
   PrintedElement,
@@ -28,6 +29,11 @@ export interface DocumentViewerProps {
   onNotify?: (message: string, kind: "success" | "error") => void;
   /** Rapor seçilince (adres çubuğunu güncellemek için). */
   onReportChange?: (name: string) => void;
+  /**
+   * Ayrıntı raporu bağlantısı tıklanınca. true dönerse görüntüleyici bir şey yapmaz; yoksa raporu bu parametrelerle
+   * kendisi açar ve çalıştırır.
+   */
+  onDrillThrough?: (report: string, parameters: Record<string, string>) => boolean | void;
   className?: string;
 }
 
@@ -49,6 +55,7 @@ export function DocumentViewer({
   labels: overrides,
   onNotify,
   onReportChange,
+  onDrillThrough,
   className,
 }: DocumentViewerProps) {
   const labels = useMemo(() => ({ ...turkishViewerLabels, ...overrides }), [overrides]);
@@ -69,6 +76,7 @@ export function DocumentViewer({
   const scroller = useRef<HTMLDivElement | null>(null);
   const runController = useRef<AbortController | null>(null);
   const autoRan = useRef(false);
+  const drillRun = useRef(false); // ayrıntı raporuna geçince autoRun kapalı olsa da çalıştır
 
   const onNotifyRef = useRef(onNotify);
   const onReportChangeRef = useRef(onReportChange);
@@ -135,9 +143,10 @@ export function DocumentViewer({
 
   // Açılışta: zorunlu parametreler doluysa bir kez çalıştır.
   useEffect(() => {
-    if (!autoRun || autoRan.current || !info || info.name !== name) return;
+    if ((!autoRun && !drillRun.current) || autoRan.current || !info || info.name !== name) return;
     if (missingParameters(info.parameters, values).length > 0) return;
     autoRan.current = true;
+    drillRun.current = false;
     run();
   }, [autoRun, info, name, values, run]);
 
@@ -183,6 +192,34 @@ export function DocumentViewer({
     const target = Math.max(0, Math.min(pageCount - 1, index));
     setPage(target);
     scroller.current?.scrollTo({ top: target * (pageHeightPx + GAP), behavior: "smooth" });
+  };
+
+  // Bağlantılar: #çapa aynı belgede atlar, report: ayrıntı raporunu açar (dış adresler <a> ile kendiliğinden).
+  const scrollToPoint = (index: number, y: number) => {
+    const target = Math.max(0, Math.min(pageCount - 1, index));
+    setPage(target);
+    scroller.current?.scrollTo({ top: target * (pageHeightPx + GAP) + y * PT_TO_PX * scale, behavior: "smooth" });
+  };
+
+  const followLink = (link: string) => {
+    if (!printed) return;
+    if (link.startsWith("#")) {
+      const anchor = link.slice(1);
+      for (let i = 0; i < printed.pages.length; i++) {
+        const hit = printed.pages[i].elements.find((e) => e.anchor === anchor);
+        if (hit) return scrollToPoint(i, hit.y);
+      }
+      return;
+    }
+    const drill = parseDrillLink(link);
+    if (!drill) return;
+    if (onDrillThrough?.(drill.report, drill.parameters) === true) return;
+    autoRan.current = false;
+    drillRun.current = true;
+    setPrinted(null);
+    setValues(drill.parameters);
+    setName(drill.report);
+    onReportChangeRef.current?.(drill.report);
   };
 
   const zoomStep = (direction: 1 | -1) => {
@@ -432,6 +469,7 @@ export function DocumentViewer({
               render={Math.abs(i - page) <= 2}
               needle={needle}
               culture={culture}
+              onLink={followLink}
             />
           ))}
       </div>
@@ -453,6 +491,7 @@ function PageView({
   render,
   needle,
   culture,
+  onLink,
 }: {
   page: PrintedPage;
   width: number;
@@ -461,6 +500,7 @@ function PageView({
   render: boolean;
   needle: string;
   culture: string;
+  onLink: (link: string) => void;
 }) {
   const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: GAP };
   const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
@@ -471,9 +511,23 @@ function PageView({
           {page.elements.map((element, i) => (
             <Element key={i} element={element} highlight={needle.length > 0 && element.type === "text" && matches(element, needle, culture)} />
           ))}
+          {page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
         </div>
       )}
     </div>
+  );
+}
+
+/** Bağlantı alanı: öğenin üstünde saydam kutu. Dış adres yeni sekmede, diğerleri görüntüleyicide. */
+function Link({ element, onLink }: { element: PrintedElement; onLink: (link: string) => void }) {
+  const link = element.link!;
+  const style: CSSProperties = { left: `${element.x}pt`, top: `${element.y}pt`, width: `${element.width}pt`, height: `${element.height}pt` };
+  const inner = link.startsWith("#") || link.startsWith("report:");
+  if (!inner && !/^(https?:|mailto:|tel:|ftp:|[^:]*$)/i.test(link)) return null;
+  return inner ? (
+    <button type="button" className="cr-doc-link" style={style} aria-label={link} onClick={() => onLink(link)} />
+  ) : (
+    <a className="cr-doc-link" style={style} href={link} target="_blank" rel="noopener noreferrer" aria-label={link} />
   );
 }
 

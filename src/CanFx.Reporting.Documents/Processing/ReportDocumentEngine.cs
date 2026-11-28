@@ -1,5 +1,6 @@
 // Processing/ReportDocumentEngine.cs: Belge motoru: sıralama, bant örnekleri, ölçme, sayfalama, sayfa bilgisi.
 using System.Globalization;
+using System.Text;
 
 namespace CanFx.Reporting.Documents;
 
@@ -74,6 +75,9 @@ public sealed class ReportDocumentEngine
         CultureInfo target = ReportDocumentLocalization.CultureOf(document, culture, _options.Culture);
         return target.Equals(_options.Culture) ? _options : _options.WithCulture(target);
     }
+
+    /// <summary>Bağlantı güvenli mi (doğrulama için): güvenliyse kendisi, değilse boş.</summary>
+    internal static string? SafeUrlOf(string? url) => Run.SafeUrl(url);
 
     // ================================================================ çalıştırma
 
@@ -154,7 +158,41 @@ public sealed class ReportDocumentEngine
                 Culture = _culture.Name,
                 Parameters = _values,
                 RowCount = rows.Count,
+                Bookmarks = BookmarkTree(pages),
             };
+        }
+
+        /// <summary>Yer imli öğelerden belge haritası: sayfa sırasıyla, düzeyi düşük olanın altına (bölünen öğe bir kez).</summary>
+        private static List<PrintedBookmark> BookmarkTree(List<PrintedPage> pages)
+        {
+            var roots = new List<BookmarkNode>();
+            var open = new List<BookmarkNode>();
+            (string Text, int Level)? previous = null;
+            foreach (PrintedPage page in pages)
+            {
+                foreach (PrintedElement element in page.Elements)
+                {
+                    if (element.Bookmark is not { Length: > 0 } text || element.IsPageBand)
+                        continue;
+                    if (previous == (text, element.BookmarkLevel))
+                        continue; // sayfa sonunda bölünen öğenin ikinci parçası
+                    previous = (text, element.BookmarkLevel);
+                    var node = new BookmarkNode(text, page.Number, element.Y, element.BookmarkLevel);
+                    while (open.Count > 0 && open[^1].Level >= node.Level)
+                        open.RemoveAt(open.Count - 1);
+                    (open.Count > 0 ? open[^1].Children : roots).Add(node);
+                    open.Add(node);
+                }
+            }
+
+            return roots.Select(n => n.ToPrinted()).ToList();
+        }
+
+        private sealed record BookmarkNode(string Text, int Page, double Y, int Level)
+        {
+            public List<BookmarkNode> Children { get; } = [];
+
+            public PrintedBookmark ToPrinted() => new(Text, Page, Y) { Children = Children.Select(c => c.ToPrinted()).ToList() };
         }
 
         /// <summary>
@@ -446,6 +484,12 @@ public sealed class ReportDocumentEngine
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
+            int autoLevel = instance.Kind switch
+            {
+                BandKind.GroupHeader or BandKind.GroupFooter => instance.Level,
+                BandKind.Detail => _document.Groups.Count,
+                _ => 0,
+            };
             var layouts = new List<(CompiledItem Item, double Y, double Height, double DesignBottom, double Delta, ItemLayout Layout)>();
             foreach (CompiledItem item in band.Items)
             {
@@ -482,20 +526,28 @@ public sealed class ReportDocumentEngine
                 double y = layouts[j].Y + shifts[j];
                 double height = band.Band.CanGrow ? layouts[j].Height : Math.Min(layouts[j].Height, layouts[j].Item.DesignHeight);
                 contentBottom = Math.Max(contentBottom, y + height);
+                Navigation? navigation = layouts[j].Item.Navigate(instance.Row, context, autoLevel);
                 if (layouts[j].Layout.Parts is { } parts)
                 {
                     // Çok parçalı öğe (Matrix): parçalar öğenin içinde konumlu; bant büyümüyorsa taşan parçalar atılır.
+                    bool firstPart = true;
                     foreach (PrintedElement part in parts)
                     {
                         if (part.Y + part.Height <= height + 0.01)
-                            elements.Add(part with { X = part.X + layouts[j].Item.X, Y = part.Y + y, RepeatGroup = part.RepeatGroup is null ? null : (j * 1000) + part.RepeatGroup.Value });
+                        {
+                            PrintedElement placed = part with { X = part.X + layouts[j].Item.X, Y = part.Y + y, RepeatGroup = part.RepeatGroup is null ? null : (j * 1000) + part.RepeatGroup.Value };
+                            elements.Add(Leveled(navigation is null ? placed : navigation.Apply(placed, firstPart), autoLevel));
+                            firstPart = false;
+                        }
                     }
 
                     continue;
                 }
 
                 PrintedElement element = layouts[j].Layout.Element! with { Y = y, Height = height };
-                elements.Add(element is PrintedText text && height < layouts[j].Height ? Clip(text) : element);
+                if (element is PrintedText text && height < layouts[j].Height)
+                    element = Clip(text);
+                elements.Add(Leveled(navigation is null ? element : navigation.Apply(element, true), autoLevel));
             }
 
             double bandHeight = band.Height;
@@ -521,6 +573,65 @@ public sealed class ReportDocumentEngine
         {
             int fit = Math.Max(1, (int)Math.Floor((text.Height - (2 * text.Padding) + 0.01) / text.LineHeight));
             return fit >= text.Lines.Count ? text : text with { Lines = text.Lines.Take(fit).ToArray() };
+        }
+
+        /// <summary>Panel içindeki yer imlerinin düzeyi (bandından) burada belli olur.</summary>
+        private static PrintedElement Leveled(PrintedElement element, int autoLevel) =>
+            element.Bookmark is not null && element.BookmarkLevel < 0 ? element with { BookmarkLevel = autoLevel } : element;
+
+        /// <summary>Öğenin bağlantısı, çapası ve yer imi (satıra göre hesaplanmış).</summary>
+        private sealed record Navigation(string? Link, string? Anchor, string? Bookmark, int Level)
+        {
+            /// <summary>Yer imi ve çapa yalnızca ilk parçaya, bağlantı her parçaya.</summary>
+            public PrintedElement Apply(PrintedElement element, bool first) => element with
+            {
+                Link = Link ?? element.Link,
+                Anchor = first ? Anchor ?? element.Anchor : element.Anchor,
+                Bookmark = first ? Bookmark ?? element.Bookmark : element.Bookmark,
+                BookmarkLevel = first && Bookmark is not null ? Level : element.BookmarkLevel,
+            };
+        }
+
+        /// <summary>
+        /// Güvenli bağlantı: http(s), mailto, tel, ftp, göreli adres ya da #çapa; başka şemalar (javascript:, data:) atılır.
+        /// </summary>
+        internal static string? SafeUrl(string? url)
+        {
+            url = url?.Trim();
+            if (string.IsNullOrEmpty(url))
+                return null;
+            if (url[0] == '#')
+                return url.Length > 1 ? url : null;
+            int colon = url.IndexOf(':', StringComparison.Ordinal);
+            int slash = url.IndexOfAny(['/', '?', '#']);
+            if (colon < 0 || (slash >= 0 && slash < colon))
+                return url; // göreli
+            string scheme = url[..colon].ToLowerInvariant();
+            return scheme is "http" or "https" or "mailto" or "tel" or "ftp" ? url : null;
+        }
+
+        /// <summary>Ayrıntı raporu bağlantısı: <c>report:Ad?p=değer&amp;…</c> (değerler değişmez kültürde, URL kodlu).</summary>
+        internal static string DrillLink(string report, IEnumerable<(string Name, object? Value)> parameters)
+        {
+            var link = new StringBuilder("report:").Append(Uri.EscapeDataString(report));
+            char separator = '?';
+            foreach ((string name, object? value) in parameters)
+            {
+                string text = ReportValue.Normalize(value) switch
+                {
+                    null => string.Empty,
+                    DateTime d => d.TimeOfDay == TimeSpan.Zero ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : d.ToString("s", CultureInfo.InvariantCulture),
+                    DateTimeOffset d => d.ToString("o", CultureInfo.InvariantCulture),
+                    DateOnly d => d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                    bool b => b ? "true" : "false",
+                    IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+                    object other => other.ToString() ?? string.Empty,
+                };
+                link.Append(separator).Append(Uri.EscapeDataString(name)).Append('=').Append(Uri.EscapeDataString(text));
+                separator = '&';
+            }
+
+            return link.ToString();
         }
 
         private static bool Overlaps(CompiledItem a, CompiledItem b) => a.X < b.X + b.Width && b.X < a.X + a.Width;
@@ -645,6 +756,10 @@ public sealed class ReportDocumentEngine
             private readonly ReportExpression? _chartSeriesField;
             private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
             private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
+            private readonly TextTemplate? _bookmark;
+            private readonly TextTemplate? _url;
+            private readonly TextTemplate? _anchor;
+            private readonly (string Name, ReportExpression Value)[]? _drill; // ayrıntı raporu parametreleri
 
             // Matrix bir bant örneği için birkaç kez ölçülür (yerleştirme, grup yüksekliği, basma): sonuç satır kümesine göre saklanır.
             private readonly Dictionary<IReadOnlyList<object?[]>, ItemLayout> _matrices = new(ReferenceEqualityComparer.Instance);
@@ -664,6 +779,14 @@ public sealed class ReportDocumentEngine
                     Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
                 _rules = StyleRules.Compile(item.Rules, run._scope.Full, run._document.Styles);
                 _bindings = StyleBindings.Compile(item.Bindings, run._scope.Full, run._document.Styles);
+                if (!string.IsNullOrWhiteSpace(item.Bookmark))
+                    _bookmark = TextTemplate.Parse(item.Bookmark, run._scope.Full);
+                if (!string.IsNullOrWhiteSpace(item.Url))
+                    _url = TextTemplate.Parse(item.Url, run._scope.Full);
+                if (!string.IsNullOrWhiteSpace(item.Anchor))
+                    _anchor = TextTemplate.Parse(item.Anchor, run._scope.Full);
+                if (item.DrillThrough is { Report.Length: > 0 } drill)
+                    _drill = drill.Parameters.Select(p => (p.Key, ReportExpression.Parse(p.Value, run._scope.Full))).ToArray();
                 if (item is TextItem text)
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
@@ -740,12 +863,30 @@ public sealed class ReportDocumentEngine
                 || _checked?.UsesPageInfo == true
                 || _indicator?.UsesPageInfo == true
                 || _target?.UsesPageInfo == true
+                || _bookmark?.UsesPageInfo == true
+                || _url?.UsesPageInfo == true
+                || _anchor?.UsesPageInfo == true
+                || _drill?.Any(d => d.Value.UsesPageInfo) == true
                 || _children?.Any(c => c.UsesPageInfo || c.Visible?.UsesPageInfo == true) == true
                 || StyleRules.UsesPageInfo(_rules)
                 || _rowRules?.Any(StyleRules.UsesPageInfo) == true
                 || _cellRules?.Any(r => r.Any(StyleRules.UsesPageInfo)) == true
                 || _rowBindings?.Any(b => b?.UsesPageInfo == true) == true
                 || _cellBindings?.Any(r => r.Any(b => b?.UsesPageInfo == true)) == true;
+
+            /// <summary>Bağlantı, çapa ve yer imi; hiçbiri tanımlı değilse boş.</summary>
+            public Navigation? Navigate(object?[] row, ReportEvaluationContext context, int autoLevel)
+            {
+                if (_bookmark is null && _url is null && _anchor is null && _drill is null)
+                    return null;
+                string? Text(TextTemplate? template) =>
+                    template?.Evaluate(row, context, (v, f) => _run.Format(v, f)) is { Length: > 0 } value ? value.Trim() : null;
+
+                string? link = _drill is not null
+                    ? DrillLink(_item.DrillThrough!.Report, _drill.Select(d => (d.Name, d.Value.Evaluate(row, context))))
+                    : SafeUrl(Text(_url));
+                return new Navigation(link, Text(_anchor), Text(_bookmark), _item.BookmarkLevel ?? autoLevel);
+            }
 
             public ItemLayout Layout(object?[] row, ReportEvaluationContext context)
             {
@@ -887,14 +1028,21 @@ public sealed class ReportDocumentEngine
                     if (child.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(row, context)))
                         continue;
                     ItemLayout layout = child.Layout(row, context);
+                    Navigation? navigation = child.Navigate(row, context, -1); // düzey bandda belirlenir
                     if (layout.Parts is { } childParts)
                     {
+                        bool firstPart = true;
                         foreach (PrintedElement part in childParts)
-                            inner.Add(part with { X = part.X + child.X, Y = part.Y + child.Y });
+                        {
+                            PrintedElement placed = part with { X = part.X + child.X, Y = part.Y + child.Y };
+                            inner.Add(navigation is null ? placed : navigation.Apply(placed, firstPart));
+                            firstPart = false;
+                        }
                     }
                     else
                     {
-                        inner.Add(layout.Element! with { Height = layout.Height });
+                        PrintedElement placed = layout.Element! with { Height = layout.Height };
+                        inner.Add(navigation is null ? placed : navigation.Apply(placed, true));
                     }
 
                     bottom = Math.Max(bottom, child.Y + layout.Height);

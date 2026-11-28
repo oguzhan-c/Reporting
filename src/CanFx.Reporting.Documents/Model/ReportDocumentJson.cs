@@ -173,6 +173,20 @@ public static class ReportDocumentJson
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
                 CheckBindings(owner, item.Bindings, scope.Full);
                 CheckRules(owner, item.Rules, pageBand ? scope.Full : scope.Aggregates);
+                CheckTemplate($"{owner}.Bookmark", item.Bookmark);
+                CheckTemplate($"{owner}.Anchor", item.Anchor);
+                if (CheckTemplate($"{owner}.Url", item.Url) is { IsConstant: true }
+                    && ReportDocumentEngine.SafeUrlOf(item.Url!.Replace("{{", "{", StringComparison.Ordinal).Replace("}}", "}", StringComparison.Ordinal)) is null)
+                    errors.Add(ReportText.Format("{0}: bağlantı http(s), mailto, tel, ftp, göreli adres ya da #ad olmalı.", $"{owner}.Url"));
+                if (item.BookmarkLevel < 0)
+                    errors.Add(ReportText.Format("{0}: BookmarkLevel negatif olamaz.", owner));
+                if (item.DrillThrough is { } drill)
+                {
+                    if (string.IsNullOrWhiteSpace(drill.Report))
+                        errors.Add(ReportText.Format("{0}: ayrıntı raporunun adı boş.", $"{owner}.DrillThrough"));
+                    foreach ((string parameter, string value) in drill.Parameters)
+                        Check($"{owner}.DrillThrough.Parameters[{parameter}]", value, scope.Full);
+                }
 
                 if (item is TextItem text)
                 {
@@ -519,6 +533,21 @@ public static class ReportDocumentJson
                     errors.Add(ReportText.Format("{0}: '{1}' bağlanabilir bir özellik değil ({2}).", owner, key, string.Join(", ", StyleBindings.Keys)));
                 else
                     Check($"{owner}.Bindings[{key}]", expression, expressionScope);
+            }
+        }
+
+        TextTemplate? CheckTemplate(string owner, string? text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+                return null;
+            try
+            {
+                return TextTemplate.Parse(text, scope.Full);
+            }
+            catch (ReportDefinitionException ex)
+            {
+                errors.Add($"{owner}: {ex.Message}");
+                return null;
             }
         }
 

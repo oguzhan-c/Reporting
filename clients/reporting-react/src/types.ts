@@ -338,6 +338,10 @@ interface PrintedBox {
   y: number;
   width: number;
   height: number;
+  /** Bağlantı: https://…, mailto:…, #çapa ya da report:Ad?p=değer (ayrıntı raporu). */
+  link?: string | null;
+  /** Çapa adı (#ad bağlantılarının hedefi). */
+  anchor?: string | null;
 }
 
 /** Metin kutusu (pt; satırlar sunucuda kaydırılmış). */
@@ -416,6 +420,34 @@ export interface PrintedDocument {
   culture?: string | null;
   parameters?: Record<string, unknown> | null;
   rowCount: number;
+  /** Belge haritası (yer imleri, iç içe). */
+  bookmarks?: PrintedBookmark[];
+}
+
+/** Belge haritasındaki yer imi: sayfa (1'den) ve sayfadaki üst konum (pt). */
+export interface PrintedBookmark {
+  text: string;
+  page: number;
+  y: number;
+  children: PrintedBookmark[];
+}
+
+/** Ayrıntı raporu bağlantısını çözer: report:Ad?p=değer → ad ve parametreler; başka bağlantıda null. */
+export function parseDrillLink(link: string): { report: string; parameters: Record<string, string> } | null {
+  if (!link.startsWith("report:")) return null;
+  const rest = link.slice("report:".length);
+  const at = rest.indexOf("?");
+  const report = decodeURIComponent(at < 0 ? rest : rest.slice(0, at));
+  const parameters: Record<string, string> = {};
+  if (at >= 0) {
+    for (const pair of rest.slice(at + 1).split("&")) {
+      if (!pair) continue;
+      const eq = pair.indexOf("=");
+      const key = decodeURIComponent(eq < 0 ? pair : pair.slice(0, eq));
+      parameters[key] = eq < 0 ? "" : decodeURIComponent(pair.slice(eq + 1));
+    }
+  }
+  return report ? { report, parameters } : null;
 }
 
 // ---------------------------------------------------------------------- arka plan işleri

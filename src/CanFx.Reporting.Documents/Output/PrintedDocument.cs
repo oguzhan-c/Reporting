@@ -22,6 +22,18 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
 
     /// <summary>Veriden kaç satır basıldı.</summary>
     public int RowCount { get; init; }
+
+    /// <summary>Belge haritası: yer imleri (<see cref="ReportItem.Bookmark"/>), iç içe.</summary>
+    public IReadOnlyList<PrintedBookmark> Bookmarks { get; init; } = [];
+}
+
+/// <summary>Belge haritasındaki yer imi.</summary>
+/// <param name="Text">Görünen metin.</param>
+/// <param name="Page">Sayfa numarası (1'den).</param>
+/// <param name="Y">Sayfadaki üst konum (pt).</param>
+public sealed record PrintedBookmark(string Text, int Page, double Y)
+{
+    public IReadOnlyList<PrintedBookmark> Children { get; init; } = [];
 }
 
 /// <param name="Number">Sayfa numarası (1'den).</param>
@@ -57,6 +69,19 @@ public abstract record PrintedElement(double X, double Y, double Width, double H
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool IsDecoration { get; init; }
+
+    /// <summary>Bağlantı: <c>https://…</c>, <c>mailto:…</c>, <c>#çapa</c> ya da <c>report:Ad?p=değer</c> (ayrıntı raporu).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Link { get; init; }
+
+    /// <summary>Çapa adı (<c>#ad</c> bağlantılarının hedefi).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Anchor { get; init; }
+
+    /// <summary>Yer imi metni (belge haritası <see cref="PrintedDocument.Bookmarks"/> bundan kurulur).</summary>
+    internal string? Bookmark { get; init; }
+
+    internal int BookmarkLevel { get; init; }
 }
 
 /// <summary>Metin kutusu: satırlar kaydırılmış olarak gelir.</summary>

@@ -70,16 +70,37 @@ public static class ReportDocumentExporter
             .Append("body{margin:0;background:#e9eaee;font-family:Helvetica,Arial,sans-serif}")
             .Append(".cfx-page{position:relative;overflow:hidden;background:#fff;margin:16pt auto;box-shadow:0 1pt 4pt rgba(0,0,0,.25)}")
             .Append(".cfx-page>div{position:absolute;box-sizing:border-box;overflow:hidden;white-space:pre}")
-            .Append("@media print{body{background:#fff}.cfx-page{margin:0;box-shadow:none;page-break-after:always}}");
+            .Append(".cfx-page>a,.cfx-page>span{position:absolute;display:block}")
+            .Append(".cfx-map{max-width:640pt;margin:16pt auto;padding:8pt 16pt;background:#fff;font-size:10pt}.cfx-map ul{margin:0;padding-left:14pt;list-style:none}.cfx-map a{color:#1a4f9c;text-decoration:none}")
+            .Append("@media print{body{background:#fff}.cfx-page{margin:0;box-shadow:none;page-break-after:always}.cfx-map{display:none}}");
         if (fonts is not null)
             AppendFontFaces(html, document, fonts);
         html.Append("</style></head><body>");
 
+        // Belge haritası: yer imleri iç içe liste; her biri sayfadaki konumuna (cfx-b{n}) atlar.
+        var marks = new List<(PrintedBookmark Mark, int Index)>();
+        if (document.Bookmarks.Count > 0)
+        {
+            html.Append("<nav class=\"cfx-map\">");
+            AppendBookmarks(html, document.Bookmarks, marks);
+            html.Append("</nav>");
+        }
+
         foreach (PrintedPage page in document.Pages)
         {
-            html.Append(CultureInfo.InvariantCulture, $"<div class=\"cfx-page\" data-page=\"{page.Number}\" style=\"width:{N(document.PageWidth)}pt;height:{N(document.PageHeight)}pt\">");
+            html.Append(CultureInfo.InvariantCulture, $"<div class=\"cfx-page\" id=\"cfx-p{page.Number}\" data-page=\"{page.Number}\" style=\"width:{N(document.PageWidth)}pt;height:{N(document.PageHeight)}pt\">");
+            foreach ((PrintedBookmark mark, int index) in marks.Where(m => m.Mark.Page == page.Number))
+                html.Append(CultureInfo.InvariantCulture, $"<span id=\"cfx-b{index}\" style=\"left:0;top:{N(mark.Y)}pt\"></span>");
             foreach (PrintedElement element in page.Elements)
+            {
+                if (element.Anchor is { Length: > 0 } anchor)
+                    html.Append("<span id=\"").Append(AnchorId(anchor)).Append(CultureInfo.InvariantCulture, $"\" style=\"left:{N(element.X)}pt;top:{N(element.Y)}pt\"></span>");
                 AppendElement(html, element);
+            }
+
+            // Bağlantılar öğelerin üstünde, saydam kutular.
+            foreach (PrintedElement element in page.Elements.Where(e => e.Link is { Length: > 0 }))
+                AppendLink(html, element);
             html.Append("</div>");
         }
 
@@ -185,6 +206,42 @@ public static class ReportDocumentExporter
         }
     }
 
+    private static void AppendBookmarks(StringBuilder html, IReadOnlyList<PrintedBookmark> bookmarks, List<(PrintedBookmark, int)> marks)
+    {
+        html.Append("<ul>");
+        foreach (PrintedBookmark mark in bookmarks)
+        {
+            int index = marks.Count;
+            marks.Add((mark, index));
+            html.Append(CultureInfo.InvariantCulture, $"<li><a href=\"#cfx-b{index}\">").Append(WebUtility.HtmlEncode(mark.Text)).Append("</a>");
+            if (mark.Children.Count > 0)
+                AppendBookmarks(html, mark.Children, marks);
+            html.Append("</li>");
+        }
+
+        html.Append("</ul>");
+    }
+
+    private static void AppendLink(StringBuilder html, PrintedElement element)
+    {
+        string link = element.Link!;
+        string box = $"left:{N(element.X)}pt;top:{N(element.Y)}pt;width:{N(element.Width)}pt;height:{N(element.Height)}pt";
+        if (link.StartsWith("report:", StringComparison.Ordinal))
+        {
+            // Ayrıntı raporu: sayfayı barındıran uygulama data-report'u yakalar.
+            html.Append("<a data-report=\"").Append(WebUtility.HtmlEncode(link)).Append("\" style=\"").Append(box).Append(";cursor:pointer\"></a>");
+            return;
+        }
+
+        string href = link[0] == '#' ? "#" + AnchorId(link[1..]) : link;
+        html.Append("<a href=\"").Append(WebUtility.HtmlEncode(href)).Append('"')
+            .Append(link[0] == '#' ? string.Empty : " target=\"_blank\" rel=\"noopener noreferrer\"")
+            .Append(" style=\"").Append(box).Append("\"></a>");
+    }
+
+    /// <summary>Çapa adından HTML kimliği (bağlantı ve hedef aynı yoldan).</summary>
+    private static string AnchorId(string anchor) => "cfx-a-" + Uri.EscapeDataString(anchor).Replace('%', '_');
+
     /// <summary>Kullanılan kesimler (aile, kalın, eğik) @font-face olarak: dosya base64.</summary>
     private static void AppendFontFaces(StringBuilder html, PrintedDocument document, ReportFontCollection fonts)
     {
@@ -229,17 +286,51 @@ public static class ReportDocumentExporter
         var embedded = new PdfFonts(fonts ?? ReportFontCollection.None);
         var images = new PdfImages();
         var pages = new List<string>(document.Pages.Count);
+        var links = new List<List<PdfLink>>(document.Pages.Count);
+
+        // Çapalar: ad → ilk göründüğü sayfa ve konum.
+        var anchors = new Dictionary<string, (int Page, double Y)>(StringComparer.Ordinal);
+        for (int i = 0; i < document.Pages.Count; i++)
+        {
+            foreach (PrintedElement element in document.Pages[i].Elements)
+            {
+                if (element.Anchor is { Length: > 0 } anchor)
+                    anchors.TryAdd(anchor, (i, element.Y));
+            }
+        }
+
         foreach (PrintedPage page in document.Pages)
         {
             var content = new StringBuilder();
+            var pageLinks = new List<PdfLink>();
             foreach (PrintedElement element in page.Elements)
+            {
                 PdfElement(content, element, document.PageHeight, embedded, images);
+                if (element.Link is not { Length: > 0 } link || link.StartsWith("report:", StringComparison.Ordinal))
+                    continue; // ayrıntı raporu PDF'te yok
+                double x1 = element.X, y1 = document.PageHeight - element.Y - element.Height, x2 = element.X + element.Width, y2 = document.PageHeight - element.Y;
+                if (link[0] == '#')
+                {
+                    if (anchors.TryGetValue(link[1..], out (int Page, double Y) target))
+                        pageLinks.Add(new PdfLink(x1, y1, x2, y2, null, target.Page, document.PageHeight - target.Y));
+                }
+                else
+                {
+                    pageLinks.Add(new PdfLink(x1, y1, x2, y2, link, 0, 0));
+                }
+            }
+
             pages.Add(content.ToString());
+            links.Add(pageLinks);
         }
 
         if (pages.Count == 0)
+        {
             pages.Add(string.Empty);
-        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images);
+            links.Add([]);
+        }
+
+        return PdfFile(pages, links, document.Bookmarks, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images);
     }
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
@@ -427,8 +518,30 @@ public static class ReportDocumentExporter
         return builder.Append(')').ToString();
     }
 
+    /// <summary>Bağlantı alanı (PDF koordinatı): adres ya da belgedeki hedef (sayfa sırası, üst konum).</summary>
+    private sealed record PdfLink(double X1, double Y1, double X2, double Y2, string? Uri, int Page, double Top);
+
+    /// <summary>PDF adresi: ASCII dışı karakterler yüzde kodlu, parantez ve ters bölü kaçışlı.</summary>
+    private static string PdfUri(string uri)
+    {
+        var builder = new StringBuilder("(");
+        foreach (byte b in Encoding.UTF8.GetBytes(uri))
+        {
+            if (b is < 0x21 or > 0x7E)
+                builder.Append('%').Append(b.ToString("X2", CultureInfo.InvariantCulture));
+            else if (b is (byte)'(' or (byte)')' or (byte)'\\')
+                builder.Append('\\').Append((char)b);
+            else
+                builder.Append((char)b);
+        }
+
+        return builder.Append(')').ToString();
+    }
+
     /// <summary>Nesneler, çapraz başvuru tablosu ve trailer.</summary>
-    private static byte[] PdfFile(List<string> pages, double width, double height, string title, DateTimeOffset created, PdfFonts embedded, PdfImages images)
+    private static byte[] PdfFile(
+        List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, double width, double height, string title,
+        DateTimeOffset created, PdfFonts embedded, PdfImages images)
     {
         using var output = new MemoryStream();
         var offsets = new List<long> { 0 };
@@ -472,7 +585,11 @@ public static class ReportDocumentExporter
         int firstPage = firstImage + images.Used.Sum(i => i.Mask is null ? 1 : 2);
         string kids = string.Join(' ', Enumerable.Range(0, pages.Count).Select(i => $"{firstPage + (i * 2)} 0 R"));
 
-        Object(catalog, $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
+        int firstOutline = firstPage + (pages.Count * 2); // anahat kökü, sonra yer imleri (önce-kök sırasıyla)
+        string PageRef(int index) => $"{firstPage + (Math.Clamp(index, 0, pages.Count - 1) * 2)} 0 R";
+        Object(catalog, bookmarks.Count > 0
+            ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R /PageMode /UseOutlines >>"
+            : $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
         Object(pagesObject, $"<< /Type /Pages /Kids [{kids}] /Count {pages.Count} >>");
         Object(info, $"<< /Title {TextString(title)} /Producer (CanFx.Reporting) /CreationDate (D:{created.UtcDateTime:yyyyMMddHHmmss}Z) >>");
         for (int f = 0; f < fonts.Length; f++)
@@ -506,8 +623,60 @@ public static class ReportDocumentExporter
         for (int i = 0; i < pages.Count; i++)
         {
             int page = firstPage + (i * 2);
-            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >> /Contents {page + 1} 0 R >>");
+            var annots = new StringBuilder();
+            foreach (PdfLink link in links[i])
+            {
+                annots.Append(CultureInfo.InvariantCulture, $"<< /Type /Annot /Subtype /Link /Rect [{N(link.X1)} {N(link.Y1)} {N(link.X2)} {N(link.Y2)}] /Border [0 0 0] ");
+                annots.Append(link.Uri is { } uri
+                    ? $"/A << /S /URI /URI {PdfUri(uri)} >> >> "
+                    : $"/Dest [{PageRef(link.Page)} /XYZ 0 {N(link.Top)} null] >> ");
+            }
+
+            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >>{(annots.Length > 0 ? $" /Annots [{annots}]" : string.Empty)} /Contents {page + 1} 0 R >>");
             Stream(page + 1, Compress(Encoding.Latin1.GetBytes(pages[i])));
+        }
+
+        if (bookmarks.Count > 0)
+        {
+            // Anahat: her yer imine bir nesne; kardeşler Prev / Next, alt öğeler First / Last, Count açık alt öğe sayısı.
+            int nextOutline = firstOutline + 1;
+            int Total(IReadOnlyList<PrintedBookmark> list) => list.Sum(b => 1 + Total(b.Children));
+
+            (int First, int Last) Outline(IReadOnlyList<PrintedBookmark> list, int parent)
+            {
+                int[] numbers = new int[list.Count];
+                for (int k = 0; k < list.Count; k++)
+                {
+                    numbers[k] = nextOutline;
+                    nextOutline += 1 + Total(list[k].Children);
+                }
+
+                for (int k = 0; k < list.Count; k++)
+                {
+                    PrintedBookmark mark = list[k];
+                    var body = new StringBuilder($"<< /Title {TextString(mark.Text)} /Parent {parent} 0 R");
+                    if (k > 0)
+                        body.Append(CultureInfo.InvariantCulture, $" /Prev {numbers[k - 1]} 0 R");
+                    if (k < list.Count - 1)
+                        body.Append(CultureInfo.InvariantCulture, $" /Next {numbers[k + 1]} 0 R");
+                    if (mark.Children.Count > 0)
+                    {
+                        int saved = nextOutline;
+                        nextOutline = numbers[k] + 1;
+                        (int first, int last) = Outline(mark.Children, numbers[k]);
+                        nextOutline = saved;
+                        body.Append(CultureInfo.InvariantCulture, $" /First {first} 0 R /Last {last} 0 R /Count {Total(mark.Children)}");
+                    }
+
+                    body.Append(CultureInfo.InvariantCulture, $" /Dest [{PageRef(mark.Page - 1)} /XYZ 0 {N(height - mark.Y)} null] >>");
+                    Object(numbers[k], body.ToString());
+                }
+
+                return (numbers[0], numbers[^1]);
+            }
+
+            (int top, int bottom) = Outline(bookmarks, firstOutline);
+            Object(firstOutline, $"<< /Type /Outlines /First {top} 0 R /Last {bottom} 0 R /Count {Total(bookmarks)} >>");
         }
 
         long xref = output.Position;

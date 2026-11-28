@@ -537,6 +537,43 @@ public abstract record ReportItem
     /// Çizgide Color ve BorderWidth (kalınlık), dikdörtgende Background (Fill), BorderColor ve BorderWidth kullanılır.
     /// </summary>
     public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Yer imi (DevExpress'teki Bookmark) şablonu, ör. <c>{[customer]}</c>: belge haritasında görünen metin. PDF'te anahat
+    /// (outline), HTML'de içindekiler, görüntüleyicide atlama olur. Boş sonuç yer imi üretmez.
+    /// </summary>
+    public string? Bookmark { get; init; }
+
+    /// <summary>
+    /// Yer iminin düzeyi (0 en dış). Boşsa bandından: grup başlığı / altlığı grubun düzeyi, detay bandı grup sayısı, diğer
+    /// bantlar 0. Bir yer imi kendinden önceki daha düşük düzeyli yer iminin altına girer.
+    /// </summary>
+    public int? BookmarkLevel { get; init; }
+
+    /// <summary>
+    /// Bağlantı (DevExpress'teki NavigateUrl) şablonu: <c>https://…</c>, <c>mailto:…</c>, <c>tel:…</c>, göreli adres ya da
+    /// <c>#ad</c> (<see cref="Anchor"/> ile adlandırılmış öğeye atlar). Başka şemalar (javascript: gibi) yok sayılır.
+    /// </summary>
+    public string? Url { get; init; }
+
+    /// <summary>Çapa adı şablonu: <c>#ad</c> bağlantılarının hedefi (ör. <c>musteri-{[id]}</c>).</summary>
+    public string? Anchor { get; init; }
+
+    /// <summary>
+    /// Ayrıntı raporu (drill-through): tıklanınca başka rapor, satırdan hesaplanan parametrelerle açılır. Görüntüleyicide ve
+    /// HTML'de (<c>data-report</c>) çalışır; PDF'te bağlantı yoktur. <see cref="Url"/> ile birlikte verilirse bu kazanır.
+    /// </summary>
+    public ReportDrillThrough? DrillThrough { get; init; }
+}
+
+/// <summary>Ayrıntı raporuna geçiş: açılacak rapor ve parametreleri.</summary>
+public sealed record ReportDrillThrough
+{
+    /// <summary>Açılacak raporun adı.</summary>
+    public string Report { get; init; } = string.Empty;
+
+    /// <summary>Parametre adı → ifade (ana raporun satırından; ör. <c>"customerId": "[id]"</c>).</summary>
+    public Dictionary<string, string> Parameters { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Biçimlendirme kuralı: <see cref="Condition"/> doğruysa <see cref="Style"/> uygulanır.</summary>

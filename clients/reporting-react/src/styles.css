@@ -740,6 +740,18 @@ textarea.cr-input {
 
 .cr-doc-match { box-shadow: inset 0 0 0 9999px var(--cr-match); }
 
+.cr-doc-link {
+  position: absolute;
+  display: block;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+
+.cr-doc-link:hover,
+.cr-doc-link:focus-visible { background: rgba(26, 79, 156, 0.08); outline: 1px solid rgba(26, 79, 156, 0.4); }
+
 /* ---------------------------------------------------------------- gösterge paneli */
 
 .cr-dashboard-title { font-size: 16px; }
