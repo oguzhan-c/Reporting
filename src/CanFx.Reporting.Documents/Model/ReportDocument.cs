@@ -340,7 +340,8 @@ public sealed record ReportBand
 
     /// <summary>
     /// Çok sütunlu detay (DevExpress'teki MultiColumn; etiket, kartvizit): detay bandı bu kadar sütuna dizilir. Yalnızca
-    /// detay bandında ve sayfalı çıktıda; öğeler sütun genişliğine göre yerleştirilir. 1: tek sütun.
+    /// detay bandında; öğeler sütun genişliğine göre yerleştirilir. Alt raporda (sayfa yok) her zaman soldan sağa dizilir;
+    /// detay raporunda ana raporla birlikte sayfalanır. 1: tek sütun.
     /// </summary>
     public int ColumnCount { get; init; } = 1;
 

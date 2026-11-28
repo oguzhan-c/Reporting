@@ -168,13 +168,26 @@ public sealed class ReportDocumentEngine
             var parts = new List<PrintedElement>();
             double y = 0;
             int groups = 0;
+
+            // Çok sütunlu detay: alt raporda sayfa yok, satır satır (soldan sağa) dizilir; satırın en yüksek bandı kadar inilir.
+            Instance? columnRun = null;
+            int column = 0;
+            double rowHeight = 0;
             foreach (Instance instance in Instances(rows))
             {
+                bool columned = instance is { IsDetailRow: true, Band.Columns: > 1 };
+                if (columnRun is not null && (!columned || !ReferenceEquals(columnRun.Band, instance.Band) || !ReferenceEquals(columnRun.Rows, instance.Rows)))
+                {
+                    y += column > 0 ? rowHeight : 0;
+                    (columnRun, column, rowHeight) = (null, 0, 0);
+                }
+
                 if (instance.Band is null)
                     continue;
                 Measured measured = Measure(instance, new ReportEvaluationContext { TimeProvider = _options.TimeProvider, Rows = instance.Rows });
                 if (measured.IsHidden)
                     continue;
+                double x = columned ? column * instance.Band.ColumnStep : 0;
 
                 var ids = new Dictionary<int, int>();
                 foreach (PrintedElement element in measured.Elements)
@@ -187,12 +200,27 @@ public sealed class ReportDocumentEngine
                         group = id;
                     }
 
-                    parts.Add(element with { Y = element.Y + y, RepeatGroup = group });
+                    parts.Add(element with { X = element.X + x, Y = element.Y + y, RepeatGroup = group });
+                }
+
+                if (columned)
+                {
+                    columnRun = instance;
+                    rowHeight = Math.Max(rowHeight, measured.Height);
+                    if (++column == instance.Band.Columns)
+                    {
+                        y += rowHeight;
+                        (column, rowHeight) = (0, 0);
+                    }
+
+                    continue;
                 }
 
                 y += measured.Height;
             }
 
+            if (column > 0)
+                y += rowHeight;
             return (parts, y);
         }
 
@@ -249,7 +277,7 @@ public sealed class ReportDocumentEngine
                 {
                     list.Add(child switch
                     {
-                        { IsDetailRow: true } => child with { IsDetailRow = false },
+                        { IsDetailRow: true } => child with { CountsOnPage = false },
                         { Kind: BandKind.ReportHeader or BandKind.ReportFooter } => child with { Kind = BandKind.Detail },
                         _ => child,
                     });
@@ -1068,6 +1096,9 @@ public sealed class ReportDocumentEngine
 
             public bool IsDetailRow { get; init; }
 
+            /// <summary>Detay satırı sayfa toplamlarına girer mi (detay raporunun satırları girmez: alanları başka).</summary>
+            public bool CountsOnPage { get; init; } = true;
+
             /// <summary>Detay satırının sırası (1'den; <c>RowNumber()</c>).</summary>
             public int RowNumber { get; init; }
 
@@ -1385,7 +1416,8 @@ public sealed class ReportDocumentEngine
             {
                 _page.Bands.Add((instance, y, null, x));
                 _page.HasBody = true;
-                _page.Rows.Add(instance.Row);
+                if (instance.CountsOnPage)
+                    _page.Rows.Add(instance.Row);
             }
 
             private void PutPart(Instance instance, double height, Slice? slice)
@@ -1394,7 +1426,7 @@ public sealed class ReportDocumentEngine
                 _page.Y += height;
                 if (instance.Kind != BandKind.ReportHeader)
                     _page.HasBody = true;
-                if (instance.IsDetailRow && (slice is null || slice.Index == 0))
+                if (instance is { IsDetailRow: true, CountsOnPage: true } && (slice is null || slice.Index == 0))
                     _page.Rows.Add(instance.Row); // bölünen satır başladığı sayfanın toplamına girer
             }
 

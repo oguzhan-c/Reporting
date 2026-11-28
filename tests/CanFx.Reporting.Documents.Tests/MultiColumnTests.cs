@@ -82,6 +82,55 @@ public sealed class MultiColumnTests
     }
 
     [Fact]
+    public void Subreport_detail_is_laid_out_in_columns()
+    {
+        var sub = new ReportDocument { DataSource = "items", Detail = Detail(ColumnDirection.AcrossThenDown) };
+        var document = new ReportDocument
+        {
+            ReportHeader = new ReportBand { Height = 40, Items = [new SubreportItem { Report = sub, Width = 180, Height = 10 }] },
+        };
+        var sources = new ReportDocumentSources { Data = { ["items"] = ReportDataSet.From(Sales(3)) } };
+
+        PrintedDocument printed = new ReportDocumentEngine(new ReportEngineOptions { Culture = CultureInfo.GetCultureInfo("tr-TR") })
+            .Render(document, ReportDataSet.From(Sales(1)), sources: sources);
+        List<PrintedText> texts = Texts(Assert.Single(printed.Pages));
+
+        Assert.Equal(3, texts.Count);
+        Assert.Equal(texts[0].Y, texts[1].Y, 3); // aynı satır
+        Assert.True(texts[1].X > texts[0].X + 1);
+        Assert.Equal(texts[0].X, texts[2].X, 3); // alt satırın ilk sütunu
+        Assert.Equal(texts[0].Y + TextLayout.Millimeters(10), texts[2].Y, 3);
+    }
+
+    [Fact]
+    public void Detail_report_rows_use_columns()
+    {
+        var document = new ReportDocument
+        {
+            Detail = new ReportBand { Height = 6, Items = [new TextItem { Text = "{[category]}", Width = 40 }] },
+            DetailReports =
+            {
+                new DetailReportBand
+                {
+                    ParentKey = "[category]",
+                    ChildKey = "[category]",
+                    Report = new ReportDocument { DataSource = "items", Detail = Detail(ColumnDirection.AcrossThenDown) },
+                },
+            },
+            PageFooter = new ReportBand { Height = 6, Items = [new TextItem { Text = "{Count()}", Width = 20 }] },
+        };
+        var sources = new ReportDocumentSources { Data = { ["items"] = ReportDataSet.From(Sales(2)) } };
+
+        PrintedDocument printed = new ReportDocumentEngine(new ReportEngineOptions { Culture = CultureInfo.GetCultureInfo("tr-TR") })
+            .Render(document, ReportDataSet.From(Sales(1)), sources: sources);
+        List<PrintedText> texts = Texts(Assert.Single(printed.Pages));
+
+        Assert.Equal(["A", "p1", "p2", "1"], texts.Select(t => string.Join(" ", t.Lines)));
+        Assert.Equal(texts[1].Y, texts[2].Y, 3); // iki alt satır yan yana
+        Assert.True(texts[2].X > texts[1].X + 1);
+    }
+
+    [Fact]
     public void Validate_rejects_columns_outside_detail_and_too_wide()
     {
         var document = new ReportDocument
