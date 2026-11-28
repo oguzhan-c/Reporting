@@ -484,6 +484,25 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
           }}
         />
       );
+    case "image": {
+      // Yalnızca bilinen görüntü tipleri (data: URI'ye başka içerik girmesin).
+      if (!element.data || !/^image\/(png|jpeg|gif|bmp)$/.test(element.contentType)) return null;
+      return (
+        <div className="cr-doc-shape" style={{ ...box, overflow: "hidden" }}>
+          <img
+            alt=""
+            src={`data:${element.contentType};base64,${element.data}`}
+            style={{
+              position: "absolute",
+              left: `${element.imageX}pt`,
+              top: `${element.imageY}pt`,
+              width: `${element.imageWidth}pt`,
+              height: `${element.imageHeight}pt`,
+            }}
+          />
+        </div>
+      );
+    }
     case "path": {
       if (element.points.length < 2) return null;
       const d = element.points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ") + (element.closed ? " Z" : "");

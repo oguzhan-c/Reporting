@@ -145,6 +145,12 @@ public static class ReportDocumentExporter
                 html.Append("/></svg>");
                 break;
 
+            case PrintedImage picture when picture.Data.Length > 0:
+                html.Append("<div style=\"").Append(box).Append("\"><img alt=\"\" src=\"data:").Append(WebUtility.HtmlEncode(picture.ContentType)).Append(";base64,")
+                    .Append(Convert.ToBase64String(picture.Data))
+                    .Append(CultureInfo.InvariantCulture, $"\" style=\"position:absolute;left:{N(picture.ImageX)}pt;top:{N(picture.ImageY)}pt;width:{N(picture.ImageWidth)}pt;height:{N(picture.ImageHeight)}pt\"></div>");
+                break;
+
             case PrintedRectangle rectangle:
                 html.Append("<div style=\"").Append(box);
                 if (rectangle.Fill is { } fill)
@@ -198,21 +204,22 @@ public static class ReportDocumentExporter
     {
         ArgumentNullException.ThrowIfNull(document);
         var embedded = new PdfFonts(fonts ?? ReportFontCollection.None);
+        var images = new PdfImages();
         var pages = new List<string>(document.Pages.Count);
         foreach (PrintedPage page in document.Pages)
         {
             var content = new StringBuilder();
             foreach (PrintedElement element in page.Elements)
-                PdfElement(content, element, document.PageHeight, embedded);
+                PdfElement(content, element, document.PageHeight, embedded, images);
             pages.Add(content.ToString());
         }
 
         if (pages.Count == 0)
             pages.Add(string.Empty);
-        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded);
+        return PdfFile(pages, document.PageWidth, document.PageHeight, TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images);
     }
 
-    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts)
+    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
     {
         // PDF'te başlangıç sol alt köşe: y = sayfa yüksekliği - üstten uzaklık.
         double Flip(double y) => pageHeight - y;
@@ -249,6 +256,12 @@ public static class ReportDocumentExporter
                 pdf.Append(d).Append(filled && stroked ? "B" : filled ? "f" : "S").Append(" Q\n");
                 break;
             }
+
+            case PrintedImage picture when images.For(picture) is { } image:
+                // Kutuya kesilir; birim kare görüntü cm ile çizim dikdörtgenine ölçeklenir.
+                pdf.Append(CultureInfo.InvariantCulture, $"q {N(picture.X)} {N(Flip(picture.Y + picture.Height))} {N(picture.Width)} {N(picture.Height)} re W n ")
+                    .Append(CultureInfo.InvariantCulture, $"{N(picture.ImageWidth)} 0 0 {N(picture.ImageHeight)} {N(picture.X + picture.ImageX)} {N(Flip(picture.Y + picture.ImageY + picture.ImageHeight))} cm /{image.Resource} Do Q\n");
+                break;
 
             case PrintedLine line:
                 Stroke(pdf, line.Color, line.Thickness);
@@ -354,7 +367,7 @@ public static class ReportDocumentExporter
     }
 
     /// <summary>Nesneler, çapraz başvuru tablosu ve trailer.</summary>
-    private static byte[] PdfFile(List<string> pages, double width, double height, string title, DateTimeOffset created, PdfFonts embedded)
+    private static byte[] PdfFile(List<string> pages, double width, double height, string title, DateTimeOffset created, PdfFonts embedded, PdfImages images)
     {
         using var output = new MemoryStream();
         var offsets = new List<long> { 0 };
@@ -379,12 +392,23 @@ public static class ReportDocumentExporter
             Write("\nendstream\nendobj\n");
         }
 
+        void Raw(int number, byte[] data, string dictionary)
+        {
+            while (offsets.Count <= number)
+                offsets.Add(0);
+            offsets[number] = output.Position;
+            Write($"{number} 0 obj\n<< {dictionary} /Length {data.Length} >>\nstream\n");
+            output.Write(data);
+            Write("\nendstream\nendobj\n");
+        }
+
         Write("%PDF-1.7\n%âãÏÓ\n");
 
         const int catalog = 1, pagesObject = 2, info = 3, firstFont = 4; // 4 yazı tipi: 4-7
         string[] fonts = ["Helvetica", "Helvetica-Bold", "Helvetica-Oblique", "Helvetica-BoldOblique"];
         int firstEmbedded = firstFont + fonts.Length; // gömülü yazı tipi başına 5 nesne
-        int firstPage = firstEmbedded + (embedded.Used.Count * 5);
+        int firstImage = firstEmbedded + (embedded.Used.Count * 5); // görüntü başına 1 nesne, saydamlık maskesi varsa 2
+        int firstPage = firstImage + images.Used.Sum(i => i.Mask is null ? 1 : 2);
         string kids = string.Join(' ', Enumerable.Range(0, pages.Count).Select(i => $"{firstPage + (i * 2)} 0 R"));
 
         Object(catalog, $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
@@ -396,13 +420,32 @@ public static class ReportDocumentExporter
         for (int e = 0; e < embedded.Used.Count; e++)
             WriteEmbedded(embedded.Used[e], firstEmbedded + (e * 5), Object, Stream);
 
+        var xobjects = new StringBuilder();
+        int next = firstImage;
+        foreach (PdfImage image in images.Used)
+        {
+            string common = $"/Type /XObject /Subtype /Image /Width {image.Width} /Height {image.Height} /BitsPerComponent 8";
+            if (image.Mask is { } mask)
+            {
+                Raw(next, image.Data, $"{common} {image.Dictionary} /SMask {next + 1} 0 R");
+                Raw(next + 1, mask, $"{common} /ColorSpace /DeviceGray /Filter /FlateDecode");
+            }
+            else
+            {
+                Raw(next, image.Data, $"{common} {image.Dictionary}");
+            }
+
+            xobjects.Append(CultureInfo.InvariantCulture, $"/{image.Resource} {next} 0 R ");
+            next += image.Mask is null ? 1 : 2;
+        }
+
         string mediaBox = $"[0 0 {N(width)} {N(height)}]";
         string resources = string.Join(' ', fonts.Select((_, f) => $"/F{f + 1} {firstFont + f} 0 R")
             .Concat(embedded.Used.Select((font, e) => $"/{font.Resource} {firstEmbedded + (e * 5)} 0 R")));
         for (int i = 0; i < pages.Count; i++)
         {
             int page = firstPage + (i * 2);
-            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >> >> /Contents {page + 1} 0 R >>");
+            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >> /Contents {page + 1} 0 R >>");
             Stream(page + 1, Compress(Encoding.Latin1.GetBytes(pages[i])));
         }
 
@@ -533,6 +576,57 @@ public static class ReportDocumentExporter
             return hex.Append('>').ToString();
         }
     }
+
+    /// <summary>Belgenin görüntüleri: aynı içerik bir kez gömülür. PNG çözülüp (RGB + alfa maskesi) sıkıştırılır, JPEG olduğu gibi.</summary>
+    private sealed class PdfImages
+    {
+        private readonly Dictionary<string, PdfImage?> _byContent = new(StringComparer.Ordinal);
+
+        public List<PdfImage> Used { get; } = [];
+
+        public PdfImage? For(PrintedImage image)
+        {
+            if (image.Data.Length == 0)
+                return null;
+            string key = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Data));
+            if (!_byContent.TryGetValue(key, out PdfImage? found))
+            {
+                found = Create(image.Data, $"Im{Used.Count + 1}");
+                if (found is not null)
+                    Used.Add(found);
+                _byContent[key] = found;
+            }
+
+            return found;
+        }
+
+        private static PdfImage? Create(byte[] data, string resource)
+        {
+            if (ReportImage.Jpeg(data) is { Width: > 0, Height: > 0 } jpeg)
+            {
+                string space = jpeg.Components switch
+                {
+                    1 => "/DeviceGray",
+                    4 => "/DeviceCMYK" + (jpeg.Adobe ? " /Decode [1 0 1 0 1 0 1 0]" : string.Empty), // Adobe CMYK ters kaydedilir
+                    _ => "/DeviceRGB",
+                };
+                return new PdfImage(resource, jpeg.Width, jpeg.Height, $"/ColorSpace {space} /Filter /DCTDecode", data, null);
+            }
+
+            if (ReportImage.TryDecodePng(data, out int width, out int height, out byte[] rgb, out byte[]? alpha))
+                return new PdfImage(resource, width, height, "/ColorSpace /DeviceRGB /Filter /FlateDecode", Compress(rgb), alpha is null ? null : Compress(alpha));
+
+            return null; // GIF, BMP: PDF'te çizilmez
+        }
+    }
+
+    /// <param name="Resource">Sayfa kaynağı adı (<c>Im1</c>).</param>
+    /// <param name="Width">Genişlik (piksel).</param>
+    /// <param name="Height">Yükseklik (piksel).</param>
+    /// <param name="Dictionary">Renk uzayı ve süzgeç.</param>
+    /// <param name="Data">Akışın baytları (sıkıştırılmış ya da JPEG).</param>
+    /// <param name="Mask">Saydamlık maskesi (sıkıştırılmış, 8 bit gri) ya da null.</param>
+    private sealed record PdfImage(string Resource, int Width, int Height, string Dictionary, byte[] Data, byte[]? Mask);
 
     private static byte[] Compress(byte[] data)
     {

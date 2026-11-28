@@ -58,6 +58,12 @@ public sealed class ReportDocument
     /// <summary>Adlı biçimler (öğeler <see cref="ReportItem.Style"/> ile kullanır).</summary>
     public Dictionary<string, ReportStyle> Styles { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Raporun gömülü görüntüleri (ad → base64 ya da <c>data:image/png;base64,...</c>): logo gibi birden çok yerde
+    /// kullanılanlar. <see cref="ImageItem.Source"/> ifadesi bir adı döndürebilir (<c>'Logo'</c>).
+    /// </summary>
+    public Dictionary<string, string> Images { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>İlk sayfanın başında bir kez.</summary>
     public ReportBand? ReportHeader { get; set; }
 
@@ -331,6 +337,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(TableItem), "table")]
 [JsonDerivedType(typeof(SubreportItem), "subreport")]
 [JsonDerivedType(typeof(ChartItem), "chart")]
+[JsonDerivedType(typeof(ImageItem), "image")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -614,6 +621,45 @@ public sealed record SubreportItem : ReportItem
 
     /// <summary>Alt raporun parametreleri ← ana raporun ifadeleri (ana satırda hesaplanır; toplama fonksiyonları kullanılabilir).</summary>
     public Dictionary<string, string> Parameters { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+/// <summary>Görüntünün kutuya yerleşimi.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ImageSizing>))]
+public enum ImageSizing
+{
+    /// <summary>Doğal boyut (96 dpi), hizaya göre konumlu; taşan kısım kesilir.</summary>
+    Normal,
+
+    /// <summary>Kutuyu doldurur (en-boy oranı bozulabilir).</summary>
+    Stretch,
+
+    /// <summary>Oranı korunarak kutuya sığdırılır (büyütülür ya da küçültülür).</summary>
+    Zoom,
+
+    /// <summary>Kutuya sığıyorsa doğal boyut, sığmıyorsa oranı korunarak küçültülür.</summary>
+    Squeeze,
+}
+
+/// <summary>
+/// Görüntü (DevExpress'teki Picture Box): sabit görüntü (<see cref="Data"/>) ya da satıra göre ifade (<see cref="Source"/>).
+/// PNG ve JPEG her çıktıda; GIF ve BMP yalnızca HTML'de (PDF'te boş kutu). Excel / CSV'ye alınmaz.
+/// </summary>
+public sealed record ImageItem : ReportItem
+{
+    /// <summary>
+    /// Görüntü ifadesi: <c>byte[]</c> alanı (<c>[photo]</c>), base64 ya da <c>data:</c> metni, ya da raporun adlı görüntüsü
+    /// (<c>Iif([vip], 'Gold', 'Logo')</c>, <see cref="ReportDocument.Images"/>). Verilirse <see cref="Data"/> yerine geçer.
+    /// </summary>
+    public string? Source { get; init; }
+
+    /// <summary>Sabit görüntü: base64, <c>data:</c> metni ya da raporun adlı görüntüsü.</summary>
+    public string? Data { get; init; }
+
+    public ImageSizing Sizing { get; init; } = ImageSizing.Zoom;
+
+    public TextAlign Align { get; init; } = TextAlign.Center;
+
+    public VerticalAlign VerticalAlign { get; init; } = VerticalAlign.Middle;
 }
 
 /// <summary>Grafik türü.</summary>

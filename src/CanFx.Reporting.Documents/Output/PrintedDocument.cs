@@ -34,6 +34,7 @@ public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Eleme
 [JsonDerivedType(typeof(PrintedLine), "line")]
 [JsonDerivedType(typeof(PrintedRectangle), "rectangle")]
 [JsonDerivedType(typeof(PrintedPath), "path")]
+[JsonDerivedType(typeof(PrintedImage), "image")]
 public abstract record PrintedElement(double X, double Y, double Width, double Height)
 {
     /// <summary>
@@ -132,3 +133,27 @@ public sealed record PrintedPath(double X, double Y, double Width, double Height
     public double StrokeWidth { get; init; } = 1;
 }
 
+/// <summary>
+/// Görüntü: kutu (X, Y, Width, Height) içine çizilir, taşan kısım kesilir. Çizim dikdörtgeni kutuya göre
+/// (<see cref="ImageX"/>, <see cref="ImageY"/>, <see cref="ImageWidth"/>, <see cref="ImageHeight"/>; pt).
+/// </summary>
+public sealed record PrintedImage(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
+{
+    /// <summary>Dosyanın baytları (JSON'da base64).</summary>
+    public byte[] Data { get; init; } = [];
+
+    /// <summary>MIME tipi (<c>image/png</c>, <c>image/jpeg</c> ...).</summary>
+    public string ContentType { get; init; } = "image/png";
+
+    public int PixelWidth { get; init; }
+
+    public int PixelHeight { get; init; }
+
+    public double ImageX { get; init; }
+
+    public double ImageY { get; init; }
+
+    public double ImageWidth { get; init; }
+
+    public double ImageHeight { get; init; }
+}

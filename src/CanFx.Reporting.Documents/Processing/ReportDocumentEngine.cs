@@ -463,6 +463,8 @@ public sealed class ReportDocumentEngine
             private readonly StyleBindings?[][]? _cellBindings; // Table: satır → hücrelerin özellik ifadeleri
             private readonly (ReportExpression Condition, ReportStyle Style)[][]? _rowRules; // Table: satırların kuralları
             private readonly (ReportExpression Condition, ReportStyle Style)[][][]? _cellRules; // Table: satır → hücrelerin kuralları
+            private readonly ReportExpression? _imageSource; // Image: satıra göre görüntü
+            private readonly ReportImageData? _image; // Image: sabit görüntü
             private readonly ReportStyle? _odd; // bandın tek / çift satır biçimleri
             private readonly ReportStyle? _even;
             private readonly ReportDefinition? _matrix;
@@ -495,6 +497,13 @@ public sealed class ReportDocumentEngine
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
+                if (item is ImageItem picture)
+                {
+                    if (!string.IsNullOrWhiteSpace(picture.Source))
+                        _imageSource = ReportExpression.Parse(picture.Source, run._scope.Full);
+                    else
+                        _image = ReportImage.Load(picture.Data, run._document.Images);
+                }
                 if (item is TableItem table)
                 {
                     _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
@@ -534,6 +543,7 @@ public sealed class ReportDocumentEngine
                 _template?.UsesPageInfo == true
                 || _cells?.Any(r => r.Any(t => t.UsesPageInfo)) == true
                 || _bindings?.UsesPageInfo == true
+                || _imageSource?.UsesPageInfo == true
                 || StyleRules.UsesPageInfo(_rules)
                 || _rowRules?.Any(StyleRules.UsesPageInfo) == true
                 || _cellRules?.Any(r => r.Any(StyleRules.UsesPageInfo)) == true
@@ -572,6 +582,8 @@ public sealed class ReportDocumentEngine
                         return Subreport(row, context);
                     case ChartItem chart:
                         return Chart(chart, context.Rows ?? _run._data.Rows, context);
+                    case ImageItem picture:
+                        return Image(picture, row, context);
                 }
 
                 var text = (TextItem)_item;
@@ -615,6 +627,41 @@ public sealed class ReportDocumentEngine
                     BorderLeft = borderWidth > 0 && Side("Left"),
                 };
                 return new ItemLayout(element, null, height);
+            }
+
+            /// <summary>
+            /// Görüntü: kaynağı çözülür, yerleşime (<see cref="ImageSizing"/>) ve hizaya göre çizim dikdörtgeni hesaplanır.
+            /// Görüntü yoksa ya da tanınmıyorsa boş kutu.
+            /// </summary>
+            private ItemLayout Image(ImageItem picture, object?[] row, ReportEvaluationContext context)
+            {
+                ReportImageData? image = _imageSource is null ? _image : ReportImage.Load(_imageSource.Evaluate(row, context), _run._document.Images);
+                if (image is null)
+                    return new ItemLayout(new PrintedRectangle(X, Y, Width, DesignHeight), null, DesignHeight);
+
+                double naturalWidth = image.PixelWidth * 0.75, naturalHeight = image.PixelHeight * 0.75; // 96 dpi → pt
+                double zoom = Math.Min(Width / naturalWidth, DesignHeight / naturalHeight);
+                (double width, double height) = picture.Sizing switch
+                {
+                    ImageSizing.Stretch => (Width, DesignHeight),
+                    ImageSizing.Zoom => (naturalWidth * zoom, naturalHeight * zoom),
+                    ImageSizing.Squeeze when zoom < 1 => (naturalWidth * zoom, naturalHeight * zoom),
+                    _ => (naturalWidth, naturalHeight),
+                };
+                double x = picture.Align switch { TextAlign.Center => (Width - width) / 2, TextAlign.Right => Width - width, _ => 0 };
+                double y = picture.VerticalAlign switch { VerticalAlign.Middle => (DesignHeight - height) / 2, VerticalAlign.Bottom => DesignHeight - height, _ => 0 };
+                var element = new PrintedImage(X, Y, Width, DesignHeight)
+                {
+                    Data = image.Bytes,
+                    ContentType = image.ContentType,
+                    PixelWidth = image.PixelWidth,
+                    PixelHeight = image.PixelHeight,
+                    ImageX = x,
+                    ImageY = y,
+                    ImageWidth = width,
+                    ImageHeight = height,
+                };
+                return new ItemLayout(element, null, DesignHeight);
             }
 
             /// <summary>

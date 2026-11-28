@@ -197,6 +197,14 @@ public static class ReportDocumentJson
                 if (item is SubreportItem subreport)
                     CheckSubreport(owner, subreport);
 
+                if (item is ImageItem image)
+                {
+                    if (!string.IsNullOrWhiteSpace(image.Source))
+                        Check($"{owner}.Source", image.Source, scope.Full);
+                    else if (!string.IsNullOrWhiteSpace(image.Data) && ReportImage.Load(image.Data, document.Images) is null)
+                        errors.Add(ReportText.Format("{0}: görüntü tanınmadı (PNG, JPEG, GIF ya da BMP; base64, data: metni ya da raporun görüntüsünün adı).", owner));
+                }
+
                 if (item is ChartItem chart)
                 {
                     if (!string.IsNullOrWhiteSpace(chart.Category))
@@ -222,6 +230,12 @@ public static class ReportDocumentJson
                         errors.Add($"{owner}: {error}");
                 }
             }
+        }
+
+        foreach ((string name, string data) in document.Images)
+        {
+            if (ReportImage.Load(data, null) is null)
+                errors.Add(ReportText.Format("{0}: görüntü tanınmadı (PNG, JPEG, GIF ya da BMP; base64, data: metni ya da raporun görüntüsünün adı).", $"Images[{name}]"));
         }
 
         CheckCulture("Culture", document.Culture);

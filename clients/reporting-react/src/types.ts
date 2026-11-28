@@ -361,7 +361,20 @@ export interface PrintedPathElement extends PrintedBox {
   strokeWidth: number;
 }
 
-export type PrintedElement = PrintedTextElement | PrintedLineElement | PrintedRectangleElement | PrintedPathElement;
+/** Görüntü: kutuya kesilir; çizim dikdörtgeni kutuya göre (pt). `data` base64. */
+export interface PrintedImageElement extends PrintedBox {
+  type: "image";
+  data: string;
+  contentType: string;
+  pixelWidth: number;
+  pixelHeight: number;
+  imageX: number;
+  imageY: number;
+  imageWidth: number;
+  imageHeight: number;
+}
+
+export type PrintedElement = PrintedTextElement | PrintedLineElement | PrintedRectangleElement | PrintedPathElement | PrintedImageElement;
 
 export interface PrintedPage {
   number: number;
