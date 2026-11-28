@@ -429,5 +429,12 @@
   "'{0}' parametresi çok değerli: SQL kaynağında tek değer kullanılabilir.": "Parameter '{0}' has multiple values: an SQL source accepts a single value.",
   "'{0}' kaynağı kendinden türetilemez.": "Source '{0}' cannot be derived from itself.",
   "'{0}' kaynağı okunamadı: HTTP {1}.": "Source '{0}' could not be read: HTTP {1}.",
-  "{0}: '{1}' alanı iç içe koleksiyon değil.": "{0}: field '{1}' is not a nested collection."
+  "{0}: '{1}' alanı iç içe koleksiyon değil.": "{0}: field '{1}' is not a nested collection.",
+  "'[^.{0}]': üst kapsam yok (yalnızca iç içe koleksiyonda ve detay raporunda)": "'[^.{0}]': there is no parent scope (only in a nested collection and in a detail report)",
+  "'{0}' alanı üst kapsamda yok": "field '{0}' is not in the parent scope",
+  "'[{0}]' koşulu": "the condition of '[{0}]'",
+  "'{0}' koleksiyon toplaması değil (Sum, Avg, Min, Max, Count, CountDistinct, Exists)": "'{0}' is not a collection aggregate (Sum, Avg, Min, Max, Count, CountDistinct, Exists)",
+  "'Exists' değer almaz: Exists()": "'Exists' takes no value: Exists()",
+  "'{0}' koşulu": "the condition of '{0}'",
+  "'{0}' değer ve koşul ister: {0}([alan], koşul)": "'{0}' needs a value and a condition: {0}([field], condition)"
 }

@@ -86,7 +86,7 @@ public sealed class ReportExpression
     public object? Evaluate(object?[] row, ReportEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber, context.AllRows, context.GroupPages));
+        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber, context.AllRows, context.GroupPages, context.Parent));
     }
 
     // ---------------------------------------------------------------- değerlendirme
@@ -95,7 +95,7 @@ public sealed class ReportExpression
 
     private readonly record struct Context(
         object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber, IReadOnlyList<object?[]>? AllRows,
-        IReadOnlyList<(int Number, int Total)>? GroupPages);
+        IReadOnlyList<(int Number, int Total)>? GroupPages, object?[]? Parent = null);
 
     private abstract class Node
     {
@@ -357,17 +357,61 @@ public sealed class ReportExpression
         }
     }
 
-    /// <summary>Kapsamın satırları üzerinde toplama (belge raporları): her satırda iç ifade değerlendirilir.</summary>
-    private sealed class Aggregate(ReportAggregate kind, Node? inner) : Node
+    /// <summary>
+    /// Kapsamın satırları üzerinde toplama (belge raporları): her satırda iç ifade değerlendirilir. Koşullu biçimde
+    /// (<c>SumIf</c>, <c>CountIf</c> …) yalnızca koşulu doğru olan satırlar.
+    /// </summary>
+    private sealed class Aggregate(ReportAggregate kind, Node? inner, Node? condition = null) : Node
     {
         public override object? Evaluate(in Context context)
         {
             IReadOnlyList<object?[]> rows = context.Rows ?? [context.Row];
             var accumulator = new Accumulator(kind, inner is null);
             foreach (object?[] row in rows)
-                accumulator.Add(inner is null ? null : inner.Evaluate(context with { Row = row }));
+            {
+                Context at = context with { Row = row };
+                if (condition is not null && !ReportValue.IsTrue(condition.Evaluate(at)))
+                    continue;
+                accumulator.Add(inner?.Evaluate(at));
+            }
+
             return accumulator.Result(null);
         }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    /// <summary>
+    /// İç içe koleksiyon üzerinde toplama (<c>[satirlar][[tutar] &gt; 0].Sum([tutar])</c>): satırın alanındaki öğeler;
+    /// öğe ifadelerinde <c>[^.alan]</c> bu satır. Satır başına hesaplanır (kapsam gerekmez).
+    /// </summary>
+    private sealed class NestedAggregate(int field, ReportAggregate kind, Node? inner, Node? condition) : Node
+    {
+        public override object? Evaluate(in Context context)
+        {
+            var accumulator = new Accumulator(kind, inner is null);
+            if (field < context.Row.Length && context.Row[field] is ReportDataSet items)
+            {
+                foreach (object?[] item in items.Rows)
+                {
+                    Context at = context with { Row = item, Rows = null, Parent = context.Row };
+                    if (condition is not null && !ReportValue.IsTrue(condition.Evaluate(at)))
+                        continue;
+                    accumulator.Add(inner?.Evaluate(at));
+                }
+            }
+
+            return accumulator.Result(null);
+        }
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    /// <summary><c>[^.alan]</c>: üst satırın alanı (iç içe koleksiyon süzgecinde ana satır, detay raporunda ana rapor).</summary>
+    private sealed class ParentField(int index) : Node
+    {
+        public override object? Evaluate(in Context context) =>
+            context.Parent is { } parent && index < parent.Length ? ReportValue.Normalize(parent[index]) : null;
 
         public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
     }
@@ -709,7 +753,22 @@ public sealed class ReportExpression
                     throw Error(ReportText.Get("']' eksik"));
                 string name = text[(_position + 1)..end].Trim();
                 _position = end + 1;
+
+                // Üst satır: [^.alan]
+                if (name.StartsWith("^.", StringComparison.Ordinal))
+                {
+                    string parentName = name[2..].Trim();
+                    int parentIndex = scope.Parent?.FieldIndex(parentName) ?? -1;
+                    if (scope.Parent is null)
+                        throw Error(ReportText.Format("'[^.{0}]': üst kapsam yok (yalnızca iç içe koleksiyonda ve detay raporunda)", parentName));
+                    if (parentIndex < 0)
+                        throw Error(ReportText.Format("'{0}' alanı üst kapsamda yok", parentName));
+                    return new ParentField(parentIndex) { Type = scope.Parent.FieldType?.Invoke(parentIndex) };
+                }
+
                 int index = scope.FieldIndex(name);
+                if (index >= 0 && scope.FieldItems?.Invoke(index) is { } itemScope && Peek() is '[' or '.')
+                    return ParseNested(name, index, itemScope);
 
                 // Satır içi biçim: [tarih!dd.MM.yyyy] → alanın biçimlenmiş metni (DevExpress yazımı).
                 int bang = name.IndexOf('!', StringComparison.Ordinal);
@@ -823,19 +882,89 @@ public sealed class ReportExpression
             throw Error($"beklenmeyen '{c}'");
         }
 
-        /// <summary>Belge toplamaları: Sum, Avg, Count, CountDistinct ve tek argümanlı Min / Max.</summary>
+        private static ReportAggregate? AggregateKind(string lower) => lower switch
+        {
+            "sum" => ReportAggregate.Sum,
+            "avg" => ReportAggregate.Average,
+            "count" => ReportAggregate.Count,
+            "countdistinct" => ReportAggregate.CountDistinct,
+            "min" => ReportAggregate.Min,
+            "max" => ReportAggregate.Max,
+            _ => null,
+        };
+
+        private char? Peek()
+        {
+            SkipWhitespace();
+            return _position < text.Length ? text[_position] : null;
+        }
+
+        /// <summary>Başka ortamda (öğe ortamı) alt ifade: aynı metin ve konum, parametreler ve bayraklar birleşir.</summary>
+        private Node Sub(ReportExpressionScope inner)
+        {
+            var parser = new Parser(text, inner) { _position = _position, _depth = _depth };
+            Node node = parser.ParseOr();
+            _position = parser._position;
+            UsedParameters.UnionWith(parser.UsedParameters);
+            UsesPageInfo |= parser.UsesPageInfo;
+            return node;
+        }
+
+        /// <summary>
+        /// İç içe koleksiyon toplaması: <c>[alan]</c> sonrası isteğe bağlı <c>[koşul]</c>, sonra <c>.Sum(x)</c>, <c>.Avg(x)</c>,
+        /// <c>.Min(x)</c>, <c>.Max(x)</c>, <c>.Count()</c>, <c>.CountDistinct(x)</c>, <c>.Exists()</c>. Koşul ve değer öğe ortamında.
+        /// </summary>
+        private Node ParseNested(string name, int index, ReportExpressionScope items)
+        {
+            Enter();
+            Node? condition = null;
+            if (Match("["))
+            {
+                condition = Sub(items);
+                RequireSingle(condition);
+                RequireType(condition, ReportDataType.Boolean, ReportText.Format("'[{0}]' koşulu", name));
+                Expect(']');
+            }
+
+            Expect('.');
+            string word = ReadWord();
+            string lower = word.ToLowerInvariant();
+            bool exists = lower == "exists";
+            ReportAggregate kind = exists ? ReportAggregate.Count : AggregateKind(lower)
+                ?? throw Error(ReportText.Format("'{0}' koleksiyon toplaması değil (Sum, Avg, Min, Max, Count, CountDistinct, Exists)", word));
+            Expect('(');
+            Node? inner = null;
+            if (!Match(")"))
+            {
+                inner = Sub(items);
+                RequireSingle(inner);
+                Expect(')');
+            }
+
+            _depth--;
+            if (inner is null && kind != ReportAggregate.Count)
+                throw Error(ReportText.Format("'{0}' bir değer ister: {0}([alan])", word));
+            if (inner is not null && kind is ReportAggregate.Sum or ReportAggregate.Average)
+                RequireType(inner, ReportDataType.Number, ReportText.Format("'{0}' değeri", word));
+            if (exists && inner is not null)
+                throw Error(ReportText.Get("'Exists' değer almaz: Exists()"));
+
+            var aggregate = new NestedAggregate(index, kind, inner, condition)
+            {
+                Type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number,
+            };
+            return exists ? new Binary(">", aggregate, new Literal(0m) { Type = ReportDataType.Number }) { Type = ReportDataType.Boolean } : aggregate;
+        }
+
+        /// <summary>
+        /// Belge toplamaları: Sum, Avg, Count, CountDistinct ve tek argümanlı Min / Max; koşullu biçimleri SumIf(x, koşul),
+        /// AvgIf, MinIf, MaxIf, CountDistinctIf ve CountIf(koşul).
+        /// </summary>
         private Node? TryAggregate(string word, string lower)
         {
-            ReportAggregate? kind = lower switch
-            {
-                "sum" => ReportAggregate.Sum,
-                "avg" => ReportAggregate.Average,
-                "count" => ReportAggregate.Count,
-                "countdistinct" => ReportAggregate.CountDistinct,
-                "min" => ReportAggregate.Min,
-                "max" => ReportAggregate.Max,
-                _ => null,
-            };
+            if (lower.EndsWith("if", StringComparison.Ordinal) && AggregateKind(lower[..^2]) is { } conditional)
+                return ConditionalAggregate(word, conditional);
+            ReportAggregate? kind = AggregateKind(lower);
             if (kind is null)
                 return null;
 
@@ -871,6 +1000,30 @@ public sealed class ReportExpression
             UsesAggregates = true;
             ReportDataType? type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number;
             return new Aggregate(kind.Value, inner) { Type = type };
+        }
+
+        private Node ConditionalAggregate(string word, ReportAggregate kind)
+        {
+            Expect('(');
+            Enter();
+            Node? inner = null;
+            if (kind != ReportAggregate.Count)
+            {
+                inner = ParseOr();
+                RequireSingle(inner);
+                if (kind is ReportAggregate.Sum or ReportAggregate.Average)
+                    RequireType(inner, ReportDataType.Number, ReportText.Format("'{0}' değeri", word));
+                if (!Match(","))
+                    throw Error(ReportText.Format("'{0}' değer ve koşul ister: {0}([alan], koşul)", word));
+            }
+
+            Node condition = ParseOr();
+            RequireSingle(condition);
+            RequireType(condition, ReportDataType.Boolean, ReportText.Format("'{0}' koşulu", word));
+            Expect(')');
+            _depth--;
+            UsesAggregates = true;
+            return new Aggregate(kind, inner, condition) { Type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number };
         }
 
         /// <summary>Yürüyen toplamlar ve yüzde: RunningSum / RunningAvg / RunningMin / RunningMax(x[, kapsam]), RunningCount([kapsam]), PercentOfTotal(x[, kapsam]).</summary>

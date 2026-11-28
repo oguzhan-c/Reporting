@@ -104,7 +104,8 @@ public static class ReportDocumentJson
         IReadOnlyDictionary<string, ReportFunction>? functions,
         IReadOnlyDictionary<string, IReadOnlyList<ReportField>>? sourceFields,
         Func<string, ReportDocument?>? reports,
-        int depth)
+        int depth,
+        ReportExpressionScope? parent = null)
     {
         var errors = new List<string>();
         if (document.SchemaVersion > CurrentVersion)
@@ -120,7 +121,7 @@ public static class ReportDocumentJson
         else if (document.Page.ContentWidth <= 0 || paperHeight - document.Page.MarginTop - document.Page.MarginBottom <= 0)
             errors.Add(ReportText.Get("Sayfa: kenar boşlukları kağıttan büyük."));
 
-        DocumentScope scope = DocumentScope.Create(document, fields, ReportParameterResolver.Bindings(document.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions);
+        DocumentScope scope = DocumentScope.Create(document, fields, ReportParameterResolver.Bindings(document.Parameters), System.Globalization.CultureInfo.InvariantCulture, limits ?? ReportExpressionLimits.Default, functions, parent);
 
         for (int i = 0; i < document.Groups.Count; i++)
         {
@@ -419,7 +420,7 @@ public static class ReportDocumentJson
 
                 if (depth + 1 > ReportDocumentSources.MaxDepth)
                     return;
-                foreach (string error in ValidateCore(detail.Prepare(document), itemFields, limits, functions, sourceFields, reports, depth + 1))
+                foreach (string error in ValidateCore(detail.Prepare(document), itemFields, limits, functions, sourceFields, reports, depth + 1, scope.Plain))
                     errors.Add($"{owner} → {error}");
                 return;
             }
@@ -450,7 +451,7 @@ public static class ReportDocumentJson
             }
 
             ReportDocument child = detail.Prepare(document);
-            foreach (string error in ValidateCore(child, childFields, limits, functions, sourceFields, reports, depth + 1))
+            foreach (string error in ValidateCore(child, childFields, limits, functions, sourceFields, reports, depth + 1, scope.Plain))
                 errors.Add($"{owner} → {error}");
             if (keys)
             {

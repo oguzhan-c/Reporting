@@ -105,7 +105,7 @@ public sealed class ReportDocumentEngine
 
         public Run(
             ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options,
-            ReportDocumentSources sources, ReportFontCollection fonts, int depth = 0, double? contentWidth = null)
+            ReportDocumentSources sources, ReportFontCollection fonts, int depth = 0, double? contentWidth = null, Run? parent = null)
         {
             _fonts = fonts;
             if (depth > ReportDocumentSources.MaxDepth)
@@ -118,7 +118,7 @@ public sealed class ReportDocumentEngine
             _values = values;
             _options = options;
             _culture = options.Culture;
-            _scope = DocumentScope.Create(document, data.Fields, ReportParameterResolver.Bindings(document.Parameters, values), _culture, options.ExpressionLimits, options.Functions);
+            _scope = DocumentScope.Create(document, data.Fields, ReportParameterResolver.Bindings(document.Parameters, values), _culture, options.ExpressionLimits, options.Functions, parent?._scope.Plain);
             _emptyRow = new object?[data.Fields.Count];
 
             (double width, double height) = document.Page.PaperMillimeters;
@@ -318,9 +318,9 @@ public sealed class ReportDocumentEngine
                 {
                     list.Add(child switch
                     {
-                        { IsDetailRow: true } => child with { CountsOnPage = false },
-                        { Kind: BandKind.ReportHeader or BandKind.ReportFooter } => child with { Kind = BandKind.Detail },
-                        _ => child,
+                        { IsDetailRow: true } => child with { CountsOnPage = false, Parent = row },
+                        { Kind: BandKind.ReportHeader or BandKind.ReportFooter } => child with { Kind = BandKind.Detail, Parent = row },
+                        _ => child with { Parent = row },
                     });
                 }
             }
@@ -335,7 +335,7 @@ public sealed class ReportDocumentEngine
             if (string.IsNullOrWhiteSpace(child.DataSource) || !_sources.Data.TryGetValue(child.DataSource, out ReportDataSet? data))
                 throw new ReportDefinitionException(ReportText.Format("Detay raporunun veri kaynağı verilmedi: '{0}'.", child.DataSource));
             ReportDataSet filtered = new ReportEngine(_options).Filter(child.ToDefinition().Bind(_values), data);
-            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth);
+            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth, this);
             List<object?[]> sorted = run.Sorted();
             run._allRows = sorted;
 
@@ -383,7 +383,7 @@ public sealed class ReportDocumentEngine
 
             var data = new ReportDataSet([.. itemFields, new ReportField(MasterField, ReportDataType.Number)], items);
             ReportDataSet filtered = new ReportEngine(_options).Filter(child.ToDefinition().Bind(_values), data);
-            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth);
+            var run = new Run(child, filtered, _values, _options, _sources, _fonts, _depth + 1, ContentWidth, this);
             List<object?[]> sorted = run.Sorted();
             run._allRows = sorted;
 
@@ -534,7 +534,7 @@ public sealed class ReportDocumentEngine
         private Measured Measure(Instance instance, ReportEvaluationContext context)
         {
             CompiledBand band = instance.Band!;
-            context = context with { RowNumber = instance.RowNumber, AllRows = band.Owner._allRows };
+            context = context with { RowNumber = instance.RowNumber, AllRows = band.Owner._allRows, Parent = instance.Parent ?? context.Parent };
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
@@ -1644,6 +1644,9 @@ public sealed class ReportDocumentEngine
             public bool IsGroupStart { get; init; }
 
             public int Ordinal { get; init; }
+
+            /// <summary>Detay raporunda ana satır (<c>[^.alan]</c>).</summary>
+            public object?[]? Parent { get; init; }
 
             public static Instance ForBand(CompiledBand band, BandKind kind, object?[] row, IReadOnlyList<object?[]> rows) =>
                 new() { Band = band, Kind = kind, Row = row, Rows = rows };

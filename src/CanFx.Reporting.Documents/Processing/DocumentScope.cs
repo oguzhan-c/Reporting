@@ -26,13 +26,15 @@ internal sealed class DocumentScope
     /// <param name="culture">Kültür.</param>
     /// <param name="limits">Sınırlar.</param>
     /// <param name="functions">Fonksiyonlar.</param>
+    /// <param name="parent">Üst ortam (<c>[^.alan]</c>; detay raporunda ana raporunki).</param>
     public static DocumentScope Create(
         ReportDocument document,
         IReadOnlyList<ReportField> fields,
         IReadOnlyDictionary<string, ReportParameterBinding> parameters,
         System.Globalization.CultureInfo culture,
         ReportExpressionLimits limits,
-        IReadOnlyDictionary<string, ReportFunction>? functions)
+        IReadOnlyDictionary<string, ReportFunction>? functions,
+        ReportExpressionScope? parent = null)
     {
         var names = fields.Select(f => f.Name).ToList();
         var types = fields.Select(f => (ReportDataType?)f.Type).ToList();
@@ -58,8 +60,10 @@ internal sealed class DocumentScope
 
         return new DocumentScope(Make(false, false), Make(true, false), Make(true, true));
 
-        ReportExpressionScope Make(bool aggregates, bool pageInfo) =>
-            new(name => names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+        ReportExpressionScope Make(bool aggregates, bool pageInfo)
+        {
+            ReportExpressionScope? self = null;
+            self = new(name => names.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
             {
                 FieldType = index => index >= 0 && index < types.Count ? types[index] : null,
                 Parameters = parameters,
@@ -68,6 +72,10 @@ internal sealed class DocumentScope
                 Functions = functions,
                 AllowAggregates = aggregates,
                 AllowPageInfo = pageInfo,
+                FieldItems = ReportExpressionScope.ItemsOf(fields, () => self!), // hesaplanmış alanlar koleksiyon değil
+                Parent = parent,
             };
+            return self;
+        }
     }
 }

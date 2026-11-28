@@ -37,13 +37,19 @@ public sealed partial class ReportDefinition
         // Hesaplanmış alanların tipi ifadeden bulunur; bilinmiyorsa (ör. Iif'in dalları farklı) tip denetimi yapılmaz.
         var calculatedTypes = new Dictionary<string, ReportDataType?>(StringComparer.OrdinalIgnoreCase);
         Dictionary<string, ReportParameterBinding> bindings = ParameterBindings();
-        ReportExpressionScope FieldScope() => new(name => order.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+        ReportExpressionScope FieldScope()
         {
-            FieldType = index => index >= 0 && index < types.Count ? types[index] : null,
-            Parameters = bindings,
-            Limits = limits,
-            Functions = functions,
-        };
+            ReportExpressionScope? self = null;
+            self = new(name => order.FindIndex(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+            {
+                FieldType = index => index >= 0 && index < types.Count ? types[index] : null,
+                Parameters = bindings,
+                Limits = limits,
+                Functions = functions,
+                FieldItems = ReportExpressionScope.ItemsOf(fields, () => self!),
+            };
+            return self;
+        }
 
         ValidateParameters(errors, known, limits, functions, bindings);
 

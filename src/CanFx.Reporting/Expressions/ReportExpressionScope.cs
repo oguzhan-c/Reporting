@@ -38,28 +38,49 @@ public sealed class ReportExpressionScope
     /// (<see cref="ReportEvaluationContext.Rows"/>: grup, rapor) üzerinde hesaplanır. Yürüyen toplamlar da açıktır:
     /// <c>RunningSum(x[, 'Group' | 'Report'])</c>, <c>RunningCount([kapsam])</c>, <c>RunningAvg</c>, <c>RunningMin</c>,
     /// <c>RunningMax</c> (kapsamın başından bu satıra kadar) ve <c>PercentOfTotal(x[, kapsam])</c> (x / kapsamın toplamı).
+    /// Koşullu toplamalar: <c>SumIf(x, koşul)</c>, <c>AvgIf</c>, <c>MinIf</c>, <c>MaxIf</c>, <c>CountDistinctIf</c>, <c>CountIf(koşul)</c>.
     /// </summary>
     public bool AllowAggregates { get; init; }
 
     /// <summary>Sayfa bilgisi fonksiyonları açık mı (belge raporlarında): <c>PageNumber()</c>, <c>TotalPages()</c>.</summary>
     public bool AllowPageInfo { get; init; }
 
+    /// <summary>
+    /// İç içe koleksiyon alanının öğe ortamı (<see cref="ReportField.Items"/>): <c>[satirlar].Sum([tutar])</c>,
+    /// <c>[satirlar][[tutar] &gt; 0].Count()</c>. Boşsa ya da <see langword="null"/> dönerse alan koleksiyon değil.
+    /// </summary>
+    public Func<int, ReportExpressionScope?>? FieldItems { get; init; }
+
+    /// <summary>Üst ortam: <c>[^.alan]</c> üst satırın alanı (iç içe koleksiyon süzgecinde ana satır, detay raporunda ana rapor).</summary>
+    public ReportExpressionScope? Parent { get; init; }
+
     internal static ReportExpressionScope For(
         IReadOnlyList<ReportField> fields,
         IReadOnlyDictionary<string, ReportParameterBinding>? parameters,
         CultureInfo culture,
         ReportExpressionLimits limits,
-        IReadOnlyDictionary<string, ReportFunction>? functions)
+        IReadOnlyDictionary<string, ReportFunction>? functions,
+        ReportExpressionScope? parent = null)
     {
-        return new ReportExpressionScope(name => IndexOf(fields, name))
+        ReportExpressionScope? self = null;
+        self = new ReportExpressionScope(name => IndexOf(fields, name))
         {
             FieldType = index => index >= 0 && index < fields.Count ? fields[index].Type : null,
             Parameters = parameters,
             Culture = culture,
             Limits = limits,
             Functions = functions,
+            Parent = parent,
+            FieldItems = ItemsOf(fields, () => self!),
         };
+        return self;
     }
+
+    /// <summary>Koleksiyon alanlarının öğe ortamları: öğelerin alanları, üst ortam bu ortam (parametreler, kültür aynı).</summary>
+    internal static Func<int, ReportExpressionScope?> ItemsOf(IReadOnlyList<ReportField> fields, Func<ReportExpressionScope> outer) =>
+        index => index >= 0 && index < fields.Count && fields[index].Items is { } items
+            ? For(items, outer().Parameters, outer().Culture, outer().Limits, outer().Functions, outer())
+            : null;
 
     private static int IndexOf(IReadOnlyList<ReportField> fields, string name)
     {
@@ -142,6 +163,9 @@ public sealed record ReportEvaluationContext
     /// sayfanın ilk bandının grubunda kaçıncı sayfa ve grup kaç sayfa.
     /// </summary>
     public IReadOnlyList<(int Number, int Total)>? GroupPages { get; init; }
+
+    /// <summary>Üst satır (<c>[^.alan]</c>): detay raporunda ana raporun satırı.</summary>
+    public object?[]? Parent { get; init; }
 }
 
 /// <summary>Fonksiyon çağrısının ortamı.</summary>

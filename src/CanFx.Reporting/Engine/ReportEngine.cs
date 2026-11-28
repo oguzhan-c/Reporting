@@ -75,15 +75,20 @@ public sealed class ReportEngineOptions
     }
 
     /// <summary>Tanımın ifade bağlamı: alanlar, parametre değerleri, kültür, sınırlar, fonksiyonlar.</summary>
-    internal ReportExpressionScope Scope(ReportDefinition definition, IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types = null) =>
-        new(name => IndexOf(fields, name))
+    internal ReportExpressionScope Scope(ReportDefinition definition, IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types = null)
+    {
+        ReportExpressionScope? self = null;
+        self = new(name => IndexOf(fields, name))
         {
             FieldType = index => TypeAt(fields, types, index),
             Parameters = definition.ParameterBindings(),
             Culture = Culture,
             Limits = ExpressionLimits,
             Functions = Functions,
+            FieldItems = ReportExpressionScope.ItemsOf(fields, () => self!),
         };
+        return self;
+    }
 
     private static ReportDataType? TypeAt(IReadOnlyList<ReportField> fields, IReadOnlyList<ReportDataType?>? types, int index)
     {
