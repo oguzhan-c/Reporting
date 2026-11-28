@@ -246,6 +246,16 @@ public sealed record ReportBand
     /// <summary>Arka plan rengi (#RRGGBB).</summary>
     public string? Background { get; init; }
 
+    /// <summary>
+    /// Özellik ifadeleri (DevExpress'teki Expression Bindings): biçim özelliği → satıra göre hesaplanan ifade, ör.
+    /// <c>"Color": "Iif([amount] &lt; 0, 'Red', 'Black')"</c>. Anahtarlar: FontSize, Bold, Italic, Color, Background (Fill),
+    /// Align, VerticalAlign, BorderWidth, BorderColor, BorderSides, Padding, FontFamily, Style (adlı biçim seçer).
+    /// Renkler #RRGGBB, #RGB, rgb(r, g, b) ya da CSS adı olabilir. İfade kurallardan ve sabit değerlerden önce gelir;
+    /// boş (null) sonuç o özelliği değiştirmez.
+    /// Bantta yalnızca Background (Fill) kullanılır.
+    /// </summary>
+    public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     public List<ReportItem> Items { get; init; } = [];
 }
 
@@ -333,6 +343,16 @@ public abstract record ReportItem
     /// Tek/çift satır: <c>RowNumber() % 2 = 0</c>.
     /// </summary>
     public List<FormattingRule> Rules { get; init; } = [];
+
+    /// <summary>
+    /// Özellik ifadeleri (DevExpress'teki Expression Bindings): biçim özelliği → satıra göre hesaplanan ifade, ör.
+    /// <c>"Color": "Iif([amount] &lt; 0, 'Red', 'Black')"</c>. Anahtarlar: FontSize, Bold, Italic, Color, Background (Fill),
+    /// Align, VerticalAlign, BorderWidth, BorderColor, BorderSides, Padding, FontFamily, Style (adlı biçim seçer).
+    /// Renkler #RRGGBB, #RGB, rgb(r, g, b) ya da CSS adı olabilir. İfade kurallardan ve sabit değerlerden önce gelir;
+    /// boş (null) sonuç o özelliği değiştirmez.
+    /// Çizgide Color ve BorderWidth (kalınlık), dikdörtgende Background (Fill), BorderColor ve BorderWidth kullanılır.
+    /// </summary>
+    public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>Biçimlendirme kuralı: <see cref="Condition"/> doğruysa <see cref="Style"/> uygulanır.</summary>
@@ -514,6 +534,9 @@ public sealed record TableRow
 
     public bool? Bold { get; init; }
 
+    /// <summary>Satırın özellik ifadeleri (Background, Bold, Italic, Color, Align); hücreninkiler bunları ezer.</summary>
+    public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
+
     public List<TableCell> Cells { get; init; } = [];
 }
 
@@ -538,6 +561,9 @@ public sealed record TableCell
     public string? Background { get; init; }
 
     public bool WordWrap { get; init; } = true;
+
+    /// <summary>Hücrenin özellik ifadeleri (Background, Bold, Italic, Color, Align), ör. <c>"Background": "Iif([stock] = 0, 'MistyRose', null)"</c>.</summary>
+    public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 /// <summary>

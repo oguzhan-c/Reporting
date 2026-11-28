@@ -361,7 +361,7 @@ public sealed class ReportDocumentEngine
                 bandHeight = Math.Min(bandHeight, contentBottom);
 
             // Arka plan en altta.
-            if (band.Background is { } background)
+            if ((band.Bindings?.Evaluate(instance.Row, context).Background ?? band.Background) is { } background)
                 elements.Insert(0, new PrintedRectangle(0, 0, ContentWidth, bandHeight) { Fill = background });
 
             return new Measured(bandHeight, elements);
@@ -415,7 +415,8 @@ public sealed class ReportDocumentEngine
                 if (!string.IsNullOrWhiteSpace(band.Visible))
                     Visible = ReportExpression.Parse(band.Visible, pageBand ? run._scope.Full : run._scope.Aggregates);
                 Items = band.Items.Select(i => new CompiledItem(i, run)).ToArray();
-                UsesPageInfo = Items.Any(i => i.UsesPageInfo) || Visible?.UsesPageInfo == true;
+                Bindings = StyleBindings.Compile(band.Bindings, run._scope.Full, run._document.Styles);
+                UsesPageInfo = Items.Any(i => i.UsesPageInfo) || Visible?.UsesPageInfo == true || Bindings?.UsesPageInfo == true;
             }
 
             public ReportBand Band { get; }
@@ -425,6 +426,9 @@ public sealed class ReportDocumentEngine
             public string? Background { get; }
 
             public ReportExpression? Visible { get; }
+
+            /// <summary>Bandın özellik ifadeleri (Background).</summary>
+            public StyleBindings? Bindings { get; }
 
             public CompiledItem[] Items { get; }
 
@@ -438,6 +442,9 @@ public sealed class ReportDocumentEngine
             private readonly TextTemplate? _template;
             private readonly ReportStyle _style;
             private readonly (ReportExpression Condition, ReportStyle Style)[] _rules;
+            private readonly StyleBindings? _bindings;
+            private readonly StyleBindings?[]? _rowBindings; // Table: satırların özellik ifadeleri
+            private readonly StyleBindings?[][]? _cellBindings; // Table: satır → hücrelerin özellik ifadeleri
             private readonly ReportDefinition? _matrix;
             private readonly TextTemplate[][]? _cells; // Table: satır → hücre şablonları
             private readonly ReportDocument? _subreport;
@@ -464,12 +471,17 @@ public sealed class ReportDocumentEngine
                     .Where(r => !string.IsNullOrWhiteSpace(r.Condition) && run._document.Styles.ContainsKey(r.Style))
                     .Select(r => (ReportExpression.Parse(r.Condition, run._scope.Full), run._document.Styles[r.Style]))
                     .ToArray();
+                _bindings = StyleBindings.Compile(item.Bindings, run._scope.Full, run._document.Styles);
                 if (item is TextItem text)
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
                 if (item is TableItem table)
+                {
                     _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
+                    _rowBindings = table.Rows.Select(r => StyleBindings.Compile(r.Bindings, run._scope.Full, run._document.Styles)).ToArray();
+                    _cellBindings = table.Rows.Select(r => r.Cells.Select(c => StyleBindings.Compile(c.Bindings, run._scope.Full, run._document.Styles)).ToArray()).ToArray();
+                }
                 if (item is ChartItem chart)
                 {
                     if (!string.IsNullOrWhiteSpace(chart.Category))
@@ -497,16 +509,37 @@ public sealed class ReportDocumentEngine
 
             public ReportExpression? Visible { get; }
 
-            public bool UsesPageInfo => _template?.UsesPageInfo == true || _cells?.Any(r => r.Any(t => t.UsesPageInfo)) == true;
+            public bool UsesPageInfo =>
+                _template?.UsesPageInfo == true
+                || _cells?.Any(r => r.Any(t => t.UsesPageInfo)) == true
+                || _bindings?.UsesPageInfo == true
+                || _rowBindings?.Any(b => b?.UsesPageInfo == true) == true
+                || _cellBindings?.Any(r => r.Any(b => b?.UsesPageInfo == true)) == true;
 
             public ItemLayout Layout(object?[] row, ReportEvaluationContext context)
             {
                 switch (_item)
                 {
                     case LineItem line:
-                        return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = line.Color, Thickness = line.Thickness }, null, DesignHeight);
+                    {
+                        ReportStyle bound = Bound(row, context);
+                        return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = bound.Color ?? line.Color, Thickness = bound.BorderWidth ?? line.Thickness }, null, DesignHeight);
+                    }
+
                     case RectangleItem rectangle:
-                        return new ItemLayout(new PrintedRectangle(X, Y, Width, DesignHeight) { Fill = rectangle.Fill, BorderColor = rectangle.BorderColor, BorderWidth = rectangle.BorderWidth }, null, DesignHeight);
+                    {
+                        ReportStyle bound = Bound(row, context);
+                        return new ItemLayout(
+                            new PrintedRectangle(X, Y, Width, DesignHeight)
+                            {
+                                Fill = bound.Background ?? rectangle.Fill,
+                                BorderColor = bound.BorderColor ?? rectangle.BorderColor,
+                                BorderWidth = bound.BorderWidth ?? rectangle.BorderWidth,
+                            },
+                            null,
+                            DesignHeight);
+                    }
+
                     case MatrixItem matrix:
                         return Matrix(matrix, context.Rows ?? _run._data.Rows);
                     case TableItem table:
@@ -518,7 +551,7 @@ public sealed class ReportDocumentEngine
                 }
 
                 var text = (TextItem)_item;
-                ReportStyle rule = MatchedRules(row, context);
+                ReportStyle rule = StyleBindings.Overlay(Bound(row, context), MatchedRules(row, context)); // ifade > kural
                 double size = rule.FontSize ?? text.FontSize ?? _style.FontSize ?? 9;
                 bool bold = rule.Bold ?? text.Bold ?? _style.Bold ?? false;
                 bool italic = rule.Italic ?? text.Italic ?? _style.Italic ?? false;
@@ -617,32 +650,18 @@ public sealed class ReportDocumentEngine
             /// <summary>Koşulu tutan kuralların biçimleri birleşik (sonraki kural öncekini ezer); kural yoksa boş biçim.</summary>
             private ReportStyle MatchedRules(object?[] row, ReportEvaluationContext context)
             {
-                ReportStyle merged = Empty;
+                ReportStyle merged = StyleBindings.Empty;
                 foreach ((ReportExpression condition, ReportStyle style) in _rules)
                 {
-                    if (!ReportValue.IsTrue(condition.Evaluate(row, context)))
-                        continue;
-                    merged = new ReportStyle
-                    {
-                        FontSize = style.FontSize ?? merged.FontSize,
-                        Bold = style.Bold ?? merged.Bold,
-                        Italic = style.Italic ?? merged.Italic,
-                        Color = style.Color ?? merged.Color,
-                        Background = style.Background ?? merged.Background,
-                        Align = style.Align ?? merged.Align,
-                        VerticalAlign = style.VerticalAlign ?? merged.VerticalAlign,
-                        BorderWidth = style.BorderWidth ?? merged.BorderWidth,
-                        BorderColor = style.BorderColor ?? merged.BorderColor,
-                        BorderSides = style.BorderSides ?? merged.BorderSides,
-                        Padding = style.Padding ?? merged.Padding,
-                        FontFamily = style.FontFamily ?? merged.FontFamily,
-                    };
+                    if (ReportValue.IsTrue(condition.Evaluate(row, context)))
+                        merged = StyleBindings.Overlay(style, merged);
                 }
 
                 return merged;
             }
 
-            private static readonly ReportStyle Empty = new();
+            /// <summary>Öğenin özellik ifadelerinin satırdaki sonucu; ifade yoksa boş biçim.</summary>
+            private ReportStyle Bound(object?[] row, ReportEvaluationContext context) => _bindings?.Evaluate(row, context) ?? StyleBindings.Empty;
 
             private ItemLayout Matrix(MatrixItem matrix, IReadOnlyList<object?[]> rows)
             {
@@ -705,11 +724,11 @@ public sealed class ReportDocumentEngine
                     if (tableRow.Repeat)
                     {
                         foreach (object?[] source in scope)
-                            y += TableRowCells(table, tableRow, _cells![r], source, context, widths, lefts, y, parts);
+                            y += TableRowCells(table, r, source, context, widths, lefts, y, parts);
                     }
                     else
                     {
-                        y += TableRowCells(table, tableRow, _cells![r], row, context, widths, lefts, y, parts);
+                        y += TableRowCells(table, r, row, context, widths, lefts, y, parts);
                     }
                 }
 
@@ -717,38 +736,45 @@ public sealed class ReportDocumentEngine
             }
 
             private double TableRowCells(
-                TableItem table, TableRow tableRow, TextTemplate[] templates, object?[] row, ReportEvaluationContext context,
+                TableItem table, int rowIndex, object?[] row, ReportEvaluationContext context,
                 double[] widths, double[] lefts, double y, List<PrintedElement> parts)
             {
+                TableRow tableRow = table.Rows[rowIndex];
+                TextTemplate[] templates = _cells![rowIndex];
+                ReportStyle rowStyle = _rowBindings![rowIndex]?.Evaluate(row, context) ?? StyleBindings.Empty;
                 double size = table.FontSize;
                 double padding = TextLayout.Millimeters(table.Padding);
                 double lineHeight = size * TextLayout.LineFactor;
-                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold, string? Family)>();
+                var cells = new List<(TableCell Cell, double X, double Width, List<string> Lines, bool Bold, string? Family, ReportStyle Bound)>();
                 int column = 0;
                 for (int i = 0; i < tableRow.Cells.Count && column < widths.Length; i++)
                 {
                     TableCell cell = tableRow.Cells[i];
                     int last = Math.Min(widths.Length, column + Math.Max(1, cell.ColSpan)) - 1;
                     double width = lefts[last] + widths[last] - lefts[column];
-                    bool bold = cell.Bold ?? tableRow.Bold ?? tableRow.Header;
+                    // Öncelik: hücrenin ifadesi > hücrenin değeri > satırın ifadesi > satırın değeri.
+                    ReportStyle bound = _cellBindings![rowIndex][i]?.Evaluate(row, context) ?? StyleBindings.Empty;
+                    bool bold = bound.Bold ?? cell.Bold ?? rowStyle.Bold ?? tableRow.Bold ?? tableRow.Header;
+                    bool italic = bound.Italic ?? rowStyle.Italic ?? false;
                     string value = templates[i].Evaluate(row, context, (v, f) => _run.Format(v, f ?? cell.Format));
-                    (Func<string, double> measure, string? family) = _run.Measurer(table.FontFamily, bold, false, size);
-                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family));
+                    (Func<string, double> measure, string? family) = _run.Measurer(table.FontFamily, bold, italic, size);
+                    cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family, bound with { Italic = italic }));
                     column = last + 1;
                 }
 
                 double height = Math.Max(TextLayout.Millimeters(tableRow.Height), cells.Select(c => (c.Lines.Count * lineHeight) + (2 * padding)).DefaultIfEmpty(0).Max());
                 bool border = table.BorderWidth > 0;
-                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold, string? family) in cells)
+                foreach ((TableCell cell, double x, double width, List<string> lines, bool bold, string? family, ReportStyle bound) in cells)
                 {
                     parts.Add(new PrintedText(x, y, width, height, lines)
                     {
                         FontFamily = family,
                         FontSize = size,
                         Bold = bold,
-                        Color = cell.Color ?? "#000000",
-                        Background = cell.Background ?? tableRow.Background,
-                        Align = cell.Align ?? TextAlign.Left,
+                        Italic = bound.Italic == true,
+                        Color = bound.Color ?? cell.Color ?? rowStyle.Color ?? "#000000",
+                        Background = bound.Background ?? cell.Background ?? rowStyle.Background ?? tableRow.Background,
+                        Align = bound.Align ?? cell.Align ?? rowStyle.Align ?? TextAlign.Left,
                         LineHeight = lineHeight,
                         Padding = padding,
                         BorderWidth = table.BorderWidth,

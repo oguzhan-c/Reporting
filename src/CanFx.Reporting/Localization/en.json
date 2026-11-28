@@ -272,5 +272,6 @@
   "Şimdi": "Now",
   "FormatString: '{0}' geçerli bir kalıp değil ya da argüman eksik.": "FormatString: '{0}' is not a valid pattern or an argument is missing.",
   "FormatString('{0}, {1:N2}', a, b, ...)": "FormatString('{0}, {1:N2}', a, b, ...)",
-  "Değerleri kalıba yerleştirir (raporun kültürüyle; {0}, {1:N2} ...)": "Places values into a pattern (with the report culture; {0}, {1:N2} ...)"
+  "Değerleri kalıba yerleştirir (raporun kültürüyle; {0}, {1:N2} ...)": "Places values into a pattern (with the report culture; {0}, {1:N2} ...)",
+  "{0}: '{1}' bağlanabilir bir özellik değil ({2}).": "{0}: '{1}' is not a bindable property ({2})."
 }

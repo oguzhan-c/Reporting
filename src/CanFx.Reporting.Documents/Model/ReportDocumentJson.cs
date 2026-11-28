@@ -134,6 +134,7 @@ public static class ReportDocumentJson
                 errors.Add(ReportText.Format("{0}: yükseklik negatif olamaz.", name));
             if (!string.IsNullOrWhiteSpace(band.Visible))
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
+            CheckBindings(name, band.Bindings, pageBand ? scope.Full : scope.Aggregates);
 
             for (int j = 0; j < band.Items.Count; j++)
             {
@@ -145,6 +146,7 @@ public static class ReportDocumentJson
                     errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
+                CheckBindings(owner, item.Bindings, scope.Full);
                 for (int r = 0; r < item.Rules.Count; r++)
                 {
                     FormattingRule rule = item.Rules[r];
@@ -174,12 +176,14 @@ public static class ReportDocumentJson
                         errors.Add(ReportText.Format("{0}: sütun genişlikleri pozitif olmalı.", owner));
                     for (int r = 0; r < table.Rows.Count; r++)
                     {
+                        CheckBindings($"{owner}.Rows[{r}]", table.Rows[r].Bindings, scope.Full);
                         for (int c = 0; c < table.Rows[r].Cells.Count; c++)
                         {
                             TableCell cell = table.Rows[r].Cells[c];
                             string cellOwner = $"{owner}.Rows[{r}].Cells[{c}]";
                             if (cell.ColSpan < 1)
                                 errors.Add(ReportText.Format("{0}: ColSpan en az 1 olmalı.", cellOwner));
+                            CheckBindings(cellOwner, cell.Bindings, scope.Full);
                             try
                             {
                                 TextTemplate.Parse(cell.Text, scope.Full);
@@ -310,6 +314,19 @@ public static class ReportDocumentJson
             {
                 errors.Add(ReportText.Format("{0}: '{1}' geçerli bir dil değil (ör. tr-TR, en).", owner, culture));
                 return false;
+            }
+        }
+
+        void CheckBindings(string owner, Dictionary<string, string>? bindings, ReportExpressionScope expressionScope)
+        {
+            if (bindings is null)
+                return;
+            foreach ((string key, string expression) in bindings)
+            {
+                if (StyleBindings.KnownKey(key) is null)
+                    errors.Add(ReportText.Format("{0}: '{1}' bağlanabilir bir özellik değil ({2}).", owner, key, string.Join(", ", StyleBindings.Keys)));
+                else
+                    Check($"{owner}.Bindings[{key}]", expression, expressionScope);
             }
         }
 
