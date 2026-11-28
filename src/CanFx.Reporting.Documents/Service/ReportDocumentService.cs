@@ -191,14 +191,17 @@ internal sealed class ReportDocumentService(
                 return cached;
         }
 
-        PrintedDocument printed = await RenderCoreAsync(document, parameters, culture, context, cancellationToken).ConfigureAwait(false);
+        // Görüntüleyicinin durumu ($sort, $expand) parametre değildir: ayrılır (önbellek anahtarında kalır).
+        (IReadOnlyDictionary<string, object?>? values, ReportInteraction interaction) = ReportInteraction.Split(parameters);
+        PrintedDocument printed = await RenderCoreAsync(interaction.ApplySort(document), values, culture, context, interaction, cancellationToken).ConfigureAwait(false);
         if (key is not null)
             await cache!.SetAsync(key, printed, (cacheOptions ?? new ReportDocumentCacheOptions()).Duration, cancellationToken).ConfigureAwait(false);
         return printed;
     }
 
     private async Task<PrintedDocument> RenderCoreAsync(
-        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken)
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, ReportInteraction interaction,
+        CancellationToken cancellationToken)
     {
         CanReportingOptions options = reports.Options;
         IReportDataSource source = (string.IsNullOrWhiteSpace(document.DataSource) ? null : reports.Find(document.DataSource))
@@ -210,7 +213,7 @@ internal sealed class ReportDocumentService(
         ReportDocument? Resolve(string name) => stored.GetValueOrDefault(name) ?? library.Find(name);
 
         // Alt raporların kaynakları: her biri bir kez okunur (yetki denetimiyle), ana satırlara göre motorda süzülür.
-        var sources = new ReportDocumentSources { Reports = Resolve, StyleSheets = library.FindStyleSheet };
+        var sources = new ReportDocumentSources { Reports = Resolve, StyleSheets = library.FindStyleSheet, Interaction = interaction };
         var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in ReportDocumentSources.Subreports(document, Resolve).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {

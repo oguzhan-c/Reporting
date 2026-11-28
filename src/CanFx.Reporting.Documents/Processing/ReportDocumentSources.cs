@@ -16,6 +16,9 @@ public sealed class ReportDocumentSources
     /// <summary>Adı verilen stil sayfasını bulur (<see cref="ReportDocument.StyleSheet"/>); yoksa <see langword="null"/>.</summary>
     public Func<string, ReportStyleSheet?>? StyleSheets { get; init; }
 
+    /// <summary>Görüntüleyicinin etkileşim durumu (sıralama, açılan gruplar).</summary>
+    internal ReportInteraction Interaction { get; set; } = ReportInteraction.None;
+
     /// <summary>Alt raporun tanımı: dosyadaki ya da adıyla bulunan.</summary>
     /// <exception cref="ReportDefinitionException">Adı verilen rapor yok.</exception>
     internal ReportDocument Resolve(SubreportItem item)

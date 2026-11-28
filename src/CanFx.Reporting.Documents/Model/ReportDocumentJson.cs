@@ -156,6 +156,19 @@ public static class ReportDocumentJson
             CheckRules(name, band.Rules, pageBand ? scope.Full : scope.Aggregates);
             if (band.FillEmptySpace && name != "Detail")
                 errors.Add(ReportText.Format("{0}: FillEmptySpace yalnızca detay bandında kullanılır.", name));
+            if (band.DrillDownControl is { Length: > 0 } control)
+            {
+                // Denetleyen öğe daha dıştaki bir grubun başlığında olmalı.
+                int bandLevel = name == "Detail" ? document.Groups.Count
+                    : name.StartsWith("Groups[", StringComparison.Ordinal) ? int.Parse(name[7..name.IndexOf(']', StringComparison.Ordinal)], System.Globalization.CultureInfo.InvariantCulture)
+                    : -1;
+                int ownerLevel = Enumerable.Range(0, document.Groups.Count)
+                    .FirstOrDefault(g => ReportItems.Flatten(document.Groups[g].Header?.Items ?? []).Any(e => string.Equals(e.Item.Name, control, StringComparison.OrdinalIgnoreCase)), -1);
+                if (bandLevel < 0)
+                    errors.Add(ReportText.Format("{0}: DrillDownControl yalnızca detay ve grup bantlarında kullanılır.", name));
+                else if (ownerLevel < 0 || ownerLevel >= bandLevel)
+                    errors.Add(ReportText.Format("{0}: '{1}' öğesi daha dıştaki bir grubun başlığında yok.", $"{name}.DrillDownControl", control));
+            }
             if (band.ColumnCount < 1)
                 errors.Add(ReportText.Format("{0}: ColumnCount en az 1 olmalı.", name));
             else if (band.ColumnCount > 1 && name != "Detail")
@@ -192,6 +205,8 @@ public static class ReportDocumentJson
                         Check($"{owner}.DrillThrough.Parameters[{parameter}]", value, scope.Full);
                 }
 
+                if (item is TextItem { SortField.Length: > 0 } sortable)
+                    Check($"{owner}.SortField", sortable.SortField, scope.Plain);
                 if (item is TextItem text)
                 {
                     if (text.Angle is < -360 or > 360)

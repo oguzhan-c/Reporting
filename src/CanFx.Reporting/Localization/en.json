@@ -442,5 +442,7 @@
   "Stil sayfası okunamadı (JSON hatalı): {0}": "The style sheet could not be read (invalid JSON): {0}",
   "Stil sayfasının adı (Name) boş.": "The style sheet name (Name) is empty.",
   "'{0}' adlı stil sayfası zaten kayıtlı.": "A style sheet named '{0}' is already registered.",
-  "{0}: biçim (Style) ya da görünürlük (Visible) verilmeli.": "{0}: a style (Style) or visibility (Visible) must be given."
+  "{0}: biçim (Style) ya da görünürlük (Visible) verilmeli.": "{0}: a style (Style) or visibility (Visible) must be given.",
+  "{0}: DrillDownControl yalnızca detay ve grup bantlarında kullanılır.": "{0}: DrillDownControl is only used in the detail and group bands.",
+  "{0}: '{1}' öğesi daha dıştaki bir grubun başlığında yok.": "{0}: item '{1}' is not in the header of an outer group."
 }

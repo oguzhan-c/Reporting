@@ -432,6 +432,15 @@ public sealed record ReportBand
     /// </summary>
     public bool FillEmptySpace { get; init; }
 
+    /// <summary>
+    /// Açılır / kapanır (DevExpress'teki DrillDownControl): bir grup başlığındaki öğenin adı. Görüntüleyicide o öğeye
+    /// tıklanınca bu bant (detay ya da daha içteki grubun başlığı / altlığı) o grup için açılır ya da kapanır.
+    /// </summary>
+    public string? DrillDownControl { get; init; }
+
+    /// <summary>Açılır bant başta açık mı (varsayılan kapalı).</summary>
+    public bool DrillDownExpanded { get; init; }
+
     /// <summary>Diziliş: soldan sağa sonra aşağı (etiket) ya da yukarıdan aşağı sonra sağa (sayfa dolunca sonraki sütun).</summary>
     public ColumnDirection ColumnDirection { get; init; }
 
@@ -616,6 +625,12 @@ public sealed record FormattingRule
 public sealed record TextItem : ReportItem
 {
     public string Text { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Etkileşimli sıralama (DevExpress'teki InteractiveSorting): görüntüleyicide başlığa tıklanınca detay bu ifadeyle
+    /// (yeniden tıklanınca azalan) sıralanır, ör. <c>[amount]</c>.
+    /// </summary>
+    public string? SortField { get; init; }
 
     /// <summary>İfade değerlerinin biçimi (.NET biçim dizesi: <c>N2</c>, <c>C2</c>, <c>d</c>).</summary>
     public string? Format { get; init; }

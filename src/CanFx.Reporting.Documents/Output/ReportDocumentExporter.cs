@@ -238,6 +238,8 @@ public static class ReportDocumentExporter
     private static void AppendLink(StringBuilder html, PrintedElement element)
     {
         string link = element.Link!;
+        if (IsViewerOnly(link))
+            return; // sıralama / açılır grup yalnızca görüntüleyicide
         string box = $"left:{N(element.X)}pt;top:{N(element.Y)}pt;width:{N(element.Width)}pt;height:{N(element.Height)}pt";
         if (link.StartsWith("report:", StringComparison.Ordinal))
         {
@@ -251,6 +253,10 @@ public static class ReportDocumentExporter
             .Append(link[0] == '#' ? string.Empty : " target=\"_blank\" rel=\"noopener noreferrer\"")
             .Append(" style=\"").Append(box).Append("\"></a>");
     }
+
+    /// <summary>Yalnızca görüntüleyicinin anladığı bağlantı: etkileşimli sıralama (<c>sort:</c>), açılır grup (<c>drill:</c>).</summary>
+    internal static bool IsViewerOnly(string link) =>
+        link.StartsWith("sort:", StringComparison.Ordinal) || link.StartsWith("drill:", StringComparison.Ordinal);
 
     /// <summary>Çapa adından HTML kimliği (bağlantı ve hedef aynı yoldan).</summary>
     private static string AnchorId(string anchor) => "cfx-a-" + Uri.EscapeDataString(anchor).Replace('%', '_');
@@ -320,8 +326,8 @@ public static class ReportDocumentExporter
             foreach (PrintedElement element in page.Elements)
             {
                 PdfElement(content, element, document.PageHeight, embedded, images);
-                if (element.Link is not { Length: > 0 } link || link.StartsWith("report:", StringComparison.Ordinal))
-                    continue; // ayrıntı raporu PDF'te yok
+                if (element.Link is not { Length: > 0 } link || link.StartsWith("report:", StringComparison.Ordinal) || IsViewerOnly(link))
+                    continue; // ayrıntı raporu, sıralama ve açılır grup PDF'te yok
                 double x1 = element.X, y1 = document.PageHeight - element.Y - element.Height, x2 = element.X + element.Width, y2 = document.PageHeight - element.Y;
                 if (link[0] == '#')
                 {

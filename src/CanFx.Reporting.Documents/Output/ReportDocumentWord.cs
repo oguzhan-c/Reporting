@@ -210,7 +210,7 @@ public static class ReportDocumentWord
         /// <summary>Bağlantının açılışı: dış adres ilişkiyle, #çapa Word yer imiyle; ayrıntı raporu yok.</summary>
         private string? Hyperlink(string? link)
         {
-            if (string.IsNullOrEmpty(link) || link.StartsWith("report:", StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(link) || link.StartsWith("report:", StringComparison.Ordinal) || ReportDocumentExporter.IsViewerOnly(link))
                 return null;
             if (link[0] == '#')
                 return $"<w:hyperlink w:anchor=\"{Bookmark(link[1..])}\">";

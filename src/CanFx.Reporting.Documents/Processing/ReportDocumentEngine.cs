@@ -50,7 +50,9 @@ public sealed class ReportDocumentEngine
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(data);
         sources ??= new ReportDocumentSources();
-        document = document.WithStyleSheet(sources.StyleSheets);
+        (parameters, ReportInteraction interaction) = ReportInteraction.Split(parameters);
+        sources.Interaction = interaction;
+        document = interaction.ApplySort(document.WithStyleSheet(sources.StyleSheets));
         ReportDocumentJson.EnsureValid(document, data.Fields, _options.ExpressionLimits, _options.Functions, sources.Data.ToDictionary(p => p.Key, p => p.Value.Fields, StringComparer.OrdinalIgnoreCase), sources.Reports);
 
         ReportEngineOptions options = OptionsFor(document, culture);
@@ -469,7 +471,7 @@ public sealed class ReportDocumentEngine
             else
             {
                 ReportExpression[] groupKeys = _document.Groups.Select(g => ReportExpression.Parse(g.Expression, _scope.Plain)).ToArray();
-                Emit(list, rows, 0, groupKeys);
+                Emit(list, rows, 0, groupKeys, string.Empty);
             }
 
             if (_document.ReportFooter is { } reportFooter)
@@ -477,11 +479,11 @@ public sealed class ReportDocumentEngine
             return list;
         }
 
-        private void Emit(List<Instance> list, List<object?[]> rows, int level, ReportExpression[] groupKeys)
+        private void Emit(List<Instance> list, List<object?[]> rows, int level, ReportExpression[] groupKeys, string path)
         {
             if (level == groupKeys.Length)
             {
-                CompiledBand? band = _document.Detail is { } detail ? Compiled(detail) : null;
+                CompiledBand? band = _document.Detail is { } detail && !Collapsed(detail, level) ? Compiled(detail) : null;
                 if (band is null && _document.DetailReports.Count == 0)
                     return;
                 for (int i = 0; i < rows.Count; i++)
@@ -505,11 +507,15 @@ public sealed class ReportDocumentEngine
                     end++;
                 List<object?[]> part = rows.GetRange(start, end - start);
 
+                // Grup yolu: dıştan içe anahtarlar (açılır bantların durumu bununla tutulur).
+                string groupPath = (path.Length == 0 ? string.Empty : path + "/") + (ReportValue.ToText(ReportValue.Normalize(key), CultureInfo.InvariantCulture) ?? "∅");
+                GroupPaths[level] = $"{level}:{groupPath}";
+
                 list.Add(Instance.Start(group, level, ordinal++));
-                if (group.Header is { } header)
-                    list.Add(Instance.ForBand(Compiled(header), BandKind.GroupHeader, part[0], part) with { Level = level });
-                Emit(list, part, level + 1, groupKeys);
-                if (group.Footer is { } footer)
+                if (group.Header is { } header && !Collapsed(header, level))
+                    list.Add(Instance.ForBand(Compiled(header), BandKind.GroupHeader, part[0], part) with { Level = level, DrillKey = GroupPaths[level] });
+                Emit(list, part, level + 1, groupKeys, groupPath);
+                if (group.Footer is { } footer && !Collapsed(footer, level))
                     list.Add(Instance.ForBand(Compiled(footer), BandKind.GroupFooter, part[^1], part) with { Level = level });
                 list.Add(Instance.End(group, level));
                 start = end;
@@ -518,6 +524,42 @@ public sealed class ReportDocumentEngine
 
         /// <summary>Raporun sıralı satırları (rapor kapsamlı yürüyen toplamlar için).</summary>
         private IReadOnlyList<object?[]>? _allRows;
+
+        // ------------------------------------------------------------ açılır bantlar
+
+        private string?[]? _pathsStore;
+
+        /// <summary>Düzey başına o anki grubun anahtarı (<c>düzey:dış/iç</c>).</summary>
+        private string?[] GroupPaths => _pathsStore ??= new string?[_document.Groups.Count];
+
+        private Dictionary<string, int>? _drillControls;
+
+        /// <summary>Açılır bantların denetim öğeleri: öğe adı → bulunduğu grup başlığının düzeyi.</summary>
+        internal Dictionary<string, int> DrillControls => _drillControls ??= BuildDrillControls();
+
+        private Dictionary<string, int> BuildDrillControls()
+        {
+            var controls = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            var wanted = _document.Bands.Select(b => b.Band.DrillDownControl).OfType<string>().Where(n => n.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            for (int g = 0; g < _document.Groups.Count; g++)
+            {
+                foreach ((_, ReportItem item) in ReportItems.Flatten(_document.Groups[g].Header?.Items ?? []))
+                {
+                    if (item.Name is { Length: > 0 } name && wanted.Contains(name))
+                        controls.TryAdd(name, g);
+                }
+            }
+
+            return controls;
+        }
+
+        /// <summary>Bant bu grup için kapalı mı: denetleyen grup dışta ve durumu (varsayılan ya da tersi) kapalı.</summary>
+        private bool Collapsed(ReportBand band, int level)
+        {
+            if (band.DrillDownControl is not { Length: > 0 } control || !DrillControls.TryGetValue(control, out int owner) || owner >= level)
+                return false;
+            return GroupPaths[owner] is { } key && !_sources.Interaction.Expanded(key, band.DrillDownExpanded);
+        }
 
         private CompiledBand Compiled(ReportBand band)
         {
@@ -587,6 +629,8 @@ public sealed class ReportDocumentEngine
                 double height = band.Band.CanGrow ? layouts[j].Height : Math.Min(layouts[j].Height, layouts[j].Item.DesignHeight);
                 contentBottom = Math.Max(contentBottom, y + height);
                 Navigation? navigation = layouts[j].Item.Navigate(instance.Row, context, autoLevel);
+                if (layouts[j].Item.Interactive(instance, this) is { } interactive)
+                    navigation = navigation is null ? new Navigation(interactive, null, null, 0) : navigation with { Link = interactive };
                 if (layouts[j].Layout.Parts is { } parts)
                 {
                     // Çok parçalı öğe (Matrix): parçalar öğenin içinde konumlu; bant büyümüyorsa taşan parçalar atılır.
@@ -933,6 +977,20 @@ public sealed class ReportDocumentEngine
                 || _cellRules?.Any(r => r.Any(StyleRules.UsesPageInfo)) == true
                 || _rowBindings?.Any(b => b?.UsesPageInfo == true) == true
                 || _cellBindings?.Any(r => r.Any(b => b?.UsesPageInfo == true)) == true;
+
+            /// <summary>
+            /// Görüntüleyici bağlantısı: sıralanabilir başlık (<c>sort:</c>) ya da grup başlığındaki açılır bant denetimi
+            /// (<c>drill:</c>); ikisi de değilse boş.
+            /// </summary>
+            public string? Interactive(Instance instance, Run run)
+            {
+                if (_item is TextItem { SortField.Length: > 0 } sortable)
+                    return run._sources.Interaction.SortLink(sortable.SortField);
+                if (instance.DrillKey is { } key && _item.Name is { Length: > 0 } name
+                    && run.DrillControls.TryGetValue(name, out int level) && level == instance.Level && instance.Kind == BandKind.GroupHeader)
+                    return "drill:" + Uri.EscapeDataString(key);
+                return null;
+            }
 
             /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
             public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>
@@ -1662,6 +1720,9 @@ public sealed class ReportDocumentEngine
 
             /// <summary>Detay raporunda ana satır (<c>[^.alan]</c>).</summary>
             public object?[]? Parent { get; init; }
+
+            /// <summary>Grup başlığında grubun anahtarı (açılır bantların denetimi).</summary>
+            public string? DrillKey { get; init; }
 
             public static Instance ForBand(CompiledBand band, BandKind kind, object?[] row, IReadOnlyList<object?[]> rows) =>
                 new() { Band = band, Kind = kind, Row = row, Rows = rows };

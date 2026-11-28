@@ -121,25 +121,37 @@ export function DocumentViewer({
     return () => controller.abort();
   }, [client, name, culture, failed]);
 
-  const run = useCallback(() => {
+  // Etkileşim durumu (parametre değil): etkileşimli sıralama ve varsayılanın tersine çevrilmiş açılır gruplar.
+  const [interaction, setInteraction] = useState<{ sort: string | null; toggled: string[] }>({ sort: null, toggled: [] });
+
+  const run = useCallback((state?: { sort: string | null; toggled: string[] }, keepPosition = false) => {
     if (!name) return;
     runController.current?.abort();
     const controller = new AbortController();
     runController.current = controller;
     setRunning(true);
     setError(null);
+    const current = state ?? interaction;
+    const parameters: ReportParameterValues = { ...values };
+    if (current.sort) parameters.$sort = current.sort;
+    if (current.toggled.length > 0) parameters.$expand = current.toggled;
     client
-      .documentPages(name, { parameters: values, culture: culture || null }, controller.signal)
+      .documentPages(name, { parameters, culture: culture || null }, controller.signal)
       .then((result) => {
         setPrinted(result);
-        setPage(0);
-        scroller.current?.scrollTo({ top: 0 });
+        if (!keepPosition) {
+          setPage(0);
+          scroller.current?.scrollTo({ top: 0 });
+        }
       })
       .catch(failed)
       .finally(() => {
         if (runController.current === controller) setRunning(false);
       });
-  }, [client, name, values, culture, failed]);
+  }, [client, name, values, culture, failed, interaction]);
+
+  // Rapor değişince etkileşim sıfırlanır.
+  useEffect(() => setInteraction({ sort: null, toggled: [] }), [name]);
 
   // Açılışta: zorunlu parametreler doluysa bir kez çalıştır.
   useEffect(() => {
@@ -209,6 +221,18 @@ export function DocumentViewer({
         const hit = printed.pages[i].elements.find((e) => e.anchor === anchor);
         if (hit) return scrollToPoint(i, hit.y);
       }
+      return;
+    }
+    if (link.startsWith("sort:") || link.startsWith("drill:")) {
+      const payload = decodeURIComponent(link.slice(link.indexOf(":") + 1));
+      const next = link.startsWith("sort:")
+        ? { ...interaction, sort: payload }
+        : {
+            ...interaction,
+            toggled: interaction.toggled.includes(payload) ? interaction.toggled.filter((k) => k !== payload) : [...interaction.toggled, payload],
+          };
+      setInteraction(next);
+      run(next, true);
       return;
     }
     const drill = parseDrillLink(link);
@@ -436,14 +460,14 @@ export function DocumentViewer({
       {info && info.parameters.some((p) => !p.hidden) && (
         <div className="cr-viewer-params">
           <ParameterForm parameters={info.parameters} values={values} onChange={setValues} loadOptions={loadOptions} labels={overrides} disabled={running} />
-          <button type="button" className="cr-button cr-primary" disabled={running || missing.length > 0 || !name} onClick={run}>
+          <button type="button" className="cr-button cr-primary" disabled={running || missing.length > 0 || !name} onClick={() => run()}>
             {running ? labels.running : labels.run}
           </button>
         </div>
       )}
       {info && !info.parameters.some((p) => !p.hidden) && !printed && !running && (
         <div className="cr-viewer-params">
-          <button type="button" className="cr-button cr-primary" disabled={!name} onClick={run}>
+          <button type="button" className="cr-button cr-primary" disabled={!name} onClick={() => run()}>
             {labels.run}
           </button>
         </div>
@@ -522,7 +546,7 @@ function PageView({
 function Link({ element, onLink }: { element: PrintedElement; onLink: (link: string) => void }) {
   const link = element.link!;
   const style: CSSProperties = { left: `${element.x}pt`, top: `${element.y}pt`, width: `${element.width}pt`, height: `${element.height}pt` };
-  const inner = link.startsWith("#") || link.startsWith("report:");
+  const inner = link.startsWith("#") || link.startsWith("report:") || link.startsWith("sort:") || link.startsWith("drill:");
   if (!inner && !/^(https?:|mailto:|tel:|ftp:|[^:]*$)/i.test(link)) return null;
   return inner ? (
     <button type="button" className="cr-doc-link" style={style} aria-label={link} onClick={() => onLink(link)} />
