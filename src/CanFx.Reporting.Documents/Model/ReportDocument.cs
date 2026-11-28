@@ -256,6 +256,18 @@ public sealed record ReportBand
     /// </summary>
     public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Tek satırların adlı biçimi (DevExpress'teki OddStyle; detay bandında <c>RowNumber()</c> tekse). Bandın arka planına
+    /// ve metin öğelerine uygulanır: öğenin kendi değeri ve kuralları önce gelir, öğenin adlı biçimi sonra.
+    /// </summary>
+    public string? OddStyle { get; init; }
+
+    /// <summary>Çift satırların adlı biçimi (DevExpress'teki EvenStyle); bkz. <see cref="OddStyle"/>.</summary>
+    public string? EvenStyle { get; init; }
+
+    /// <summary>Bandın biçimlendirme kuralları: koşul tutarsa biçimin arka planı bandın arka planı olur.</summary>
+    public List<FormattingRule> Rules { get; init; } = [];
+
     public List<ReportItem> Items { get; init; } = [];
 }
 
@@ -339,7 +351,8 @@ public abstract record ReportItem
 
     /// <summary>
     /// Biçimlendirme kuralları (DevExpress'teki Formatting Rules): koşulu doğru olan kuralın biçimi öğenin kendi
-    /// değerlerinin önüne geçer; birden çok kural tutarsa sonraki öncekini ezer. Yalnızca metin öğelerinde uygulanır.
+    /// değerlerinin önüne geçer; birden çok kural tutarsa sonraki öncekini ezer. Metin öğelerinde uygulanır; tablo satırı ve
+    /// hücresinin kendi kuralları vardır (<see cref="TableRow.Rules"/>, <see cref="TableCell.Rules"/>).
     /// Tek/çift satır: <c>RowNumber() % 2 = 0</c>.
     /// </summary>
     public List<FormattingRule> Rules { get; init; } = [];
@@ -534,6 +547,18 @@ public sealed record TableRow
 
     public bool? Bold { get; init; }
 
+    /// <summary>Tekrarlanan satırda tek satırların adlı biçimi (Background, Bold, Italic, Color, Align kullanılır).</summary>
+    public string? OddStyle { get; init; }
+
+    /// <summary>Tekrarlanan satırda çift satırların adlı biçimi.</summary>
+    public string? EvenStyle { get; init; }
+
+    /// <summary>
+    /// Satırın biçimlendirme kuralları (koşul satırın verisiyle; tekrarlanan satırda <c>RowNumber()</c> tablodaki sırası).
+    /// Satırın sabit değerlerini ve tek/çift biçimini ezer.
+    /// </summary>
+    public List<FormattingRule> Rules { get; init; } = [];
+
     /// <summary>Satırın özellik ifadeleri (Background, Bold, Italic, Color, Align); hücreninkiler bunları ezer.</summary>
     public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -561,6 +586,9 @@ public sealed record TableCell
     public string? Background { get; init; }
 
     public bool WordWrap { get; init; } = true;
+
+    /// <summary>Hücrenin biçimlendirme kuralları: hücrenin sabit değerlerini ve satırın bütün biçimlerini ezer.</summary>
+    public List<FormattingRule> Rules { get; init; } = [];
 
     /// <summary>Hücrenin özellik ifadeleri (Background, Bold, Italic, Color, Align), ör. <c>"Background": "Iif([stock] = 0, 'MistyRose', null)"</c>.</summary>
     public Dictionary<string, string> Bindings { get; init; } = new(StringComparer.OrdinalIgnoreCase);

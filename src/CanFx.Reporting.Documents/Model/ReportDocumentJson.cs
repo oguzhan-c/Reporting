@@ -135,6 +135,9 @@ public static class ReportDocumentJson
             if (!string.IsNullOrWhiteSpace(band.Visible))
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
             CheckBindings(name, band.Bindings, pageBand ? scope.Full : scope.Aggregates);
+            CheckRules(name, band.Rules, pageBand ? scope.Full : scope.Aggregates);
+            CheckStyle($"{name}.OddStyle", band.OddStyle);
+            CheckStyle($"{name}.EvenStyle", band.EvenStyle);
 
             for (int j = 0; j < band.Items.Count; j++)
             {
@@ -147,16 +150,7 @@ public static class ReportDocumentJson
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
                 CheckBindings(owner, item.Bindings, scope.Full);
-                for (int r = 0; r < item.Rules.Count; r++)
-                {
-                    FormattingRule rule = item.Rules[r];
-                    if (string.IsNullOrWhiteSpace(rule.Condition))
-                        errors.Add(ReportText.Format("{0}: koşul boş olamaz.", $"{owner}.Rules[{r}]"));
-                    else
-                        Check($"{owner}.Rules[{r}].Condition", rule.Condition, pageBand ? scope.Full : scope.Aggregates);
-                    if (!document.Styles.ContainsKey(rule.Style))
-                        errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", $"{owner}.Rules[{r}]", rule.Style));
-                }
+                CheckRules(owner, item.Rules, pageBand ? scope.Full : scope.Aggregates);
 
                 if (item is TextItem text)
                 {
@@ -177,6 +171,9 @@ public static class ReportDocumentJson
                     for (int r = 0; r < table.Rows.Count; r++)
                     {
                         CheckBindings($"{owner}.Rows[{r}]", table.Rows[r].Bindings, scope.Full);
+                        CheckRules($"{owner}.Rows[{r}]", table.Rows[r].Rules, scope.Full);
+                        CheckStyle($"{owner}.Rows[{r}].OddStyle", table.Rows[r].OddStyle);
+                        CheckStyle($"{owner}.Rows[{r}].EvenStyle", table.Rows[r].EvenStyle);
                         for (int c = 0; c < table.Rows[r].Cells.Count; c++)
                         {
                             TableCell cell = table.Rows[r].Cells[c];
@@ -184,6 +181,7 @@ public static class ReportDocumentJson
                             if (cell.ColSpan < 1)
                                 errors.Add(ReportText.Format("{0}: ColSpan en az 1 olmalı.", cellOwner));
                             CheckBindings(cellOwner, cell.Bindings, scope.Full);
+                            CheckRules(cellOwner, cell.Rules, scope.Full);
                             try
                             {
                                 TextTemplate.Parse(cell.Text, scope.Full);
@@ -315,6 +313,26 @@ public static class ReportDocumentJson
                 errors.Add(ReportText.Format("{0}: '{1}' geçerli bir dil değil (ör. tr-TR, en).", owner, culture));
                 return false;
             }
+        }
+
+        void CheckRules(string owner, List<FormattingRule>? rules, ReportExpressionScope expressionScope)
+        {
+            for (int r = 0; r < (rules?.Count ?? 0); r++)
+            {
+                FormattingRule rule = rules![r];
+                if (string.IsNullOrWhiteSpace(rule.Condition))
+                    errors.Add(ReportText.Format("{0}: koşul boş olamaz.", $"{owner}.Rules[{r}]"));
+                else
+                    Check($"{owner}.Rules[{r}].Condition", rule.Condition, expressionScope);
+                if (!document.Styles.ContainsKey(rule.Style))
+                    errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", $"{owner}.Rules[{r}]", rule.Style));
+            }
+        }
+
+        void CheckStyle(string owner, string? style)
+        {
+            if (style is { Length: > 0 } && !document.Styles.ContainsKey(style))
+                errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", owner, style));
         }
 
         void CheckBindings(string owner, Dictionary<string, string>? bindings, ReportExpressionScope expressionScope)

@@ -127,6 +127,41 @@ internal sealed class StyleBindings
     private static double? Number(object value) => ReportValue.ToDecimal(value) is { } d ? (double)d : null;
 }
 
+/// <summary>Biçimlendirme kuralları ve tek/çift satır biçimleri.</summary>
+internal static class StyleRules
+{
+    /// <summary>Kuralları derler; koşulu boş ya da biçimi olmayan kural atlanır (denetim bildirir).</summary>
+    public static (ReportExpression Condition, ReportStyle Style)[] Compile(
+        IEnumerable<FormattingRule>? rules, ReportExpressionScope scope, IReadOnlyDictionary<string, ReportStyle> styles) =>
+        (rules ?? [])
+            .Where(r => !string.IsNullOrWhiteSpace(r.Condition) && styles.ContainsKey(r.Style))
+            .Select(r => (ReportExpression.Parse(r.Condition, scope), styles[r.Style]))
+            .ToArray();
+
+    /// <summary>Koşulu tutan kuralların biçimleri birleşik (sonraki kural öncekini ezer); kural yoksa boş biçim.</summary>
+    public static ReportStyle Match((ReportExpression Condition, ReportStyle Style)[] rules, object?[] row, ReportEvaluationContext context)
+    {
+        ReportStyle merged = StyleBindings.Empty;
+        foreach ((ReportExpression condition, ReportStyle style) in rules)
+        {
+            if (ReportValue.IsTrue(condition.Evaluate(row, context)))
+                merged = StyleBindings.Overlay(style, merged);
+        }
+
+        return merged;
+    }
+
+    public static bool UsesPageInfo((ReportExpression Condition, ReportStyle Style)[] rules) => rules.Any(r => r.Condition.UsesPageInfo);
+
+    /// <summary>Adlı biçim; ad boşsa ya da yoksa null.</summary>
+    public static ReportStyle? Named(string? name, IReadOnlyDictionary<string, ReportStyle> styles) =>
+        name is { Length: > 0 } && styles.TryGetValue(name, out ReportStyle? style) ? style : null;
+
+    /// <summary>Satır sırasına (1'den) göre tek ya da çift biçim; sıra yoksa (0) null.</summary>
+    public static ReportStyle? Parity(ReportStyle? odd, ReportStyle? even, int rowNumber) =>
+        rowNumber <= 0 ? null : rowNumber % 2 == 1 ? odd : even;
+}
+
 /// <summary>Renk değerleri: <c>#RRGGBB</c>, <c>#RGB</c>, <c>rgb(r, g, b)</c> ve CSS renk adları (<c>Red</c>, <c>LightGray</c>).</summary>
 public static class ReportColor
 {
