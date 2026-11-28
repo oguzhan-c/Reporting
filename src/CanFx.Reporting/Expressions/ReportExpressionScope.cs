@@ -35,7 +35,9 @@ public sealed class ReportExpressionScope
     /// <summary>
     /// Toplama fonksiyonları açık mı (belge raporlarında): <c>Sum(x)</c>, <c>Avg(x)</c>, <c>Count()</c>, <c>Count(x)</c>,
     /// <c>CountDistinct(x)</c>, tek argümanlı <c>Min(x)</c> / <c>Max(x)</c>. Değerlendirilirken kapsamın satırları
-    /// (<see cref="ReportEvaluationContext.Rows"/>: grup, rapor) üzerinde hesaplanır.
+    /// (<see cref="ReportEvaluationContext.Rows"/>: grup, rapor) üzerinde hesaplanır. Yürüyen toplamlar da açıktır:
+    /// <c>RunningSum(x[, 'Group' | 'Report'])</c>, <c>RunningCount([kapsam])</c>, <c>RunningAvg</c>, <c>RunningMin</c>,
+    /// <c>RunningMax</c> (kapsamın başından bu satıra kadar) ve <c>PercentOfTotal(x[, kapsam])</c> (x / kapsamın toplamı).
     /// </summary>
     public bool AllowAggregates { get; init; }
 
@@ -128,6 +130,12 @@ public sealed record ReportEvaluationContext
 
     /// <summary>Detay satırının kapsamındaki sırası (1'den; grupta grubun içinde): <c>RowNumber()</c>. Detay dışında 0.</summary>
     public int RowNumber { get; init; }
+
+    /// <summary>
+    /// Raporun bütün satırları (sıralı): <c>RunningSum(x, 'Report')</c>, <c>PercentOfTotal(x, 'Report')</c> gibi rapor
+    /// kapsamlı hesaplar için. Boşsa <see cref="Rows"/> kullanılır.
+    /// </summary>
+    public IReadOnlyList<object?[]>? AllRows { get; init; }
 }
 
 /// <summary>Fonksiyon çağrısının ortamı.</summary>

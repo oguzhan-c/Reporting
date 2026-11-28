@@ -80,20 +80,21 @@ public sealed class ReportExpression
 
     /// <summary>Satırda değerlendirir (satır değerleri alan sırasında).</summary>
     public object? Evaluate(object?[] row, TimeProvider? timeProvider = null) =>
-        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0, 0));
+        _root.Evaluate(new Context(row, timeProvider ?? TimeProvider.System, _settings, null, 0, 0, 0, null));
 
     /// <summary>Toplama kapsamı ve sayfa bilgisiyle değerlendirir (belge raporları).</summary>
     public object? Evaluate(object?[] row, ReportEvaluationContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber));
+        return _root.Evaluate(new Context(row, context.TimeProvider ?? TimeProvider.System, _settings, context.Rows, context.PageNumber, context.TotalPages, context.RowNumber, context.AllRows));
     }
 
     // ---------------------------------------------------------------- değerlendirme
 
     private sealed record Settings(CultureInfo Culture, ReportExpressionLimits Limits);
 
-    private readonly record struct Context(object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber);
+    private readonly record struct Context(
+        object?[] Row, TimeProvider Time, Settings Settings, IReadOnlyList<object?[]>? Rows, int Page, int Pages, int RowNumber, IReadOnlyList<object?[]>? AllRows);
 
     private abstract class Node
     {
@@ -366,6 +367,92 @@ public sealed class ReportExpression
         }
 
         public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    /// <summary>
+    /// Kapsamın satırları üzerinde önek hesapları (yürüyen toplam, yüzde): satır listesi başına bir kez hesaplanır, satırın
+    /// konumu başvurusundan bulunur. Detayda konum o satır; detay dışında (grup altlığı) kapsamın son satırı.
+    /// </summary>
+    private abstract class ScopedNode(bool report) : Node
+    {
+        private Prefix? _cache; // son kullanılan satır listesinin hesabı (başvuru değişimi atomik)
+
+        protected sealed record Prefix(IReadOnlyList<object?[]> Rows, Dictionary<object?[], int> Index, object?[] Results, object? Total);
+
+        protected Prefix? For(in Context context)
+        {
+            IReadOnlyList<object?[]>? rows = report ? context.AllRows ?? context.Rows : context.Rows;
+            if (rows is null || rows.Count == 0)
+                return null;
+            Prefix? cache = _cache;
+            if (cache is null || !ReferenceEquals(cache.Rows, rows))
+            {
+                var index = new Dictionary<object?[], int>(rows.Count, ReferenceEqualityComparer.Instance);
+                for (int i = 0; i < rows.Count; i++)
+                    index.TryAdd(rows[i], i);
+                (object?[] results, object? total) = Compute(rows, context);
+                cache = new Prefix(rows, index, results, total);
+                _cache = cache;
+            }
+
+            return cache;
+        }
+
+        /// <summary>Satırın kapsamdaki konumu; bulunamazsa -1.</summary>
+        protected static int Position(Prefix prefix, in Context context)
+        {
+            object?[] anchor = context.RowNumber > 0 || context.Rows is not { Count: > 0 } scope ? context.Row : scope[^1];
+            return prefix.Index.TryGetValue(anchor, out int position) ? position : -1;
+        }
+
+        protected abstract (object?[] Results, object? Total) Compute(IReadOnlyList<object?[]> rows, in Context context);
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
+    /// <summary>Yürüyen toplama: kapsamın başından satıra kadar (DevExpress'teki Running summary).</summary>
+    private sealed class Running(ReportAggregate kind, Node? inner, bool report) : ScopedNode(report)
+    {
+        public override object? Evaluate(in Context context)
+        {
+            Prefix? prefix = For(context);
+            if (prefix is null)
+                return null;
+            int position = Position(prefix, context);
+            return position >= 0 ? prefix.Results[position] : prefix.Total;
+        }
+
+        protected override (object?[] Results, object? Total) Compute(IReadOnlyList<object?[]> rows, in Context context)
+        {
+            var accumulator = new Accumulator(kind, inner is null);
+            var results = new object?[rows.Count];
+            for (int i = 0; i < rows.Count; i++)
+            {
+                accumulator.Add(inner is null ? null : inner.Evaluate(context with { Row = rows[i], RowNumber = i + 1 }));
+                results[i] = accumulator.Result(null);
+            }
+
+            return (results, results[^1]);
+        }
+    }
+
+    /// <summary>Kapsamın toplamına oranı: <c>x / Sum(x)</c> (toplam 0 ya da boşsa boş).</summary>
+    private sealed class PercentOfTotal(Node inner, bool report) : ScopedNode(report)
+    {
+        public override object? Evaluate(in Context context)
+        {
+            if (For(context) is not { Total: decimal total } || total == 0 || ReportValue.ToDecimal(inner.Evaluate(context)) is not { } value)
+                return null;
+            return value / total;
+        }
+
+        protected override (object?[] Results, object? Total) Compute(IReadOnlyList<object?[]> rows, in Context context)
+        {
+            var accumulator = new Accumulator(ReportAggregate.Sum, false);
+            foreach (object?[] row in rows)
+                accumulator.Add(inner.Evaluate(context with { Row = row }));
+            return ([], accumulator.Result(null));
+        }
     }
 
     private sealed class PageInfo(bool total) : Node
@@ -674,6 +761,9 @@ public sealed class ReportExpression
                 if (scope.AllowAggregates && TryAggregate(word, lower) is { } aggregate)
                     return aggregate;
 
+                if (scope.AllowAggregates && TryRunning(word, lower) is { } running)
+                    return running;
+
                 ReportFunctions.BuiltIn? builtIn = ReportFunctions.All.GetValueOrDefault(lower);
                 ReportFunction? custom = builtIn is null ? FindCustom(word) : null;
                 if (builtIn is null && custom is null)
@@ -752,6 +842,72 @@ public sealed class ReportExpression
             UsesAggregates = true;
             ReportDataType? type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number;
             return new Aggregate(kind.Value, inner) { Type = type };
+        }
+
+        /// <summary>Yürüyen toplamlar ve yüzde: RunningSum / RunningAvg / RunningMin / RunningMax(x[, kapsam]), RunningCount([kapsam]), PercentOfTotal(x[, kapsam]).</summary>
+        private Node? TryRunning(string word, string lower)
+        {
+            ReportAggregate? kind = lower switch
+            {
+                "runningsum" => ReportAggregate.Sum,
+                "runningavg" => ReportAggregate.Average,
+                "runningcount" => ReportAggregate.Count,
+                "runningmin" => ReportAggregate.Min,
+                "runningmax" => ReportAggregate.Max,
+                _ => null,
+            };
+            bool percent = lower == "percentoftotal";
+            if (kind is null && !percent)
+                return null;
+
+            Expect('(');
+            Enter();
+            Node? inner = null;
+            bool report = false;
+            if (!Match(")"))
+            {
+                if (kind == ReportAggregate.Count)
+                {
+                    report = ReadScope();
+                }
+                else
+                {
+                    inner = ParseOr();
+                    if (Match(","))
+                        report = ReadScope();
+                }
+
+                Expect(')');
+            }
+
+            _depth--;
+            if (inner is null && kind != ReportAggregate.Count)
+                throw Error(ReportText.Format("'{0}' bir değer ister: {0}([alan])", word));
+            if (inner is not null)
+            {
+                RequireSingle(inner);
+                if (percent || kind is ReportAggregate.Sum or ReportAggregate.Average)
+                    RequireType(inner, ReportDataType.Number, ReportText.Format("'{0}' değeri", word));
+            }
+
+            UsesAggregates = true;
+            if (percent)
+                return new PercentOfTotal(inner!, report) { Type = ReportDataType.Number };
+            ReportDataType? type = kind is ReportAggregate.Min or ReportAggregate.Max ? inner!.Type : ReportDataType.Number;
+            return new Running(kind!.Value, inner, report) { Type = type };
+
+            bool ReadScope()
+            {
+                if (!Peek('\''))
+                    throw Error(ReportText.Get("kapsam bekleniyordu: 'Group' ya da 'Report'"));
+                string name = ReadString();
+                return name.ToLowerInvariant() switch
+                {
+                    "report" => true,
+                    "group" => false,
+                    _ => throw Error(ReportText.Format("kapsam 'Group' ya da 'Report' olmalı, '{0}' verildi", name)),
+                };
+            }
         }
 
         private ReportFunction? FindCustom(string name)

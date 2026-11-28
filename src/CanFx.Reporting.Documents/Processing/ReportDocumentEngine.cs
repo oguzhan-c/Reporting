@@ -140,6 +140,7 @@ public sealed class ReportDocumentEngine
         public PrintedDocument Execute()
         {
             List<object?[]> rows = Sorted();
+            _allRows = rows;
             List<Instance> instances = Instances(rows);
 
             Paginator paginator = new(this);
@@ -163,6 +164,7 @@ public sealed class ReportDocumentEngine
         public (List<PrintedElement> Elements, double Height) Flow()
         {
             List<object?[]> rows = Sorted();
+            _allRows = rows;
             var parts = new List<PrintedElement>();
             double y = 0;
             int groups = 0;
@@ -281,6 +283,9 @@ public sealed class ReportDocumentEngine
             }
         }
 
+        /// <summary>Raporun sıralı satırları (rapor kapsamlı yürüyen toplamlar için).</summary>
+        private IReadOnlyList<object?[]>? _allRows;
+
         private CompiledBand Compiled(ReportBand band)
         {
             if (!_bands.TryGetValue(band, out CompiledBand? compiled))
@@ -298,7 +303,7 @@ public sealed class ReportDocumentEngine
         private Measured Measure(Instance instance, ReportEvaluationContext context)
         {
             CompiledBand band = instance.Band!;
-            context = context with { RowNumber = instance.RowNumber };
+            context = context with { RowNumber = instance.RowNumber, AllRows = _allRows };
             if (band.Visible is { } visible && !ReportValue.IsTrue(visible.Evaluate(instance.Row, context)))
                 return Measured.Hidden;
 
