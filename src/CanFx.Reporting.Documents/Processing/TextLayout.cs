@@ -12,6 +12,7 @@ namespace CanFx.Reporting.Documents;
 internal sealed class TextTemplate
 {
     private readonly List<(string? Literal, ReportExpression? Expression)> _parts;
+    private readonly Dictionary<int, string> _formats = []; // parça sırası → satır içi biçim ({ifade:biçim})
 
     private TextTemplate(List<(string?, ReportExpression?)> parts)
     {
@@ -29,6 +30,7 @@ internal sealed class TextTemplate
     public static TextTemplate Parse(string? text, ReportExpressionScope scope)
     {
         var parts = new List<(string?, ReportExpression?)>();
+        var formats = new Dictionary<int, string>();
         if (string.IsNullOrEmpty(text))
             return new TextTemplate(parts);
 
@@ -68,6 +70,16 @@ internal sealed class TextTemplate
             }
 
             string expression = text[(i + 1)..end];
+            // Satır içi biçim: {[tarih]:dd.MM.yyyy} — ifade dilinde ':' yok; tırnak/köşeli parantez dışındaki ilk ':' biçimi ayırır.
+            int colon = FormatSeparator(expression);
+            if (colon >= 0)
+            {
+                string format = expression[(colon + 1)..];
+                expression = expression[..colon];
+                if (format.Length > 0)
+                    formats[parts.Count] = format;
+            }
+
             if (string.IsNullOrWhiteSpace(expression))
                 throw new ReportDefinitionException(ReportText.Format("Metinde boş ifade ('{{}}'): {0}", text));
             parts.Add((null, ReportExpression.Parse(expression, scope)));
@@ -76,7 +88,39 @@ internal sealed class TextTemplate
 
         if (literal.Length > 0)
             parts.Add((literal.ToString(), null));
-        return new TextTemplate(parts);
+        var template = new TextTemplate(parts);
+        foreach ((int index, string format) in formats)
+            template._formats[index] = format;
+        return template;
+    }
+
+    /// <summary>İfadedeki biçim ayıracı ':' (tırnak ve köşeli parantez dışında); yoksa -1.</summary>
+    private static int FormatSeparator(string expression)
+    {
+        bool quoted = false;
+        bool field = false;
+        for (int i = 0; i < expression.Length; i++)
+        {
+            char c = expression[i];
+            if (quoted)
+            {
+                if (c == '\'')
+                    quoted = false; // '' kaçışı: ikinci tırnak yeniden açar
+            }
+            else if (field)
+            {
+                if (c == ']')
+                    field = false;
+            }
+            else if (c == '\'')
+                quoted = true;
+            else if (c == '[')
+                field = true;
+            else if (c == ':')
+                return i;
+        }
+
+        return -1;
     }
 
     /// <summary>İfadelerin dışında harf var mı (çevrilecek metin mi): <c>"Toplam: {x}"</c> evet, <c>"{x}"</c> hayır.</summary>
@@ -137,13 +181,21 @@ internal sealed class TextTemplate
         return -1;
     }
 
-    public string Evaluate(object?[] row, ReportEvaluationContext context, Func<object?, string> format)
+    public string Evaluate(object?[] row, ReportEvaluationContext context, Func<object?, string> format) =>
+        Evaluate(row, context, (value, _) => format(value));
+
+    /// <summary>Metni hesaplar; biçimleyici değeri ve parçanın satır içi biçimini (<c>{x:N2}</c>; yoksa boş) alır.</summary>
+    public string Evaluate(object?[] row, ReportEvaluationContext context, Func<object?, string?, string> format)
     {
         if (_parts.Count == 1 && _parts[0].Literal is { } only)
             return only;
         var builder = new StringBuilder();
-        foreach ((string? literal, ReportExpression? expression) in _parts)
-            builder.Append(literal ?? format(expression!.Evaluate(row, context)));
+        for (int i = 0; i < _parts.Count; i++)
+        {
+            (string? literal, ReportExpression? expression) = _parts[i];
+            builder.Append(literal ?? format(expression!.Evaluate(row, context), _formats.GetValueOrDefault(i)));
+        }
+
         return builder.ToString();
     }
 }

@@ -119,6 +119,15 @@ public sealed class ReportExpression
         public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => translator.Field(index);
     }
 
+    /// <summary><c>[alan!biçim]</c>: alanın raporun kültürüyle biçimlenmiş metni (boş alan boş kalır).</summary>
+    private sealed class Formatted(Node inner, string format) : Node
+    {
+        public override object? Evaluate(in Context context) =>
+            inner.Evaluate(context) is { } value ? ReportFunctions.FormatValue(value, format, context.Settings.Culture) : null;
+
+        public override System.Linq.Expressions.Expression? Translate(LinqTranslator translator) => null;
+    }
+
     /// <summary><c>?ad</c>: değeri çalıştırmadan önce bağlanır; veritabanında sabit olarak gider.</summary>
     private sealed class Parameter(string name, ReportParameterBinding binding) : Node
     {
@@ -597,6 +606,19 @@ public sealed class ReportExpression
                 string name = text[(_position + 1)..end].Trim();
                 _position = end + 1;
                 int index = scope.FieldIndex(name);
+
+                // Satır içi biçim: [tarih!dd.MM.yyyy] → alanın biçimlenmiş metni (DevExpress yazımı).
+                int bang = name.IndexOf('!', StringComparison.Ordinal);
+                if (index < 0 && bang > 0)
+                {
+                    string fieldName = name[..bang].Trim();
+                    string format = name[(bang + 1)..];
+                    int formatted = scope.FieldIndex(fieldName);
+                    if (formatted < 0)
+                        throw Error(ReportText.Format("'{0}' alanı yok", fieldName));
+                    return new Formatted(new Field(formatted) { Type = scope.FieldType?.Invoke(formatted) }, format) { Type = ReportDataType.String };
+                }
+
                 if (index < 0)
                     throw Error(ReportText.Format("'{0}' alanı yok", name));
                 return new Field(index) { Type = scope.FieldType?.Invoke(index) };

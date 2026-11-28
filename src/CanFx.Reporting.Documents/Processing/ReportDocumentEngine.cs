@@ -528,7 +528,7 @@ public sealed class ReportDocumentEngine
                 string sides = rule.BorderSides ?? text.BorderSides ?? _style.BorderSides ?? "All";
                 bool Side(string name) => sides.Contains("All", StringComparison.OrdinalIgnoreCase) || sides.Contains(name, StringComparison.OrdinalIgnoreCase);
 
-                string value = _template!.Evaluate(row, context, v => _run.Format(v, text.Format));
+                string value = _template!.Evaluate(row, context, (v, f) => _run.Format(v, f ?? text.Format));
                 List<string> lines = TextLayout.Wrap(value, Width - (2 * padding), measure, text.WordWrap);
                 double lineHeight = size * TextLayout.LineFactor;
                 double needed = (lines.Count * lineHeight) + (2 * padding);
@@ -731,7 +731,7 @@ public sealed class ReportDocumentEngine
                     int last = Math.Min(widths.Length, column + Math.Max(1, cell.ColSpan)) - 1;
                     double width = lefts[last] + widths[last] - lefts[column];
                     bool bold = cell.Bold ?? tableRow.Bold ?? tableRow.Header;
-                    string value = templates[i].Evaluate(row, context, v => _run.Format(v, cell.Format));
+                    string value = templates[i].Evaluate(row, context, (v, f) => _run.Format(v, f ?? cell.Format));
                     (Func<string, double> measure, string? family) = _run.Measurer(table.FontFamily, bold, false, size);
                     cells.Add((cell, lefts[column], width, TextLayout.Wrap(value, width - (2 * padding), measure, cell.WordWrap), bold, family));
                     column = last + 1;

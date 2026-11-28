@@ -147,6 +147,19 @@ public class ReportExpressionTests
     }
 
     [Fact]
+    public void FormatString_and_inline_field_format_use_the_culture()
+    {
+        object?[] row = [1234.5m, 2m, new DateTime(2024, 5, 17), "Ada"];
+        Assert.Equal("Ada: 1.234,50 (2)", Typed("FormatString('{0}: {1:N2} ({2})', [s], [a], [n])").Evaluate(row));
+        Assert.Equal("17.05.2024", Typed("[d!dd.MM.yyyy]").Evaluate(row));
+        Assert.Equal("Tarih: 17.05.2024", Typed("'Tarih: ' + [d!dd.MM.yyyy]").Evaluate(row));
+        Assert.Equal(ReportDataType.String, Typed("[a!N0]").ResultType);
+        Assert.Null(Typed("[d!dd.MM.yyyy]").Evaluate([null, null, null, null]));
+        Assert.Throws<ReportDefinitionException>(() => Typed("FormatString('{1}', [s])").Evaluate(row));
+        Assert.Throws<ReportDefinitionException>(() => Typed("[yok!N2]"));
+    }
+
+    [Fact]
     public void Limits_protect_the_server()
     {
         var limits = new ReportExpressionLimits { MaxLength = 50, MaxDepth = 5, MaxTextLength = 10 };

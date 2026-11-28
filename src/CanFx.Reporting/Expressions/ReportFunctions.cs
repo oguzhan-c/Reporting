@@ -69,6 +69,7 @@ internal static class ReportFunctions
         new("endswith", 2, 2, [T, T], B, "EndsWith(metin, aranan)", "İle bitiyor mu", true),
         new("tostr", 1, 1, [null], T, "ToStr(x)", "Metne çevirir (kültürden bağımsız)", false),
         new("format", 2, 2, [null, T], T, "Format(x, 'N2')", "Raporun kültürüyle biçimler (.NET biçim dizesi)", false),
+        new("formatstring", 1, -1, [T, null], T, "FormatString('{0}, {1:N2}', a, b, ...)", "Değerleri kalıba yerleştirir (raporun kültürüyle; {0}, {1:N2} ...)", false),
     }.ToDictionary(f => f.Name, StringComparer.Ordinal);
 
     /// <summary>
@@ -101,6 +102,8 @@ internal static class ReportFunctions
                 return a[0] is null ? null : ToText(a[0]);
             case "format":
                 return a[0] is { } formatted ? Format(formatted, a[1] as string, culture) : null;
+            case "formatstring":
+                return a[0] is string pattern ? Limit(FormatPattern(pattern, a.Skip(1).ToArray(), culture), limits) : null;
             case "len":
                 return a[0] is null ? null : (decimal)ToText(a[0]).Length;
             case "upper":
@@ -204,6 +207,21 @@ internal static class ReportFunctions
         text.Length <= limits.MaxTextLength
             ? text
             : throw new ReportDefinitionException(ReportText.Format("İfadenin metin sonucu çok uzun ({0:N0} karakter, sınır {1:N0}).", text.Length, limits.MaxTextLength));
+
+    /// <summary>Değeri biçimler (<c>[alan!biçim]</c>): geçersiz biçim tanım hatasıdır.</summary>
+    public static string? FormatValue(object value, string? format, CultureInfo culture) => Format(ReportValue.Normalize(value)!, format, culture);
+
+    private static string FormatPattern(string pattern, object?[] values, CultureInfo culture)
+    {
+        try
+        {
+            return string.Format(culture, pattern, values.Select(v => ReportValue.Normalize(v)).ToArray());
+        }
+        catch (FormatException)
+        {
+            throw new ReportDefinitionException(ReportText.Format("FormatString: '{0}' geçerli bir kalıp değil ya da argüman eksik.", pattern));
+        }
+    }
 
     private static string? Format(object value, string? format, CultureInfo culture)
     {
