@@ -76,6 +76,17 @@ export function ParameterForm({ parameters, values, onChange, loadOptions, label
             ) : list && list.length > 0 ? (
               parameter.multiValue ? (
                 <div className="cr-param-list" id={id} role="group">
+                  {list.length > 1 && (
+                    <label className="cr-check cr-check-all">
+                      <input
+                        type="checkbox"
+                        disabled={disabled}
+                        checked={Array.isArray(value) && list.every((o) => value.some((v) => key(v) === key(o.value)))}
+                        onChange={(e) => set(parameter.name, e.target.checked ? list.map((o) => o.value) : undefined)}
+                      />
+                      {labels.selectAll}
+                    </label>
+                  )}
                   {list.map((option) => {
                     const selected = Array.isArray(value) && value.some((v) => key(v) === key(option.value));
                     return (

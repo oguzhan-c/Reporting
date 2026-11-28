@@ -3,6 +3,7 @@ import { downloadFile, type ReportingClient } from "./client";
 import { missingParameters, ParameterForm } from "./ParameterForm";
 import { parseDrillLink } from "./types";
 import type {
+  PrintedBookmark,
   PrintedDocument,
   PrintedElement,
   PrintedPage,
@@ -34,6 +35,13 @@ export interface DocumentViewerProps {
    * kendisi açar ve çalıştırır.
    */
   onDrillThrough?: (report: string, parameters: Record<string, string>) => boolean | void;
+  /**
+   * Parametre paneli (DevExpress'teki RequestParameters): "auto" görünür parametre varsa gösterir, "hidden" hiç
+   * göstermez (değerler initialParameters'tan; zorunlular doluysa kendiliğinden çalışır). Varsayılan "auto".
+   */
+  parametersPanel?: "auto" | "hidden";
+  /** Belge haritası (yer imleri) başta açık mı; varsayılan: yer imi varsa açık. */
+  showDocumentMap?: boolean;
   className?: string;
 }
 
@@ -56,6 +64,8 @@ export function DocumentViewer({
   onNotify,
   onReportChange,
   onDrillThrough,
+  parametersPanel = "auto",
+  showDocumentMap,
   className,
 }: DocumentViewerProps) {
   const labels = useMemo(() => ({ ...turkishViewerLabels, ...overrides }), [overrides]);
@@ -72,6 +82,11 @@ export function DocumentViewer({
   const [viewHeight, setViewHeight] = useState(0);
   const [page, setPage] = useState(0);
   const [query, setQuery] = useState("");
+  const [matchCase, setMatchCase] = useState(false);
+  const [wholeWord, setWholeWord] = useState(false);
+  const [mapOpen, setMapOpen] = useState<boolean | null>(showDocumentMap ?? null);
+  // Ayrıntı raporundan geri dönüş: açılmadan önceki rapor, değerler ve etkileşim.
+  const [history, setHistory] = useState<{ name: string; values: ReportParameterValues; interaction: { sort: string | null; toggled: string[] } }[]>([]);
   const [exporting, setExporting] = useState<ReportDocumentFormat | null>(null);
   const scroller = useRef<HTMLDivElement | null>(null);
   const runController = useRef<AbortController | null>(null);
@@ -238,6 +253,7 @@ export function DocumentViewer({
     const drill = parseDrillLink(link);
     if (!drill) return;
     if (onDrillThrough?.(drill.report, drill.parameters) === true) return;
+    setHistory((h) => [...h, { name, values, interaction }]);
     autoRan.current = false;
     drillRun.current = true;
     setPrinted(null);
@@ -287,24 +303,46 @@ export function DocumentViewer({
 
   // ------------------------------------------------------------------ arama
 
-  const needle = query.trim().toLocaleLowerCase(culture || undefined);
+  const matcher = useMemo(() => createMatcher(query, culture, matchCase, wholeWord), [query, culture, matchCase, wholeWord]);
   const matchPages = useMemo(() => {
-    if (!printed || needle.length === 0) return [] as number[];
-    return printed.pages
-      .map((p, i) => (p.elements.some((e) => e.type === "text" && matches(e, needle, culture)) ? i : -1))
-      .filter((i) => i >= 0);
-  }, [printed, needle, culture]);
+    if (!printed || !matcher) return [] as number[];
+    return printed.pages.map((p, i) => (p.elements.some((e) => e.type === "text" && matcher(e)) ? i : -1)).filter((i) => i >= 0);
+  }, [printed, matcher]);
   const matchCount = useMemo(
-    () =>
-      printed && needle.length > 0
-        ? printed.pages.reduce((sum, p) => sum + p.elements.filter((e) => e.type === "text" && matches(e, needle, culture)).length, 0)
-        : 0,
-    [printed, needle, culture],
+    () => (printed && matcher ? printed.pages.reduce((sum, p) => sum + p.elements.filter((e) => e.type === "text" && matcher(e)).length, 0) : 0),
+    [printed, matcher],
   );
 
   const nextMatch = () => {
     if (matchPages.length === 0) return;
     goTo(matchPages.find((p) => p > page) ?? matchPages[0]);
+  };
+
+  const previousMatch = () => {
+    if (matchPages.length === 0) return;
+    goTo([...matchPages].reverse().find((p) => p < page) ?? matchPages[matchPages.length - 1]);
+  };
+
+  // ------------------------------------------------------------------ geri, sıfırla
+
+  const back = () => {
+    const previous = history[history.length - 1];
+    if (!previous) return;
+    setHistory((h) => h.slice(0, -1));
+    autoRan.current = false;
+    drillRun.current = true;
+    setPrinted(null);
+    setValues(previous.values);
+    setName(previous.name);
+    onReportChangeRef.current?.(previous.name);
+  };
+
+  const reset = () => {
+    setValues(initialParameters ?? {});
+    setInteraction({ sort: null, toggled: [] });
+    setQuery("");
+    setPrinted(null);
+    autoRan.current = false;
   };
 
   // ------------------------------------------------------------------ dışa aktarma
@@ -313,7 +351,10 @@ export function DocumentViewer({
     if (!name) return;
     setExporting(format);
     try {
-      const file = await client.exportDocument(name, { format, parameters: values, culture: culture || null });
+      const parameters: ReportParameterValues = { ...values };
+      if (interaction.sort) parameters.$sort = interaction.sort;
+      if (interaction.toggled.length > 0) parameters.$expand = interaction.toggled;
+      const file = await client.exportDocument(name, { format, parameters, culture: culture || null });
       if (open) {
         const url = URL.createObjectURL(file.blob);
         const opened = window.open(url, "_blank");
@@ -329,6 +370,8 @@ export function DocumentViewer({
     }
   };
 
+  const hasMap = (printed?.bookmarks?.length ?? 0) > 0;
+  const mapVisible = hasMap && (mapOpen ?? true);
   const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html, Docx: labels.word };
   const languages = info?.languages ?? [];
   const missing = info ? missingParameters(info.parameters, values) : [];
@@ -440,9 +483,37 @@ export function DocumentViewer({
             placeholder={labels.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && nextMatch()}
+            onKeyDown={(e) => e.key === "Enter" && (e.shiftKey ? previousMatch() : nextMatch())}
           />
-          {needle.length > 0 && <span className="cr-small cr-muted">{labels.matches(matchCount)}</span>}
+          <button type="button" className="cr-icon" title={labels.previousMatch} disabled={matchPages.length === 0} onClick={previousMatch}>
+            ↑
+          </button>
+          <button type="button" className="cr-icon" title={labels.nextMatch} disabled={matchPages.length === 0} onClick={nextMatch}>
+            ↓
+          </button>
+          <label className="cr-inline cr-small" title={labels.matchCase}>
+            <input type="checkbox" checked={matchCase} onChange={(e) => setMatchCase(e.target.checked)} /> Aa
+          </label>
+          <label className="cr-inline cr-small" title={labels.wholeWord}>
+            <input type="checkbox" checked={wholeWord} onChange={(e) => setWholeWord(e.target.checked)} /> ab|
+          </label>
+          {matcher && <span className="cr-small cr-muted">{labels.matches(matchCount)}</span>}
+        </div>
+
+        <div className="cr-toolbar-group">
+          {history.length > 0 && (
+            <button type="button" className="cr-button" onClick={back} title={labels.back}>
+              ← {labels.back}
+            </button>
+          )}
+          {hasMap && (
+            <button type="button" className={"cr-button" + (mapVisible ? " cr-primary" : "")} onClick={() => setMapOpen(!mapVisible)}>
+              {labels.documentMap}
+            </button>
+          )}
+          <button type="button" className="cr-button" onClick={reset} disabled={running}>
+            {labels.reset}
+          </button>
         </div>
 
         <div className="cr-toolbar-group cr-push">
@@ -457,7 +528,7 @@ export function DocumentViewer({
         </div>
       </div>
 
-      {info && info.parameters.some((p) => !p.hidden) && (
+      {parametersPanel !== "hidden" && info && info.parameters.some((p) => !p.hidden) && (
         <div className="cr-viewer-params">
           <ParameterForm parameters={info.parameters} values={values} onChange={setValues} loadOptions={loadOptions} labels={overrides} disabled={running} />
           <button type="button" className="cr-button cr-primary" disabled={running || missing.length > 0 || !name} onClick={() => run()}>
@@ -479,6 +550,12 @@ export function DocumentViewer({
         </div>
       )}
 
+      <div className="cr-viewer-body">
+      {mapVisible && printed && (
+        <nav className="cr-doc-map" aria-label={labels.documentMap}>
+          <BookmarkList bookmarks={printed.bookmarks ?? []} onSelect={(b) => scrollToPoint(b.page - 1, b.y)} />
+        </nav>
+      )}
       <div className="cr-viewer-pages" ref={scroller} onScroll={onScroll} onKeyDown={onKeyDown} tabIndex={0} aria-busy={running}>
         {!printed && !running && <div className="cr-muted cr-viewer-empty">{labels.empty}</div>}
         {printed && printed.pages.length === 0 && <div className="cr-muted cr-viewer-empty">{labels.noPages}</div>}
@@ -491,19 +568,44 @@ export function DocumentViewer({
               height={printed.pageHeight}
               scale={scale}
               render={Math.abs(i - page) <= 2}
-              needle={needle}
-              culture={culture}
+              matcher={matcher}
               onLink={followLink}
             />
           ))}
+      </div>
       </div>
       {printed && <div className="cr-status cr-small cr-muted">{labels.rows(printed.rowCount)}</div>}
     </div>
   );
 }
 
-function matches(element: PrintedTextElement, needle: string, culture: string): boolean {
-  return element.lines.some((line) => line.toLocaleLowerCase(culture || undefined).includes(needle));
+/** Arama: büyük/küçük harf (kültüre göre) ve tam sözcük seçenekleriyle eşleştirici; sorgu boşsa null. */
+function createMatcher(query: string, culture: string, matchCase: boolean, wholeWord: boolean): ((element: PrintedTextElement) => boolean) | null {
+  const text = query.trim();
+  if (text.length === 0) return null;
+  const locale = culture || undefined;
+  const fold = (value: string) => (matchCase ? value : value.toLocaleLowerCase(locale));
+  const needle = fold(text);
+  const escaped = needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const word = wholeWord ? new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}(?=$|[^\\p{L}\\p{N}_])`, "u") : null;
+  return (element) => element.lines.some((line) => (word ? word.test(fold(line)) : fold(line).includes(needle)));
+}
+
+/** Belge haritası: iç içe yer imleri; tıklanınca sayfadaki yerine gider. */
+function BookmarkList({ bookmarks, onSelect }: { bookmarks: PrintedBookmark[]; onSelect: (bookmark: PrintedBookmark) => void }) {
+  if (bookmarks.length === 0) return null;
+  return (
+    <ul>
+      {bookmarks.map((b, i) => (
+        <li key={i}>
+          <button type="button" className="cr-doc-map-item" onClick={() => onSelect(b)}>
+            {b.text}
+          </button>
+          <BookmarkList bookmarks={b.children ?? []} onSelect={onSelect} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 /** Bir sayfa: yalnızca görünen sayfanın çevresindekiler çizilir (büyük belgelerde hızlı kaydırma). */
@@ -513,8 +615,7 @@ function PageView({
   height,
   scale,
   render,
-  needle,
-  culture,
+  matcher,
   onLink,
 }: {
   page: PrintedPage;
@@ -522,8 +623,7 @@ function PageView({
   height: number;
   scale: number;
   render: boolean;
-  needle: string;
-  culture: string;
+  matcher: ((element: PrintedTextElement) => boolean) | null;
   onLink: (link: string) => void;
 }) {
   const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: GAP };
@@ -533,7 +633,7 @@ function PageView({
       {render && (
         <div className="cr-doc-sheet" style={inner}>
           {page.elements.map((element, i) => (
-            <Element key={i} element={element} highlight={needle.length > 0 && element.type === "text" && matches(element, needle, culture)} />
+            <Element key={i} element={element} highlight={matcher !== null && element.type === "text" && matcher(element)} />
           ))}
           {page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
         </div>

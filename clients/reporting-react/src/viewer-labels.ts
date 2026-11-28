@@ -40,6 +40,15 @@ export interface DocumentViewerLabels {
   noPages: string;
   rows: (count: number) => string;
   multiHint: string;
+  /** Çok değerli parametrede hepsini seç / bırak. */
+  selectAll: string;
+  documentMap: string;
+  back: string;
+  reset: string;
+  previousMatch: string;
+  nextMatch: string;
+  matchCase: string;
+  wholeWord: string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -97,4 +106,77 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   noPages: "Raporda gösterilecek sayfa yok.",
   rows: (count) => `${count} satır`,
   multiHint: "Birden fazla değeri virgülle ayır",
+  selectAll: "Tümü",
+  documentMap: "Belge haritası",
+  back: "Geri",
+  reset: "Sıfırla",
+  previousMatch: "Önceki sonuç",
+  nextMatch: "Sonraki sonuç",
+  matchCase: "Büyük / küçük harf duyarlı",
+  wholeWord: "Tam sözcük",
+};
+
+export const englishViewerLabels: DocumentViewerLabels = {
+  report: "Report",
+  chooseReport: "Choose a report",
+  language: "Language",
+  parameters: "Parameters",
+  run: "Show",
+  running: "Preparing…",
+  empty: "Fill in the parameters and press Show to see the report.",
+  required: "Required",
+  any: "(All)",
+  yes: "Yes",
+  no: "No",
+  page: "Page",
+  of: "of",
+  previous: "Previous page",
+  next: "Next page",
+  first: "First page",
+  last: "Last page",
+  zoomIn: "Zoom in",
+  zoomOut: "Zoom out",
+  fitWidth: "Fit width",
+  fitPage: "Fit page",
+  actualSize: "Actual size",
+  zoom: "Zoom",
+  rangeFrom: "From",
+  rangeTo: "To",
+  rangeCustom: "Custom range",
+  rangePresets: {
+    Today: "Today",
+    Yesterday: "Yesterday",
+    ThisWeek: "This week",
+    LastWeek: "Last week",
+    ThisMonth: "This month",
+    LastMonth: "Last month",
+    ThisQuarter: "This quarter",
+    LastQuarter: "Last quarter",
+    ThisYear: "This year",
+    LastYear: "Last year",
+    Last7Days: "Last 7 days",
+    Last30Days: "Last 30 days",
+    MonthToDate: "Month to date",
+    YearToDate: "Year to date",
+  },
+  search: "Search the document",
+  matches: (count) => (count === 0 ? "Not found" : `${count} ${count === 1 ? "match" : "matches"}`),
+  export: "Export",
+  print: "Print",
+  pdf: "PDF",
+  excel: "Excel",
+  csv: "CSV",
+  html: "HTML",
+  word: "Word",
+  noPages: "The report has no pages to show.",
+  rows: (count) => `${count} ${count === 1 ? "row" : "rows"}`,
+  multiHint: "Separate multiple values with commas",
+  selectAll: "All",
+  documentMap: "Document map",
+  back: "Back",
+  reset: "Reset",
+  previousMatch: "Previous match",
+  nextMatch: "Next match",
+  matchCase: "Match case",
+  wholeWord: "Whole word",
 };

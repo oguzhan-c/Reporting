@@ -705,6 +705,42 @@ textarea.cr-input {
 .cr-page-info { white-space: nowrap; }
 .cr-search { width: 180px; }
 
+.cr-viewer-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.cr-doc-map {
+  flex: 0 0 220px;
+  overflow: auto;
+  padding: 8px;
+  border-right: 1px solid var(--cr-border, #d0d4dc);
+  font-size: 13px;
+}
+
+.cr-doc-map ul { list-style: none; margin: 0; padding-left: 12px; }
+.cr-doc-map > ul { padding-left: 0; }
+
+.cr-doc-map-item {
+  display: block;
+  width: 100%;
+  padding: 2px 4px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cr-doc-map-item:hover { background: var(--cr-match, #fff3b0); }
+
+.cr-check-all { font-weight: 600; }
+
+@media (max-width: 720px) {
+  .cr-doc-map { display: none; }
+}
+
 .cr-viewer-pages {
   flex: 1 1 auto;
   overflow: auto;

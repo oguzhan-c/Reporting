@@ -16,7 +16,7 @@ export { DocumentViewer } from "./DocumentViewer";
 export type { DocumentViewerProps } from "./DocumentViewer";
 export { ParameterForm, missingParameters, isEmptyValue } from "./ParameterForm";
 export type { ParameterFormProps } from "./ParameterForm";
-export { turkishViewerLabels } from "./viewer-labels";
+export { englishViewerLabels, turkishViewerLabels } from "./viewer-labels";
 export type { DocumentViewerLabels } from "./viewer-labels";
 export { ReportDashboardView } from "./ReportDashboardView";
 export type { ReportDashboardViewProps } from "./ReportDashboardView";
