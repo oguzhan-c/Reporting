@@ -1093,7 +1093,7 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
       return (
         <div className="cr-doc-shape" style={{ ...box, overflow: "hidden" }}>
           <img
-            alt=""
+            alt={element.alt ?? ""}
             src={`data:${element.contentType};base64,${element.data}`}
             style={{
               position: "absolute",

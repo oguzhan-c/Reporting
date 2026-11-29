@@ -94,6 +94,10 @@ public abstract record PrintedElement(double X, double Y, double Width, double H
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool IsPageBand { get; init; }
 
+    /// <summary>Erişilebilir açıklama (<see cref="ReportItem.AccessibleDescription"/>); resimde alt metin.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Alt { get; init; }
+
     /// <summary>Dışa aktarılmaz (<see cref="ReportItem.CanPublish"/> false): yalnızca görüntüleyicide.</summary>
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]

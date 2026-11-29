@@ -803,9 +803,11 @@ public sealed class ReportDocumentEngine
         private static PrintedElement Leveled(PrintedElement element, int autoLevel) =>
             element.Bookmark is not null && element.BookmarkLevel < 0 ? element with { BookmarkLevel = autoLevel } : element;
 
-        /// <summary>Dışa aktarılmayan öğenin parçaları işaretlenir.</summary>
+        /// <summary>Dışa aktarılmayan öğenin parçaları işaretlenir; erişilebilir açıklama ilk parçaya.</summary>
         private static void Unpublish(List<PrintedElement> elements, int first, CompiledItem item)
         {
+            if (item.Alt is { Length: > 0 } alt && first < elements.Count)
+                elements[first] = elements[first] with { Alt = alt };
             if (item.CanPublish)
                 return;
             for (int k = first; k < elements.Count; k++)
@@ -1029,7 +1031,10 @@ public sealed class ReportDocumentEngine
                     _style = StyleBindings.Overlay(_style, inherited);
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
-                _rules = StyleRules.Compile(item.Rules, run._scope.Full, run._document.Styles);
+                List<FormattingRule> rules = item.RuleNames.Count == 0
+                    ? item.Rules
+                    : [.. item.Rules, .. item.RuleNames.Select(n => run._document.RuleSheet.GetValueOrDefault(n)).OfType<FormattingRule>()];
+                _rules = StyleRules.Compile(rules, run._scope.Full, run._document.Styles);
                 _bindings = StyleBindings.Compile(item.Bindings, run._scope.Full, run._document.Styles);
                 if (!string.IsNullOrWhiteSpace(item.Bookmark))
                     _bookmark = TextTemplate.Parse(item.Bookmark, run._scope.Full);
@@ -1156,6 +1161,8 @@ public sealed class ReportDocumentEngine
 
             public bool CanPublish => _item.CanPublish;
 
+            public string? Alt => _item.AccessibleDescription;
+
             /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
             public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>
                 (_rules.Length > 0 && StyleRules.Match(_rules, row, context).Visible is { } visible ? !visible : _style.Visible == false);
@@ -1266,6 +1273,8 @@ public sealed class ReportDocumentEngine
                 ReportStyle rule = StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context)); // ifade > kural
                 // öğenin değeri > bandın tek / çift satır biçimi > öğenin adlı biçimi
                 ReportStyle style = StyleRules.Parity(_odd, _even, context.RowNumber) is { } parity ? StyleBindings.Overlay(parity, _style) : _style;
+                if (text.StyleFirst)
+                    rule = StyleBindings.Overlay(rule, style); // biçim öncelikli: biçimin değerleri öğeninkilerin önünde
                 double size = rule.FontSize ?? text.FontSize ?? style.FontSize ?? 9;
                 bool bold = rule.Bold ?? text.Bold ?? style.Bold ?? false;
                 bool italic = rule.Italic ?? text.Italic ?? style.Italic ?? false;

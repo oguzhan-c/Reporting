@@ -176,7 +176,7 @@ public static class ReportDocumentExporter
 
                 if (rotated)
                     html.Append("<div style=\"").Append(frame).Append("\">");
-                html.Append("<div style=\"").Append(style).Append("\">");
+                html.Append("<div").Append(text.Alt is { Length: > 0 } label ? $" aria-label=\"{WebUtility.HtmlEncode(label)}\"" : string.Empty).Append(" style=\"").Append(style).Append("\">");
                 string body = string.Join("\n", text.Lines.Select(WebUtility.HtmlEncode));
                 html.Append(text.VerticalAlign == VerticalAlign.Top ? body : $"<span>{body}</span>").Append("</div>");
                 if (rotated)
@@ -210,7 +210,7 @@ public static class ReportDocumentExporter
                 break;
 
             case PrintedImage picture when picture.Data.Length > 0:
-                html.Append("<div style=\"").Append(box).Append("\"><img alt=\"\" src=\"data:").Append(WebUtility.HtmlEncode(picture.ContentType)).Append(";base64,")
+                html.Append("<div style=\"").Append(box).Append("\"><img alt=\"").Append(WebUtility.HtmlEncode(picture.Alt ?? string.Empty)).Append("\" src=\"data:").Append(WebUtility.HtmlEncode(picture.ContentType)).Append(";base64,")
                     .Append(Convert.ToBase64String(picture.Data))
                     .Append(CultureInfo.InvariantCulture, $"\" style=\"position:absolute;left:{N(picture.ImageX)}pt;top:{N(picture.ImageY)}pt;width:{N(picture.ImageWidth)}pt;height:{N(picture.ImageHeight)}pt\"></div>");
                 break;

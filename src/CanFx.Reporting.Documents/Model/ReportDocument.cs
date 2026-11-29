@@ -35,6 +35,12 @@ public sealed class ReportDocument
     public ReportStyle? DefaultStyle { get; set; }
 
     /// <summary>
+    /// Kural sayfası (DevExpress'teki FormattingRuleSheet): adlı kurallar; öğeler <see cref="ReportItem.RuleNames"/> ile kullanır
+    /// (aynı kural birçok öğede tek yerden değişir).
+    /// </summary>
+    public Dictionary<string, FormattingRule> RuleSheet { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
     /// Raporun dili ve biçim kültürü (<c>tr-TR</c>, <c>en-US</c>): sayı/tarih biçimleri, ay adları, hazır etiketler.
     /// Basarken başka kültür verilebilir; boşsa uygulamanın kültürü. Metinler bu dilde yazılır, çevirileri <see cref="Translations"/>'ta.
     /// </summary>
@@ -611,6 +617,21 @@ public abstract record ReportItem
 
     /// <summary>Adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
     public string? Style { get; init; }
+
+    /// <summary>
+    /// Biçim önceliği (DevExpress'teki StylePriority): true ise adlı biçimin (ve tek / çift satır biçiminin) değerleri öğenin
+    /// kendi değerlerinin önüne geçer; varsayılan öğenin değeri önce. Kurallar ve ifadeler her zaman en önde.
+    /// </summary>
+    public bool StyleFirst { get; init; }
+
+    /// <summary>
+    /// Erişilebilir açıklama (DevExpress'teki AccessibleDescription): resmin alt metni, ekran okuyucunun okuyacağı ad. HTML'de
+    /// <c>alt</c> / <c>aria-label</c>, etiketli PDF'te yapı öğesinin alternatif metni.
+    /// </summary>
+    public string? AccessibleDescription { get; init; }
+
+    /// <summary>Kural sayfasından adıyla kurallar (<see cref="ReportDocument.RuleSheet"/>); öğenin kendi kurallarından sonra uygulanır.</summary>
+    public List<string> RuleNames { get; init; } = [];
 
     /// <summary>
     /// Biçimlendirme kuralları (DevExpress'teki Formatting Rules): koşulu doğru olan kuralın biçimi öğenin kendi

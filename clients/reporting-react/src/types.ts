@@ -369,6 +369,8 @@ interface PrintedBox {
   link?: string | null;
   /** Çapa adı (#ad bağlantılarının hedefi). */
   anchor?: string | null;
+  /** Erişilebilir açıklama (resmin alt metni, ekran okuyucu adı). */
+  alt?: string | null;
 }
 
 /** Metin kutusu (pt; satırlar sunucuda kaydırılmış). */

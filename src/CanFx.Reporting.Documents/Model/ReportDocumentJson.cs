@@ -145,6 +145,9 @@ public static class ReportDocumentJson
                 Check($"Sort[{i}].DescendingExpression", document.Sort[i].DescendingExpression, scope.Plain);
         }
 
+        foreach ((string ruleName, FormattingRule sheetRule) in document.RuleSheet)
+            CheckRules($"RuleSheet[{ruleName}]", [sheetRule], scope.Aggregates);
+
         foreach ((string name, ReportBand band) in document.Bands)
         {
             bool pageBand = name is "PageHeader" or "PageFooter";
@@ -192,6 +195,12 @@ public static class ReportDocumentJson
                     Check($"{owner}.Visible", item.Visible, pageBand ? scope.Full : scope.Aggregates);
                 CheckBindings(owner, item.Bindings, scope.Full);
                 CheckRules(owner, item.Rules, pageBand ? scope.Full : scope.Aggregates);
+                foreach (string ruleName in item.RuleNames)
+                {
+                    if (!document.RuleSheet.ContainsKey(ruleName))
+                        errors.Add(ReportText.Format("{0}: '{1}' kuralı kural sayfasında yok.", $"{owner}.RuleNames", ruleName));
+                }
+
                 CheckTemplate($"{owner}.Bookmark", item.Bookmark);
                 CheckTemplate($"{owner}.Anchor", item.Anchor);
                 if (CheckTemplate($"{owner}.Url", item.Url) is { IsConstant: true }
