@@ -23,6 +23,17 @@ internal static class ChartLayout
 
         /// <summary>İkincil (sağ) değer ekseninde.</summary>
         public bool Secondary { get; init; }
+
+        /// <summary>Panel (0 ana panel).</summary>
+        public int Pane { get; init; }
+
+        public ChartMarker Marker { get; init; }
+
+        public double? MarkerSize { get; init; }
+
+        public LineDash Dash { get; init; }
+
+        public double? LineWidth { get; init; }
     }
 
     /// <param name="chart">Tanım.</param>
@@ -198,10 +209,38 @@ internal static class ChartLayout
 
     private static void Cartesian(
         List<PrintedElement> parts, ChartItem chart, IReadOnlyList<string> categories, IReadOnlyList<Series> series,
-        double width, double top, double bottom, double size, Func<double, string, string> format)
+        double width, double top, double bottom, double size, Func<double, string, string> format, bool categoryLabels = true)
     {
         double line = size * TextLayout.LineFactor;
         int n = categories.Count;
+
+        // Paneller: farklı panel numaralı seriler alt alta, her biri kendi değer ekseniyle; kategoriler en alttakinde.
+        int[] panes = [.. series.Select(s => s.Pane).Distinct().Order()];
+        if (panes.Length > 1 && categoryLabels && !Stacked(chart.Kind))
+        {
+            double gap = Math.Max(0, chart.PaneDistance);
+            double labels = line + 2 + (string.IsNullOrWhiteSpace(chart.CategoryAxisTitle) ? 0 : line + 1);
+            double each = (bottom - top - labels - (gap * (panes.Length - 1))) / panes.Length;
+            if (each >= 3 * line)
+            {
+                for (int p = 0; p < panes.Length; p++)
+                {
+                    bool last = p == panes.Length - 1;
+                    double paneTop = top + (p * (each + gap));
+                    List<Series> own = [.. series.Where(s => s.Pane == panes[p])];
+                    // Sabit çizgiler ilk panelde; seri adı verilmiş notlar kendi panelinde, adsızlar ilk panelde.
+                    ChartItem paneChart = chart with
+                    {
+                        ConstantLines = p == 0 ? chart.ConstantLines : [],
+                        Annotations = [.. chart.Annotations.Where(a => a.Series is null ? p == 0 : own.Any(s => s.Caption == a.Series))],
+                    };
+                    Cartesian(parts, paneChart, categories, own, width, paneTop, last ? bottom : paneTop + each, size, format, categoryLabels: last);
+                }
+
+                return;
+            }
+        }
+
         // İkincil eksen: yığılmamış türlerde sağda ayrı ölçek (birincil eksen kalan serilerle).
         bool dual = !Stacked(chart.Kind) && series.Any(s => s.Secondary) && series.Any(s => !s.Secondary);
         IReadOnlyList<Series> primary = dual ? series.Where(s => !s.Secondary).ToList() : series;
@@ -232,7 +271,7 @@ internal static class ChartLayout
         double plotLeft = Pad + titleWidth + labelWidth;
         double plotRight = width - Pad - labelWidth2;
         double plotTop = top + (chart.ShowValues ? line : line / 2);
-        double plotBottom = bottom - line - 2 - categoryTitle;
+        double plotBottom = categoryLabels ? bottom - line - 2 - categoryTitle : bottom;
         if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
             return;
         // Eksen oranı (0 altta, 1 üstte); ters eksende yukarıdan aşağı.
@@ -254,7 +293,7 @@ internal static class ChartLayout
 
         if (titleWidth > 0)
             parts.Add(Label(Pad, plotTop, line, chart.ValueAxisTitle!, size, TextAlign.Center) with { Height = plotBottom - plotTop, Angle = 90 });
-        if (categoryTitle > 0)
+        if (categoryTitle > 0 && categoryLabels)
             parts.Add(Label(plotLeft, plotBottom + line + 2, plotRight - plotLeft, chart.CategoryAxisTitle!, size, TextAlign.Center));
 
         // Dönüşümlü şeritler: iki tik arası bir dolu bir boş.
@@ -279,7 +318,7 @@ internal static class ChartLayout
         parts.Add(new PrintedLine(plotLeft, zero, plotRight - plotLeft, 0) { Color = AxisColor, Thickness = 0.75, IsDecoration = true });
 
         double slot = (plotRight - plotLeft) / n;
-        for (int c = 0; c < n; c++)
+        for (int c = 0; c < n && categoryLabels; c++)
             parts.Add(Label(plotLeft + (c * slot), plotBottom + 2, slot, Fit(categories[c], slot - 2, size), size, TextAlign.Center));
 
         if (chart.Kind is ChartKind.Column or ChartKind.StackedColumn or ChartKind.FullStackedColumn)
@@ -365,12 +404,12 @@ internal static class ChartLayout
             }
 
             if (curve.Count > 1 && chart.Kind != ChartKind.Point && chart.Kind != ChartKind.StackedArea)
-                parts.Add(Path(curve, closed: false, fill: null, stroke: series[s].Color, 1.5));
-            if (chart.Kind != ChartKind.StackedArea)
+                parts.Add(Path(curve, closed: false, fill: null, stroke: series[s].Color, series[s].LineWidth is { } lineWidth and > 0 ? lineWidth : 1.5) with { Dash = series[s].Dash });
+            if (chart.Kind != ChartKind.StackedArea && series[s].Marker != ChartMarker.None)
             {
-                double dot = chart.Kind == ChartKind.Point ? 4 : 3;
+                double dot = series[s].MarkerSize is { } markerSize and > 0 ? markerSize : chart.Kind == ChartKind.Point ? 4 : 3;
                 foreach (PrintedPoint point in points)
-                    parts.Add(new PrintedRectangle(point.X - (dot / 2), point.Y - (dot / 2), dot, dot) { Fill = series[s].Color, IsDecoration = true });
+                    parts.Add(Marker(series[s].Marker, point, dot, series[s].Color));
             }
 
             if (chart.ShowValues)
@@ -386,6 +425,22 @@ internal static class ChartLayout
 
         ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
         Annotations(parts, chart, categories, series, c => plotLeft + ((c + 0.5) * slot), AxisOf, size);
+    }
+
+    /// <summary>Nokta işareti: kare (varsayılan), daire, eşkenar dörtgen, üçgen (dolu).</summary>
+    internal static PrintedElement Marker(ChartMarker marker, PrintedPoint at, double size, string color)
+    {
+        double r = size / 2;
+        List<PrintedPoint> outline = marker switch
+        {
+            ChartMarker.Circle => [.. Enumerable.Range(0, 16).Select(i => new PrintedPoint(at.X + (r * Math.Cos(i * Math.PI / 8)), at.Y + (r * Math.Sin(i * Math.PI / 8))))],
+            ChartMarker.Diamond => [new(at.X, at.Y - r), new(at.X + r, at.Y), new(at.X, at.Y + r), new(at.X - r, at.Y)],
+            ChartMarker.Triangle => [new(at.X, at.Y - r), new(at.X + r, at.Y + r), new(at.X - r, at.Y + r)],
+            _ => [],
+        };
+        return outline.Count == 0
+            ? new PrintedRectangle(at.X - r, at.Y - r, size, size) { Fill = color, IsDecoration = true }
+            : Path(outline, closed: true, fill: color, stroke: null, 0);
     }
 
     /// <summary>Not etiketleri: noktanın üstünde kısa çizgi ve kutulu metin (kategori / seri eşleşmezse atlanır).</summary>

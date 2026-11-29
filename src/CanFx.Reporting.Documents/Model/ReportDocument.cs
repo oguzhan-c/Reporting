@@ -1885,6 +1885,9 @@ public sealed record ChartItem : ReportItem
     /// <summary>Not etiketleri (DevExpress'teki Annotations): kategori (ve seri) noktasının üstünde kutulu metin.</summary>
     public List<ChartAnnotation> Annotations { get; init; } = [];
 
+    /// <summary>Paneller arası boşluk (pt; <see cref="ChartSeries.Pane"/>).</summary>
+    public double PaneDistance { get; init; } = 6;
+
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;
 }
@@ -1909,6 +1912,37 @@ public sealed record ChartSeries
 
     /// <summary>İkincil (sağ) değer ekseni: farklı ölçekli seri (ör. adet ve tutar) aynı grafikte.</summary>
     public bool SecondaryAxis { get; init; }
+
+    /// <summary>
+    /// Panel (DevExpress'teki Pane): 0 ana panel; farklı numaralı seriler alt alta ayrı panellerde, ortak kategori ekseniyle
+    /// (her panelin kendi değer ölçeği). Sütun, çizgi, eğri, basamak, nokta ve alan türlerinde.
+    /// </summary>
+    public int Pane { get; init; }
+
+    /// <summary>Nokta işareti (çizgi, eğri, basamak, nokta, alan): varsayılan kare.</summary>
+    public ChartMarker Marker { get; init; }
+
+    /// <summary>İşaret boyutu (pt); boşsa 3 (nokta grafiğinde 4).</summary>
+    public double? MarkerSize { get; init; }
+
+    /// <summary>Çizgi stili (düz, kesik, noktalı …).</summary>
+    public LineDash LineStyle { get; init; }
+
+    /// <summary>Çizgi kalınlığı (pt); boşsa 1.5.</summary>
+    public double? LineWidth { get; init; }
+}
+
+/// <summary>Seri noktalarının işareti.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartMarker>))]
+public enum ChartMarker
+{
+    /// <summary>Kare (varsayılan).</summary>
+    Default,
+    None,
+    Circle,
+    Square,
+    Diamond,
+    Triangle,
 }
 
 /// <summary>Grafik not etiketi: <see cref="Category"/> etiketi (ve varsa <see cref="Series"/> adı) eşleşen noktada.</summary>

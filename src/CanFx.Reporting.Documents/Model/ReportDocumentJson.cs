@@ -388,6 +388,10 @@ public static class ReportDocumentJson
                             Check($"{owner}.Series[{s}].Filter", chart.Series[s].Filter!, scope.Plain);
                         if (!string.IsNullOrWhiteSpace(chart.Series[s].Weight))
                             Check($"{owner}.Series[{s}].Weight", chart.Series[s].Weight!, scope.Aggregates);
+                        if (chart.Series[s].Pane is < 0 or > 9)
+                            errors.Add(ReportText.Format("{0}: panel 0 ile 9 arasında olmalı.", $"{owner}.Series[{s}].Pane"));
+                        if (chart.Series[s].MarkerSize is <= 0 || chart.Series[s].LineWidth is <= 0)
+                            errors.Add(ReportText.Format("{0}: işaret boyutu ve çizgi kalınlığı pozitif olmalı.", $"{owner}.Series[{s}]"));
                     }
 
                     if (chart.MaxCategories < 1)

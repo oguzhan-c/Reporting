@@ -1813,7 +1813,7 @@ public sealed class ReportDocumentEngine
 
                 // Seriler: tanımdakiler ya da alanın her değeri için bir seri (ilk serinin ifadesiyle).
                 List<ChartSeries> definitions = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
-                var plans = new List<(string Caption, string? Color, ReportExpression Value, string? Key, ReportExpression? Filter, bool Secondary)>();
+                var plans = new List<(string Caption, string? Color, ReportExpression Value, string? Key, ReportExpression? Filter, bool Secondary, ChartSeries Definition)>();
                 if (_chartSeriesField is not null)
                 {
                     var keys = new List<string>();
@@ -1825,11 +1825,11 @@ public sealed class ReportDocumentEngine
                             keys.Add(text);
                     }
 
-                    plans.AddRange(keys.Select(k => (k, (string?)null, _chartValues![0], (string?)k, _chartFilters?[0], definitions[0].SecondaryAxis)));
+                    plans.AddRange(keys.Select(k => (k, (string?)null, _chartValues![0], (string?)k, _chartFilters?[0], definitions[0].SecondaryAxis, definitions[0])));
                 }
                 else
                 {
-                    plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null, _chartFilters?[s], d.SecondaryAxis)));
+                    plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null, _chartFilters?[s], d.SecondaryAxis, d)));
                 }
 
                 double? Value(int plan, List<object?[]> part, ReportExpression? expression = null)
@@ -1904,6 +1904,11 @@ public sealed class ReportDocumentEngine
                     series.Add(new ChartLayout.Series(plans[p].Caption, color, kept.Select(k => k[plan]).ToArray())
                     {
                         Secondary = plans[p].Secondary,
+                        Pane = Math.Max(0, plans[p].Definition.Pane),
+                        Marker = plans[p].Definition.Marker,
+                        MarkerSize = plans[p].Definition.MarkerSize,
+                        Dash = plans[p].Definition.LineStyle,
+                        LineWidth = plans[p].Definition.LineWidth,
                         Weights = weights is null ? null : keptWeights.Select(w => plan < w.Length ? w[plan] : null).ToArray(),
                     });
                 }
