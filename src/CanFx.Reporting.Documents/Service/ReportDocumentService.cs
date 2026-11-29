@@ -158,7 +158,8 @@ internal sealed class ReportDocumentService(
     ReportDocumentCacheOptions? cacheOptions = null,
     IEnumerable<IReportDocumentResolver>? resolvers = null,
     IEnumerable<IReportDocumentEvents>? events = null,
-    ILogger<ReportDocumentService>? logger = null) : IReportDocumentService
+    ILogger<ReportDocumentService>? logger = null,
+    IReportFontLibrary? fontLibrary = null) : IReportDocumentService
 {
     private readonly IReportDocumentEvents[] _events = events?.ToArray() ?? [];
 
@@ -299,6 +300,10 @@ internal sealed class ReportDocumentService(
         foreach (string name in sourceFields.Keys)
             sources.Data[name] = (await reports.ReadRowsAsync(new ReportDefinition { DataSource = name }, null, cancellationToken).ConfigureAwait(false)).Data;
 
+        // Raporun (ve alt raporlarının) seçtiği, henüz inmemiş yazı tipleri (Google Fonts): en çok RenderTimeout beklenir.
+        if (fontLibrary is not null)
+            await fontLibrary.EnsureAsync([document, .. ReportDocumentSources.Subreports(document, Resolve)], cancellationToken).ConfigureAwait(false);
+
         ReportDefinition definition = document.ToDefinition();
         if (metrics.Count > 0) // ToDefinition listeleri paylaşır: raporun kendi listesi değişmesin
             definition.CalculatedFields = [.. metrics.Select(m => new ReportCalculatedField(m.Name, m.Expression) { Caption = m.Caption }), .. definition.CalculatedFields];
@@ -382,6 +387,31 @@ public static class ReportDocumentServiceCollectionExtensions
     }
 
     /// <summary>
+    /// Google Fonts: tasarımcı bütün kataloğu sunar (<see cref="IReportFontLibrary.CatalogAsync"/>, <c>GET /fonts</c>);
+    /// seçilen aile arka planda iner (önbellek klasörüne, lisans dosyasıyla) ve raporlara eklenir. Rapor kaydedilince ya da
+    /// basılırken kullandığı eksik aileler kendiliğinden indirilir; uygulama yeniden başlayınca önbellekten okunur.
+    /// <c>AddFonts</c> ile verilen yazı tipleri de kullanılmaya devam eder.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddCanReporting()
+    ///     .AddDocuments(typeof(Program).Assembly)
+    ///     .AddGoogleFonts(o =&gt; o.CacheDirectory = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "fonts"));
+    /// </code>
+    /// </example>
+    public static CanReportingBuilder AddGoogleFonts(this CanReportingBuilder builder, Action<GoogleFontsOptions>? configure = null)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+        var options = new GoogleFontsOptions();
+        configure?.Invoke(options);
+        // AddFonts sonradan çağrılırsa onun koleksiyonu kullanılır (son kayıt).
+        builder.Services.TryAddSingleton(_ => new ReportFontCollection());
+        builder.Services.TryAddSingleton<IReportFontLibrary>(sp => new GoogleFontLibrary(
+            sp.GetRequiredService<ReportFontCollection>(), options, sp.GetService<ILogger<GoogleFontLibrary>>(), sp.GetService<TimeProvider>()));
+        return builder;
+    }
+
+    /// <summary>
     /// Basılmış belgelerin önbelleği: aynı rapor, parametre, dil, tenant ve kullanıcı için süre dolana kadar yeniden
     /// çalıştırılmaz (görüntüleyicide sayfa yenileme, dışa aktarma). Varsayılan bellekte; <see cref="IReportSnapshotCache"/>
     /// kaydedilmişse o kullanılır.
@@ -461,7 +491,8 @@ public static class ReportDocumentServiceCollectionExtensions
             sp.GetService<ReportDocumentCacheOptions>(),
             sp.GetServices<IReportDocumentResolver>(),
             sp.GetServices<IReportDocumentEvents>(),
-            sp.GetService<ILogger<ReportDocumentService>>()));
+            sp.GetService<ILogger<ReportDocumentService>>(),
+            sp.GetService<IReportFontLibrary>()));
         return library;
     }
 }

@@ -5,6 +5,8 @@ import type {
   ReportDocumentExportRequest,
   ReportDocumentEmailRequest,
   ReportDocumentFormat,
+  ReportFontCatalog,
+  ReportFontQuery,
   ReportDocumentInfo,
   ReportDocumentRunRequest,
   ReportDashboardInfo,
@@ -90,6 +92,12 @@ export interface ReportingClient {
    * Aşamalı üretim: sunucu NDJSON akışıyla ilerlemeyi bildirir (<c>onProgress</c>), sonda belge gelir. İptal için
    * <c>signal</c>; sunucu da üretimi bırakır.
    */
+  /** Yazı tipi kataloğu (sunucuda AddGoogleFonts; tasarım yetkisi). */
+  fonts?(query?: ReportFontQuery, signal?: AbortSignal): Promise<ReportFontCatalog>;
+  /** Kullanılabilir (inmiş ya da AddFonts ile eklenmiş) aileler. */
+  installedFonts?(signal?: AbortSignal): Promise<string[]>;
+  /** Seçilen aile sunucuda arka planda iner; bitince installedFonts listesinde görünür. */
+  installFont?(family: string): Promise<{ family: string; installed: boolean }>;
   /** Sunucunun dışa aktarabildiği biçimler (Png / Jpeg yalnızca görüntü çizici kayıtlıysa). */
   documentFormats?(signal?: AbortSignal): Promise<ReportDocumentFormat[]>;
   /** Görüntüleyiciden e-posta (sunucuda IEmailSender kayıtlı olmalı). */
@@ -239,6 +247,14 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
       await request(`/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
     documentFormats: (signal) => json("/documents/formats", { signal }),
+    fonts: (query, signal) => {
+      const params = new URLSearchParams();
+      for (const [key, value] of Object.entries(query ?? {})) if (value !== undefined && value !== "") params.set(key, String(value));
+      const search = params.toString();
+      return json(`/fonts${search ? `?${search}` : ""}`, { signal });
+    },
+    installedFonts: (signal) => json("/fonts/installed", { signal }),
+    installFont: (family) => json(`/fonts/${encodeURIComponent(family)}`, { method: "POST" }),
     documents: (culture, signal) => json(`/documents${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
     document: (name, culture, signal) =>
       json(`/documents/${encodeURIComponent(name)}${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),

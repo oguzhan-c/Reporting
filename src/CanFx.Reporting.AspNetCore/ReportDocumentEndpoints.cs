@@ -257,6 +257,8 @@ public static partial class ReportingEndpoints
             stored.UpdatedAt = scope.Clock.GetUtcNow();
             stored.UpdatedBy = scope.User.UserName ?? scope.User.Id;
             await store.SaveAsync(stored, http.RequestAborted).ConfigureAwait(false);
+            // Raporun seçtiği yazı tipleri (Google Fonts) arka planda iner: basılırken hazır olur.
+            http.RequestServices.GetService<IReportFontLibrary>()?.EnsureInBackground(document);
             return TypedResults.Ok(ToDto(document, null));
         });
 

@@ -1,4 +1,6 @@
 // Fonts/ReportFontCollection.cs: raporlarda kullanılacak TrueType yazı tipleri (PDF'e alt küme olarak gömülür).
+using System.Collections.Concurrent;
+
 namespace CanFx.Reporting.Documents;
 
 /// <summary>
@@ -18,10 +20,11 @@ public sealed class ReportFontCollection
 {
     internal static readonly ReportFontCollection None = new();
 
-    private readonly Dictionary<string, Family> _families = new(StringComparer.OrdinalIgnoreCase);
+    // Çalışırken eklenebilir (Google Fonts arka planda iner): eşzamanlı okuma / yazma.
+    private readonly ConcurrentDictionary<string, Family> _families = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Eklenen aileler.</summary>
-    public IReadOnlyCollection<string> Families => _families.Keys;
+    public IReadOnlyCollection<string> Families => [.. _families.Keys];
 
     /// <summary>Aileyi ekler (aynı ad yeniden eklenirse değiştirilir).</summary>
     /// <exception cref="ReportDefinitionException">Dosya TrueType değil ya da bozuk.</exception>

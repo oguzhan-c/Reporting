@@ -467,5 +467,13 @@
   "Görüntü dışa aktarma kayıtlı değil (AddSkiaImageExport).": "Image export is not registered (AddSkiaImageExport).",
   "Görüntü çok büyük: çözünürlüğü düşürün ya da sayfa başına dosya seçin.": "The image is too large: lower the resolution or export one file per page.",
   "ExportOptions.Image.Resolution: {0} geçersiz (36-600).": "ExportOptions.Image.Resolution: {0} is invalid (36-600).",
-  "ExportOptions.Image.Quality: {0} geçersiz (1-100).": "ExportOptions.Image.Quality: {0} is invalid (1-100)."
+  "ExportOptions.Image.Quality: {0} geçersiz (1-100).": "ExportOptions.Image.Quality: {0} is invalid (1-100).",
+  "Google Fonts kataloğu alınamadı.": "The Google Fonts catalog could not be loaded.",
+  "'{0}' için TrueType dosyası bulunamadı.": "No TrueType file was found for '{0}'.",
+  "İzin verilmeyen adres: {0}": "Address not allowed: {0}",
+  "Dosya boyut sınırını aşıyor.": "The file exceeds the size limit.",
+  "Dosya TrueType yazı tipi değil.": "The file is not a TrueType font.",
+  "Yazı tipi kataloğu kayıtlı değil (AddGoogleFonts).": "The font catalog is not registered (AddGoogleFonts).",
+  "Katalog alınamadı": "Catalog unavailable",
+  "'{0}' yazı tipi katalogda yok.": "The font '{0}' is not in the catalog."
 }

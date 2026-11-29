@@ -241,6 +241,7 @@ public static partial class ReportingEndpoints
         MapDocuments(group.MapGroup("/documents"), options);
         MapJobs(group, options);
         MapDashboards(group.MapGroup("/dashboards"), options);
+        MapFonts(group.MapGroup("/fonts"), options);
         return group;
     }
 

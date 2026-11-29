@@ -372,6 +372,32 @@ export interface ReportExportOptions {
   image?: { resolution?: number | null; quality?: number | null; singleFile?: boolean | null; transparent?: boolean | null } | null;
 }
 
+/** Yazı tipi kataloğu (Google Fonts): raporda <c>font</c> / <c>fontFamily</c> olarak seçilir, sunucuda arka planda iner. */
+export interface ReportFontFamily {
+  family: string;
+  /** "Sans Serif", "Serif", "Display", "Handwriting", "Monospace". */
+  category: string;
+  /** Kesimler: "400", "700", "400i" … */
+  variants: string[];
+  /** Alfabeler: "latin", "latin-ext", "cyrillic", "arabic" … */
+  subsets: string[];
+  popularity: number;
+  installed: boolean;
+}
+
+export interface ReportFontCatalog {
+  total: number;
+  items: ReportFontFamily[];
+}
+
+export interface ReportFontQuery {
+  search?: string;
+  category?: string;
+  subset?: string;
+  skip?: number;
+  take?: number;
+}
+
 export type PrintedTextAlign = "Left" | "Center" | "Right";
 export type PrintedVerticalAlign = "Top" | "Middle" | "Bottom";
 
