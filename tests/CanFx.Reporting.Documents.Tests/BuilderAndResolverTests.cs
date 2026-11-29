@@ -63,8 +63,8 @@ public sealed class BuilderAndResolverTests
         await using AsyncServiceScope scope = provider.CreateAsyncScope();
         IReportDocumentService documents = scope.ServiceProvider.GetRequiredService<IReportDocumentService>();
 
-        Assert.Equal("Özel", (await documents.FindAsync("Satislar?baslik=%C3%96zel"))!.Title);
-        Assert.Equal("Gömülü", (await documents.FindAsync("Satislar"))!.Title);
-        Assert.Null(await documents.FindAsync("Yok?baslik=x"));
+        Assert.Equal("Özel", (await documents.FindAsync("Satislar?baslik=%C3%96zel", cancellationToken: TestContext.Current.CancellationToken))!.Title);
+        Assert.Equal("Gömülü", (await documents.FindAsync("Satislar", cancellationToken: TestContext.Current.CancellationToken))!.Title);
+        Assert.Null(await documents.FindAsync("Yok?baslik=x", cancellationToken: TestContext.Current.CancellationToken));
     }
 }

@@ -281,7 +281,7 @@ public class ExportTests
     public async Task ExportAsync_writes_to_stream()
     {
         using var stream = new MemoryStream();
-        await ReportExporter.ExportAsync(ByCategory(), ReportExportFormat.Xlsx, stream, Options());
+        await ReportExporter.ExportAsync(ByCategory(), ReportExportFormat.Xlsx, stream, Options(), cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal((byte)'P', stream.ToArray()[0]);
         Assert.Equal((byte)'K', stream.ToArray()[1]);

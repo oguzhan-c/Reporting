@@ -15,10 +15,10 @@ public class EntityFrameworkStoreTests
     public async Task Stores_lists_updates_and_deletes_reports()
     {
         await using var connection = new SqliteConnection("DataSource=:memory:");
-        await connection.OpenAsync();
+        await connection.OpenAsync(cancellationToken: TestContext.Current.CancellationToken);
         DbContextOptions<ReportsDbContext> options = new DbContextOptionsBuilder<ReportsDbContext>().UseSqlite(connection).Options;
         await using (var setup = new ReportsDbContext(options))
-            await setup.Database.EnsureCreatedAsync();
+            await setup.Database.EnsureCreatedAsync(cancellationToken: TestContext.Current.CancellationToken);
 
         var definition = new ReportDefinition { DataSource = "sales", Rows = { new ReportDimension("category") }, Measures = { new ReportMeasure("amount", ReportAggregate.Sum) } };
         var mine = new SavedReport { Name = "B raporu", TenantId = "t1", OwnerId = "u1", CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow };
@@ -34,32 +34,32 @@ public class EntityFrameworkStoreTests
         {
             var store = new EfSavedReportStore<ReportsDbContext>(db);
             foreach (SavedReport report in new[] { mine, shared, otherTenant, privateOfOther })
-                await store.AddAsync(report);
+                await store.AddAsync(report, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         await using (var db = new ReportsDbContext(options))
         {
             var store = new EfSavedReportStore<ReportsDbContext>(db);
-            IReadOnlyList<SavedReport> list = await store.ListAsync("t1", "u1");
+            IReadOnlyList<SavedReport> list = await store.ListAsync("t1", "u1", cancellationToken: TestContext.Current.CancellationToken);
             Assert.Equal(["A raporu", "B raporu"], list.Select(r => r.Name));
 
-            SavedReport found = (await store.FindAsync(mine.Id))!;
+            SavedReport found = (await store.FindAsync(mine.Id, cancellationToken: TestContext.Current.CancellationToken))!;
             Assert.Equal("sales", found.DataSource);
             ReportDefinition read = found.ReadDefinition();
             Assert.Equal("category", read.Rows[0].Field);
             Assert.Equal(ReportAggregate.Sum, read.Measures[0].Aggregate);
 
             found.Name = "Yeni";
-            await store.UpdateAsync(found);
+            await store.UpdateAsync(found, cancellationToken: TestContext.Current.CancellationToken);
         }
 
         await using (var db = new ReportsDbContext(options))
         {
             var store = new EfSavedReportStore<ReportsDbContext>(db);
-            SavedReport found = (await store.FindAsync(mine.Id))!;
+            SavedReport found = (await store.FindAsync(mine.Id, cancellationToken: TestContext.Current.CancellationToken))!;
             Assert.Equal("Yeni", found.Name);
-            await store.DeleteAsync(found);
-            Assert.Null(await store.FindAsync(mine.Id));
+            await store.DeleteAsync(found, cancellationToken: TestContext.Current.CancellationToken);
+            Assert.Null(await store.FindAsync(mine.Id, cancellationToken: TestContext.Current.CancellationToken));
         }
     }
 }

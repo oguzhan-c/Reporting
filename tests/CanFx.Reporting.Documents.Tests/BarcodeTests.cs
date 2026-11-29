@@ -23,7 +23,7 @@ public sealed class BarcodeTests
         Assert.Equal(
             "1101001000010100011000100100001101000010110010011011100100111001101100111001011001011100111010011001100011101011",
             Bits(Barcodes.Code128("Abc-123")));
-        Assert.Equal(Bits(Barcodes.Code128("123456")).Length, 11 * 5 + 13); // C kümesi: başlangıç + 3 çift + sağlama + dur
+        Assert.Equal(11 * 5 + 13, Bits(Barcodes.Code128("123456")).Length); // C kümesi: başlangıç + 3 çift + sağlama + dur
         Assert.Throws<Barcodes.InvalidValueException>(() => Barcodes.Code128("ç"));
     }
 

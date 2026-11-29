@@ -35,13 +35,13 @@ public sealed class ReportDocumentEndpointTests
     {
         await using ReportingHost host = await Start();
 
-        JsonElement list = await host.Client.GetFromJsonAsync<JsonElement>("/api/reporting/documents");
+        JsonElement list = await host.Client.GetFromJsonAsync<JsonElement>("/api/reporting/documents", cancellationToken: TestContext.Current.CancellationToken);
 
         JsonElement only = Assert.Single(list.EnumerateArray());
         Assert.Equal("Satislar", only.GetProperty("name").GetString());
         Assert.Equal("Satışlar", only.GetProperty("title").GetString());
-        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/reporting/documents/Bordro")).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("/api/reporting/documents/Yok")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await host.Client.GetAsync("/api/reporting/documents/Bordro", cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await host.Client.GetAsync("/api/reporting/documents/Yok", cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -49,12 +49,12 @@ public sealed class ReportDocumentEndpointTests
     {
         await using ReportingHost host = await Start();
 
-        JsonElement document = await host.Client.GetFromJsonAsync<JsonElement>("/api/reporting/documents/Satislar?culture=en-US");
+        JsonElement document = await host.Client.GetFromJsonAsync<JsonElement>("/api/reporting/documents/Satislar?culture=en-US", cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.Equal("Sales", document.GetProperty("title").GetString());
         Assert.Equal("Country", document.GetProperty("parameters")[0].GetProperty("caption").GetString());
         Assert.Contains("en", document.GetProperty("languages").EnumerateArray().Select(l => l.GetString()));
-        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync("/api/reporting/documents/Satislar?culture=xx-NOPE-1")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await host.Client.GetAsync("/api/reporting/documents/Satislar?culture=xx-NOPE-1", cancellationToken: TestContext.Current.CancellationToken)).StatusCode);
     }
 
     [Fact]
@@ -62,9 +62,9 @@ public sealed class ReportDocumentEndpointTests
     {
         await using ReportingHost host = await Start();
 
-        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/pages", new { parameters = new { country = "TR" } });
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/pages", new { parameters = new { country = "TR" } }, cancellationToken: TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
-        JsonElement printed = await response.Content.ReadFromJsonAsync<JsonElement>();
+        JsonElement printed = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.True(printed.GetProperty("pageWidth").GetDouble() > 500);
         JsonElement elements = printed.GetProperty("pages")[0].GetProperty("elements");
@@ -160,12 +160,12 @@ public sealed class ReportDocumentEndpointTests
     {
         await using ReportingHost host = await Start();
 
-        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format });
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format }, cancellationToken: TestContext.Current.CancellationToken);
 
         response.EnsureSuccessStatusCode();
         Assert.Equal(contentType, response.Content.Headers.ContentType!.MediaType);
         Assert.EndsWith(extension, response.Content.Headers.ContentDisposition!.FileNameStar ?? response.Content.Headers.ContentDisposition.FileName, StringComparison.Ordinal);
-        Assert.True((await response.Content.ReadAsByteArrayAsync()).Length > 0);
+        Assert.True((await response.Content.ReadAsByteArrayAsync(cancellationToken: TestContext.Current.CancellationToken)).Length > 0);
     }
 
     [Fact]
@@ -173,9 +173,9 @@ public sealed class ReportDocumentEndpointTests
     {
         await using ReportingHost host = await Start();
 
-        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format = "Csv" });
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format = "Csv" }, cancellationToken: TestContext.Current.CancellationToken);
 
-        string csv = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync());
+        string csv = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(cancellationToken: TestContext.Current.CancellationToken));
         Assert.Contains("Çeşni;40", csv, StringComparison.Ordinal);
     }
 }
