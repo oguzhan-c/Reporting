@@ -6,6 +6,7 @@ import type {
   ReportDocumentEmailRequest,
   ReportDocumentFormat,
   ReportFontCatalog,
+  ReportParameterChange,
   ReportFontQuery,
   ReportDocumentInfo,
   ReportDocumentRunRequest,
@@ -110,6 +111,8 @@ export interface ReportingClient {
   ): Promise<PrintedDocument>;
   exportDocument(name: string, request: ReportDocumentExportRequest, signal?: AbortSignal): Promise<ExportedFile>;
   documentParameterOptions(name: string, parameter: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportParameterOption[]>;
+  /** Formda bir değer değişti: sunucu bağımlı değerleri ve seçenekleri döner (ReportDocumentInfo.parameterEvents). */
+  documentParameterChanged?(name: string, parameter: string, parameters: ReportParameterValues, culture?: string, signal?: AbortSignal): Promise<ReportParameterChange>;
   /** Büyük raporlar: kuyruğa at, durumu sor (<c>exportJob</c>), bitince indir (<c>exportJobFile</c>). */
   queueExport(request: ReportDocumentExportRequest & { document: string }): Promise<ReportExportJob>;
   exportJobs(signal?: AbortSignal): Promise<ReportExportJob[]>;
@@ -317,6 +320,8 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
     dashboard: (name, signal) => json(`/dashboards/${encodeURIComponent(name)}`, { signal }),
     runDashboard: (name, parameters, signal) =>
       json(`/dashboards/${encodeURIComponent(name)}/run`, { method: "POST", body: body({ parameters }), signal }),
+    documentParameterChanged: (name, parameter, parameters, culture, signal) =>
+      json(`/documents/${encodeURIComponent(name)}/parameters/changed`, { method: "POST", body: body({ parameter, parameters, culture: culture || null }), signal }),
     documentParameterOptions: (name, parameter, parameters, signal) =>
       json(`/documents/${encodeURIComponent(name)}/parameters/${encodeURIComponent(parameter)}/options`, {
         method: "POST",

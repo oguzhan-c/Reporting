@@ -483,5 +483,7 @@
   "VerticalBands: genişlikler pozitif olmalı.": "VerticalBands: widths must be positive.",
   "VerticalBands: başlık ve bir detay sütunu sayfa genişliğine sığmıyor.": "VerticalBands: the header and one detail column do not fit the page width.",
   "{0}: panel 0 ile 9 arasında olmalı.": "{0}: the pane must be between 0 and 9.",
-  "{0}: işaret boyutu ve çizgi kalınlığı pozitif olmalı.": "{0}: the marker size and line width must be positive."
+  "{0}: işaret boyutu ve çizgi kalınlığı pozitif olmalı.": "{0}: the marker size and line width must be positive.",
+  "Parametreler geçersiz.": "The parameters are invalid.",
+  "Değişen parametre verilmedi.": "The changed parameter is missing."
 }

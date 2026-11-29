@@ -220,6 +220,32 @@ export function DocumentViewer({
     return () => controller.abort();
   }, [client, name, culture, failed]);
 
+  // Parametre olayları (sunucu): değişen değere göre bağımlı değerler ve seçenekler; son istek geçerli.
+  const changeRequest = useRef<AbortController | null>(null);
+  const changeValues = useCallback(
+    (next: ReportParameterValues) => {
+      setValues(next);
+      if (!info?.parameterEvents || !client.documentParameterChanged) return;
+      const keys = new Set([...Object.keys(values), ...Object.keys(next)]);
+      const changed = [...keys].find((k) => JSON.stringify(values[k]) !== JSON.stringify(next[k]));
+      if (!changed) return;
+      changeRequest.current?.abort();
+      const controller = new AbortController();
+      changeRequest.current = controller;
+      client
+        .documentParameterChanged(name, changed, next, culture || undefined, controller.signal)
+        .then((result) => {
+          if (controller.signal.aborted) return;
+          setValues(result.values);
+          setInfo((current) => (current ? { ...current, parameters: result.parameters } : current));
+        })
+        .catch((error: unknown) => {
+          if (!controller.signal.aborted) failed(error);
+        });
+    },
+    [client, info, values, name, culture, failed],
+  );
+
   // Etkileşim durumu (parametre değil): etkileşimli sıralama ve varsayılanın tersine çevrilmiş açılır gruplar.
   const [interaction, setInteraction] = useState<{ sort: string | null; toggled: string[] }>({ sort: null, toggled: [] });
 
@@ -933,7 +959,7 @@ export function DocumentViewer({
 
       {parametersPanel !== "hidden" && info && info.parameters.some((p) => !p.hidden) && (
         <div className="cr-viewer-params">
-          <ParameterForm parameters={info.parameters} values={values} onChange={setValues} loadOptions={loadOptions} labels={overrides} disabled={running} />
+          <ParameterForm parameters={info.parameters} values={values} onChange={changeValues} loadOptions={loadOptions} labels={overrides} disabled={running} />
           <button type="button" className="cr-button cr-primary" disabled={running || missing.length > 0 || !name} onClick={() => run()}>
             {running ? labels.running : labels.run}
           </button>

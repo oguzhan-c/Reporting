@@ -17,7 +17,26 @@ namespace CanFx.Reporting.AspNetCore;
 /// <param name="DataSource">Veri kaynağı.</param>
 /// <param name="Parameters">Parametreler (adları ve seçenekleri istenen dilde; gizliler hariç).</param>
 /// <param name="Languages">Raporun basılabildiği diller (kendi dili + çeviriler).</param>
-public sealed record ReportDocumentDto(string Name, string? Title, string? DataSource, IReadOnlyList<ReportParameter> Parameters, IReadOnlyList<string> Languages);
+public sealed record ReportDocumentDto(string Name, string? Title, string? DataSource, IReadOnlyList<ReportParameter> Parameters, IReadOnlyList<string> Languages)
+{
+    /// <summary>Sunucuda parametre olayları var: form bir değer değişince <c>POST /documents/{ad}/parameters/changed</c> çağırır.</summary>
+    public bool ParameterEvents { get; init; }
+}
+
+/// <summary>Formda bir parametre değişti.</summary>
+public sealed record ReportParameterChangedRequest
+{
+    /// <summary>Değişen parametre.</summary>
+    public string Parameter { get; init; } = string.Empty;
+
+    /// <summary>Formdaki bütün değerler.</summary>
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+
+    public string? Culture { get; init; }
+}
+
+/// <summary>Formun yeni değerleri ve parametre tanımları (gizliler hariç).</summary>
+public sealed record ReportParameterChangedDto(IReadOnlyDictionary<string, object?> Values, IReadOnlyList<ReportParameter> Parameters);
 
 /// <summary>Belge raporunu çalıştırma.</summary>
 public sealed record ReportDocumentRunRequest
@@ -76,7 +95,28 @@ public static partial class ReportingEndpoints
                 return error;
             if (ParseCulture(culture, out CultureInfo? target) is { } invalid)
                 return invalid;
-            return TypedResults.Ok(ToDto(document!, target));
+            IReportDocumentService service = DocumentService(http)!;
+            ReportDocument shown = target is null ? document! : document!.Localize(target);
+            IReadOnlyList<ReportParameter> parameters = await service.ShowParametersAsync(shown, Context(scope), http.RequestAborted).ConfigureAwait(false);
+            return TypedResults.Ok(ToDto(document!, target, parameters) with { ParameterEvents = service.HasParameterEvents });
+        });
+
+        // Parametre olayları (IReportParameterEvents.ValueChangedAsync): bağımlı değerler ve seçenekler.
+        documents.MapPost("/{name}/parameters/changed", async (string name, ReportParameterChangedRequest? request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            (ReportDocument? document, _, IResult? error) = await FindDocumentAsync(scope, http, name).ConfigureAwait(false);
+            if (error is not null)
+                return error;
+            if (ParseCulture(request?.Culture, out CultureInfo? target) is { } invalid)
+                return invalid;
+            if (string.IsNullOrWhiteSpace(request?.Parameter))
+                return Invalid(ReportText.Get("Değişen parametre verilmedi."));
+            IReportDocumentService service = DocumentService(http)!;
+            ReportDocument shown = target is null ? document! : document!.Localize(target);
+            ReportParameterChange change = await service.ParameterChangedAsync(
+                shown, request.Parameter, Values(request.Parameters) ?? new Dictionary<string, object?>(), Context(scope), http.RequestAborted).ConfigureAwait(false);
+            return TypedResults.Ok(new ReportParameterChangedDto(change.Values, change.Parameters.Where(p => !p.Hidden).ToArray()));
         });
 
         documents.MapPost("/{name}/pages", async (string name, ReportDocumentRunRequest? request, HttpContext http) =>
@@ -366,13 +406,13 @@ public static partial class ReportingEndpoints
         CultureInfo.GetCultures(CultureTypes.AllCultures).Select(c => c.Name).Where(n => n.Length > 0),
         StringComparer.OrdinalIgnoreCase);
 
-    private static ReportDocumentDto ToDto(ReportDocument document, CultureInfo? culture)
+    private static ReportDocumentDto ToDto(ReportDocument document, CultureInfo? culture, IReadOnlyList<ReportParameter>? parameters = null)
     {
         ReportDocument shown = culture is null ? document : document.Localize(culture);
         var languages = new List<string>();
         if (!string.IsNullOrWhiteSpace(document.Culture))
             languages.Add(document.Culture);
         languages.AddRange(document.Translations.Keys.Where(k => !languages.Contains(k, StringComparer.OrdinalIgnoreCase)));
-        return new ReportDocumentDto(document.Name!, shown.Title, document.DataSource, shown.Parameters.Where(p => !p.Hidden).ToArray(), languages);
+        return new ReportDocumentDto(document.Name!, shown.Title, document.DataSource, (parameters ?? shown.Parameters).Where(p => !p.Hidden).ToArray(), languages);
     }
 }

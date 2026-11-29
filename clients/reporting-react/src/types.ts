@@ -321,6 +321,14 @@ export interface ReportDocumentInfo {
   parameters: ReportParameter[];
   /** Basılabildiği diller (kendi dili + çeviriler). */
   languages: string[];
+  /** Sunucuda parametre olayları var: değer değişince documentParameterChanged çağrılır. */
+  parameterEvents?: boolean;
+}
+
+/** Parametre değişikliğinin sonucu (sunucunun IReportParameterEvents kancası). */
+export interface ReportParameterChange {
+  values: ReportParameterValues;
+  parameters: ReportParameter[];
 }
 
 export interface ReportDocumentRunRequest {

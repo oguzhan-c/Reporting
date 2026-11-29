@@ -53,6 +53,18 @@ public interface IReportDocumentService
 
     /// <summary>Saklanan raporlar (yoksa yalnızca gömülüler); web tasarımcısı ve <c>PUT /documents/{name}</c>.</summary>
     IReportDocumentStore? Store { get; }
+
+    /// <summary>Parametre olayları kayıtlı (<see cref="IReportParameterEvents"/>): form değer değişince sunucuya sorar.</summary>
+    bool HasParameterEvents => false;
+
+    /// <summary>Formda gösterilecek parametreler (<see cref="IReportParameterEvents.BeforeShowAsync"/> uygulanmış).</summary>
+    Task<IReadOnlyList<ReportParameter>> ShowParametersAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<ReportParameter>>(document.Parameters);
+
+    /// <summary>Formda <paramref name="parameter"/> değişti: yeni değerler ve tanımlar (<see cref="IReportParameterEvents.ValueChangedAsync"/>).</summary>
+    Task<ReportParameterChange> ParameterChangedAsync(
+        ReportDocument document, string parameter, IReadOnlyDictionary<string, object?> values, ReportRenderContext? context = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ReportParameterChange(values, document.Parameters));
 }
 
 /// <summary>Kayıtlı belge raporları (uygulama açılırken yüklenir).</summary>
@@ -159,9 +171,38 @@ internal sealed class ReportDocumentService(
     IEnumerable<IReportDocumentResolver>? resolvers = null,
     IEnumerable<IReportDocumentEvents>? events = null,
     ILogger<ReportDocumentService>? logger = null,
-    IReportFontLibrary? fontLibrary = null) : IReportDocumentService
+    IReportFontLibrary? fontLibrary = null,
+    IEnumerable<IReportParameterEvents>? parameterEvents = null) : IReportDocumentService
 {
     private readonly IReportDocumentEvents[] _events = events?.ToArray() ?? [];
+    private readonly IReportParameterEvents[] _parameterEvents = parameterEvents?.ToArray() ?? [];
+
+    public bool HasParameterEvents => _parameterEvents.Length > 0;
+
+    public async Task<IReadOnlyList<ReportParameter>> ShowParametersAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (_parameterEvents.Length == 0)
+            return document.Parameters;
+        var showing = new ReportParametersShowingEvent(document, context);
+        foreach (IReportParameterEvents handler in _parameterEvents)
+            await handler.BeforeShowAsync(showing, cancellationToken).ConfigureAwait(false);
+        return showing.Parameters;
+    }
+
+    public async Task<ReportParameterChange> ParameterChangedAsync(
+        ReportDocument document, string parameter, IReadOnlyDictionary<string, object?> values, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(values);
+        IReadOnlyList<ReportParameter> shown = await ShowParametersAsync(document, context, cancellationToken).ConfigureAwait(false);
+        if (_parameterEvents.Length == 0)
+            return new ReportParameterChange(values, shown);
+        var changed = new ReportParameterChangedEvent(document, parameter, values, shown, context);
+        foreach (IReportParameterEvents handler in _parameterEvents)
+            await handler.ValueChangedAsync(changed, cancellationToken).ConfigureAwait(false);
+        return new ReportParameterChange(changed.Values, changed.Parameters);
+    }
 
     // İz günlüğü (DevExpress'teki "Start / Stop: document creation"): süre, sayfa ve satır sayısı.
     private static readonly Action<ILogger, string, int, int, long, Exception?> Rendered = LoggerMessage.Define<string, int, int, long>(
@@ -230,6 +271,17 @@ internal sealed class ReportDocumentService(
 
         // Görüntüleyicinin durumu ($sort, $expand) parametre değildir: ayrılır (önbellek anahtarında kalır).
         (IReadOnlyDictionary<string, object?>? values, ReportInteraction interaction) = ReportInteraction.Split(parameters);
+
+        // Parametre olayları: değerler değiştirilebilir, hata varsa rapor üretilmez.
+        if (_parameterEvents.Length > 0)
+        {
+            var submitting = new ReportParametersSubmittingEvent(document, values ?? new Dictionary<string, object?>(), context);
+            foreach (IReportParameterEvents handler in _parameterEvents)
+                await handler.SubmitAsync(submitting, cancellationToken).ConfigureAwait(false);
+            if (submitting.Errors.Count > 0)
+                throw new ReportDefinitionException(ReportText.Get("Parametreler geçersiz.")) { Errors = submitting.Errors };
+            values = submitting.Values;
+        }
         long started = (timeProvider ?? TimeProvider.System).GetTimestamp();
         PrintedDocument printed;
         try
@@ -492,7 +544,8 @@ public static class ReportDocumentServiceCollectionExtensions
             sp.GetServices<IReportDocumentResolver>(),
             sp.GetServices<IReportDocumentEvents>(),
             sp.GetService<ILogger<ReportDocumentService>>(),
-            sp.GetService<IReportFontLibrary>()));
+            sp.GetService<IReportFontLibrary>(),
+            sp.GetServices<IReportParameterEvents>()));
         return library;
     }
 }
