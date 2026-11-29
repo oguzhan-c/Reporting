@@ -145,7 +145,29 @@ public sealed class ReportDocumentEngine
             return (text => TextLayout.Width(text, bold, size), null);
         }
 
+        /// <summary>İçindekiler öğesinin girdileri (metin, düzey, sayfa); ilk geçişte boş.</summary>
+        internal IReadOnlyList<(string Text, int Level, int Page)> TocEntries { get; private set; } = [];
+
         public PrintedDocument Execute()
+        {
+            if (_depth > 0 || !_document.Bands.Any(b => ReportItems.Flatten(b.Band.Items).Any(e => e.Item is TableOfContentsItem)))
+                return ExecuteOnce();
+
+            // İçindekiler: 1. geçiş girdileri (sayısı) verir, 2. geçiş öğenin yüksekliğiyle doğru sayfaları, 3. geçiş numaraları basar.
+            PrintedDocument document = ExecuteOnce();
+            for (int pass = 0; pass < 2; pass++)
+            {
+                TocEntries = Flatten(document.Bookmarks, 0).ToList();
+                document = ExecuteOnce();
+            }
+
+            return document;
+
+            static IEnumerable<(string, int, int)> Flatten(IReadOnlyList<PrintedBookmark> marks, int level) =>
+                marks.SelectMany(m => new[] { (m.Text, level, m.Page) }.Concat(Flatten(m.Children, level + 1)));
+        }
+
+        private PrintedDocument ExecuteOnce()
         {
             List<object?[]> rows = Sorted();
             _allRows = rows;
@@ -1136,6 +1158,8 @@ public sealed class ReportDocumentEngine
 
                     case CharacterCombItem comb:
                         return Comb(comb, row, context);
+                    case TableOfContentsItem toc:
+                        return Contents(toc);
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
@@ -1212,6 +1236,55 @@ public sealed class ReportDocumentEngine
             /// Panel: içindeki öğeler panelin köşesine göre basılır (görünürlükleri ayrı ayrı); panel en alttaki öğeye kadar
             /// uzar (<see cref="PanelItem.CanGrow"/>). Önce arka plan ve kenarlık.
             /// </summary>
+            /// <summary>İçindekiler: başlık, sonra her yer imi bir satırda (girinti, metin, doldurma, sağda sayfa numarası).</summary>
+            private ItemLayout Contents(TableOfContentsItem toc)
+            {
+                var parts = new List<PrintedElement>();
+                string color = toc.Color ?? _style.Color ?? "#000000";
+                string? fontFamily = toc.FontFamily ?? _style.FontFamily;
+                double y = 0;
+                if (!string.IsNullOrWhiteSpace(toc.Title))
+                {
+                    (_, string? titleFamily) = _run.Measurer(fontFamily, true, false, toc.TitleFontSize);
+                    double titleLine = toc.TitleFontSize * TextLayout.LineFactor;
+                    parts.Add(new PrintedText(0, 0, Width, titleLine, [toc.Title]) { FontFamily = titleFamily, FontSize = toc.TitleFontSize, Bold = true, Color = color, LineHeight = titleLine, Padding = 0 });
+                    y = titleLine + 2;
+                }
+
+                double line = toc.FontSize * TextLayout.LineFactor;
+                foreach ((string text, int level, int page) in _run.TocEntries.Where(e => e.Level <= toc.MaxLevel))
+                {
+                    bool bold = toc.BoldTopLevel && level == 0;
+                    (Func<string, double> measure, string? family) = _run.Measurer(fontFamily, bold, false, toc.FontSize);
+                    double indent = TextLayout.Millimeters(Math.Max(0, toc.LevelIndent)) * level;
+                    string number = page.ToString(_run._culture);
+                    double numberWidth = measure(number);
+                    double available = Width - indent - numberWidth - 4;
+                    string caption = text;
+                    while (caption.Length > 1 && measure(caption) > available)
+                        caption = caption[..^2] + "…";
+                    double textWidth = Math.Min(available, measure(caption));
+
+                    PrintedText Piece(double x, double width, string value, TextAlign align) =>
+                        new(x, y, Math.Max(1, width), line, [value]) { FontFamily = family, FontSize = toc.FontSize, Bold = bold, Color = color, Align = align, LineHeight = line, Padding = 0 };
+
+                    parts.Add(Piece(indent, textWidth + 1, caption, TextAlign.Left));
+                    if (toc.Leader is { Length: > 0 } leader)
+                    {
+                        double from = indent + textWidth + 2, to = Width - numberWidth - 2;
+                        double unit = measure(leader);
+                        int count = unit > 0 ? (int)Math.Floor((to - from) / unit) : 0;
+                        if (count > 0)
+                            parts.Add(Piece(to - (count * unit), (count * unit) + 0.5, string.Concat(Enumerable.Repeat(leader, count)), TextAlign.Right));
+                    }
+
+                    parts.Add(Piece(Width - numberWidth - 1, numberWidth + 1, number, TextAlign.Right));
+                    y += line;
+                }
+
+                return new ItemLayout(null, parts, Math.Max(DesignHeight, y));
+            }
+
             /// <summary>Karakter tarağı: kutular soldan sağa, satır satır; her karakter kendi kutusunun ortasında.</summary>
             private ItemLayout Comb(CharacterCombItem comb, object?[] row, ReportEvaluationContext context)
             {
@@ -1990,7 +2063,8 @@ public sealed class ReportDocumentEngine
                 bool breakAfter = marks.Any(m => m.Y >= measured.Height - 0.01);
                 List<double> inside = marks.Select(m => m.Y).Where(y => y > 0.01 && y < measured.Height - 0.01).Distinct().Order().ToList();
 
-                if ((instance.Band.Band.PageBreakBefore || _breakPending || breakBefore) && _page.HasBody)
+                // Önceki bandın "sonra sayfa sonu"su her zaman uyulur (rapor başlığı gövde sayılmasa da: kapak / içindekiler sayfası).
+                if (_breakPending || ((instance.Band.Band.PageBreakBefore || breakBefore) && _page.HasBody))
                     NewPage();
                 _breakPending = false;
 

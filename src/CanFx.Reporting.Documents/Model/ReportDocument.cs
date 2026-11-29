@@ -536,6 +536,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(GaugeItem), "gauge")]
 [JsonDerivedType(typeof(ShapeItem), "shape")]
 [JsonDerivedType(typeof(CharacterCombItem), "comb")]
+[JsonDerivedType(typeof(TableOfContentsItem), "toc")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -782,6 +783,37 @@ public sealed record ShapeItem : ReportItem
 
     /// <summary>Döndürme (derece, saat yönünün tersine).</summary>
     public int Angle { get; init; }
+}
+
+/// <summary>
+/// İçindekiler (DevExpress'teki XRTableOfContents): raporun yer imleri (<see cref="ReportItem.Bookmark"/>) sayfa
+/// numaralarıyla, düzeye göre girintili, aralarında doldurma karakteriyle. Genellikle rapor başlığına konur; öğe
+/// içerik kadar uzar (sayfalara bölünebilir). Rapor yer imleri sayfalara göre üç geçişte hesaplanır.
+/// </summary>
+public sealed record TableOfContentsItem : ReportItem
+{
+    /// <summary>Başlık (boşsa yok).</summary>
+    public string? Title { get; init; }
+
+    public double TitleFontSize { get; init; } = 14;
+
+    public double FontSize { get; init; } = 9;
+
+    /// <summary>Düzey başına girinti (mm).</summary>
+    public double LevelIndent { get; init; } = 5;
+
+    /// <summary>Metinle sayfa numarası arasındaki doldurma karakteri (boşsa yok).</summary>
+    public string? Leader { get; init; } = ".";
+
+    /// <summary>Gösterilecek en derin düzey (0 en dış).</summary>
+    public int MaxLevel { get; init; } = 9;
+
+    /// <summary>En dış düzey kalın.</summary>
+    public bool BoldTopLevel { get; init; } = true;
+
+    public string? Color { get; init; }
+
+    public string? FontFamily { get; init; }
 }
 
 /// <summary>
