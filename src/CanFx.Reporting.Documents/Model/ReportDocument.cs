@@ -327,6 +327,12 @@ public sealed record ReportPage
 /// <param name="Expression">Gruplama ifadesi (ör. <c>[customer]</c>, <c>Year([orderDate])</c>).</param>
 public sealed record ReportGroup(string Expression)
 {
+    /// <summary>
+    /// Sıralamadan grupla (DevExpress'teki SortOrder None): satırların sırası korunur, art arda gelen eşit değerler bir
+    /// grup olur (aynı değer ileride yeniden gelirse yeni grup).
+    /// </summary>
+    public bool Unsorted { get; init; }
+
     public bool Descending { get; init; }
 
     /// <summary>Yönü çalışırken belirleyen ifade (doğruysa azalan); bkz. <see cref="ReportSortKey.DescendingExpression"/>.</summary>
@@ -545,6 +551,12 @@ public abstract record ReportItem
     /// <summary>Görünürlük ifadesi; boşsa her zaman.</summary>
     public string? Visible { get; init; }
 
+    /// <summary>
+    /// Dikey çapa (DevExpress'teki AnchorVertical): bant büyüyünce <see cref="VerticalAnchor.Bottom"/> öğeyi aşağı kaydırır
+    /// (bandın altına yapışık kalır), <see cref="VerticalAnchor.Both"/> öğeyi uzatır (ör. yan çizgi, çerçeve).
+    /// </summary>
+    public VerticalAnchor AnchorVertical { get; init; }
+
     /// <summary>Adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
     public string? Style { get; init; }
 
@@ -703,6 +715,16 @@ public sealed record LineItem : ReportItem
 
     /// <summary>Çizgi biçimi (DevExpress'teki LineStyle / BorderDashStyle).</summary>
     public LineDash Dash { get; init; }
+}
+
+/// <summary>Dikey çapa.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<VerticalAnchor>))]
+public enum VerticalAnchor
+{
+    None,
+    Top,
+    Bottom,
+    Both,
 }
 
 /// <summary>Çizgi ve kenarlık biçimi.</summary>

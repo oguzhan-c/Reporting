@@ -282,6 +282,24 @@ public sealed class ReportDocumentEngine
                 return rows;
 
             var evaluated = rows.Select((row, index) => (Row: row, Index: index, Keys: keys.Select(k => k.Expression.Evaluate(row, _options.TimeProvider)).ToArray())).ToList();
+
+            // Sıralamasız grup: değer yerine "kaçıncı art arda dizi" (veri sırasında değer değiştikçe artar).
+            for (int g = 0; g < _document.Groups.Count; g++)
+            {
+                if (!_document.Groups[g].Unsorted)
+                    continue;
+                decimal run = 0;
+                object? previous = null;
+                for (int i = 0; i < evaluated.Count; i++)
+                {
+                    object? value = evaluated[i].Keys[g];
+                    if (i > 0 && !ReportValue.AreEqual(value, previous))
+                        run++;
+                    previous = value;
+                    evaluated[i].Keys[g] = run;
+                }
+            }
+
             CompareInfo compare = _culture.CompareInfo;
             evaluated.Sort((a, b) =>
             {
@@ -623,8 +641,10 @@ public sealed class ReportDocumentEngine
 
             double contentBottom = 0;
             var elements = new List<PrintedElement>(layouts.Count);
+            var anchored = new List<(int Start, int End, VerticalAnchor Anchor)>();
             for (int j = 0; j < layouts.Count; j++)
             {
+                int first = elements.Count;
                 double y = layouts[j].Y + shifts[j];
                 double height = band.Band.CanGrow ? layouts[j].Height : Math.Min(layouts[j].Height, layouts[j].Item.DesignHeight);
                 contentBottom = Math.Max(contentBottom, y + height);
@@ -645,6 +665,8 @@ public sealed class ReportDocumentEngine
                         }
                     }
 
+                    if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
+                        anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
                     continue;
                 }
 
@@ -652,6 +674,8 @@ public sealed class ReportDocumentEngine
                 if (element is PrintedText text && height < layouts[j].Height)
                     element = Clip(text);
                 elements.Add(Leveled(navigation is null ? element : navigation.Apply(element, true), autoLevel));
+                if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
+                    anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
             }
 
             double bandHeight = band.Height;
@@ -659,6 +683,24 @@ public sealed class ReportDocumentEngine
                 bandHeight = Math.Max(bandHeight, contentBottom);
             if (band.Band.CanShrink)
                 bandHeight = Math.Min(bandHeight, contentBottom);
+
+            // Çapa: bant tasarımdan uzunsa alta yapışanlar kayar, iki uca yapışanlar uzar (bandı aşmadan).
+            double growth = bandHeight - band.Height;
+            if (growth > 0.01)
+            {
+                foreach ((int start, int end, VerticalAnchor anchor) in anchored)
+                {
+                    for (int e = start; e < end; e++)
+                    {
+                        PrintedElement element = elements[e];
+                        if (element.Y + element.Height + growth > bandHeight + 0.01)
+                            continue; // kendisi büyüyerek bandı uzatan öğe
+                        elements[e] = anchor == VerticalAnchor.Bottom || end - start > 1
+                            ? element with { Y = element.Y + growth }
+                            : element with { Height = element.Height + growth };
+                    }
+                }
+            }
 
             // Arka plan en altta.
             // Öncelik: ifade > kural > tek/çift satır biçimi > bandın değeri.
@@ -993,6 +1035,8 @@ public sealed class ReportDocumentEngine
                     return "drill:" + Uri.EscapeDataString(key);
                 return null;
             }
+
+            public VerticalAnchor Anchor => _item.AnchorVertical;
 
             /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
             public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>
