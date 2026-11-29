@@ -482,6 +482,20 @@ public sealed class CanReportingBuilder
         return AddJsonSource(name, fields, (_, _) => Task.FromResult<Stream>(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(json))), rowsPath, configure);
     }
 
+    /// <summary>
+    /// Excel (.xlsx) dosyasından kaynak: ilk satır başlık (alan adları camelCase), tipler hücrelerden; alanlar kayıtta dosyadan
+    /// çıkarılır, satırlar her çalıştırmada okunur.
+    /// </summary>
+    /// <param name="name">Kaynağın adı.</param>
+    /// <param name="path">Dosya yolu.</param>
+    /// <param name="sheet">Çalışma sayfası adı; boşsa ilk sayfa.</param>
+    /// <param name="configure">Başlık, yetki, alan başlıkları.</param>
+    public CanReportingBuilder AddExcelFile(string name, string path, string? sheet = null, Action<ReportSourceOptions>? configure = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        return AddSource(new ExcelReportSource(name, () => File.OpenRead(path), sheet, Configure(configure)));
+    }
+
     /// <summary>JSON dosyasından kaynak (her çalıştırmada okunur).</summary>
     public CanReportingBuilder AddJsonFile(string name, IReadOnlyList<ReportJsonField> fields, string path, string? rowsPath = null, Action<ReportSourceOptions>? configure = null)
     {
