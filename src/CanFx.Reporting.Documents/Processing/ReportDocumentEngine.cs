@@ -742,6 +742,7 @@ public sealed class ReportDocumentEngine
                     if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
                         anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
                     Unpublish(elements, first, layouts[j].Item);
+                    BeforePrint(elements, first, layouts[j].Item, instance);
                     continue;
                 }
 
@@ -752,6 +753,7 @@ public sealed class ReportDocumentEngine
                 if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
                     anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
                 Unpublish(elements, first, layouts[j].Item);
+                BeforePrint(elements, first, layouts[j].Item, instance);
             }
 
             double bandHeight = band.Height;
@@ -812,6 +814,27 @@ public sealed class ReportDocumentEngine
                 return;
             for (int k = first; k < elements.Count; k++)
                 elements[k] = elements[k] with { IsUnpublished = true };
+        }
+
+        /// <summary>Kod kancası (<see cref="ReportDocumentSources.BeforePrint"/>): parça değiştirilir ya da atılır.</summary>
+        private void BeforePrint(List<PrintedElement> elements, int first, CompiledItem item, Instance instance)
+        {
+            if (_sources.BeforePrint is not { } hook)
+                return;
+            object?[] row = instance.Row;
+            object? Field(string name)
+            {
+                int index = _data.IndexOf(name);
+                return index >= 0 && index < row.Length ? row[index] : null;
+            }
+
+            for (int k = first; k < elements.Count; k++)
+            {
+                var e = new ReportPrintEvent(item.Name, instance.Kind.ToString(), instance.RowNumber, elements[k], Field);
+                hook(e);
+                // Atılan parça boş kutu olur (çapa aralıklarının sırası bozulmasın; çizilecek bir şeyi yok).
+                elements[k] = e.Cancel ? new PrintedRectangle(elements[k].X, elements[k].Y, 0, 0) { IsDecoration = true } : e.Element;
+            }
         }
 
         /// <summary>Öğenin bağlantısı, çapası ve yer imi (satıra göre hesaplanmış).</summary>
@@ -1162,6 +1185,8 @@ public sealed class ReportDocumentEngine
             public bool CanPublish => _item.CanPublish;
 
             public string? Alt => _item.AccessibleDescription;
+
+            public string? Name => _item.Name;
 
             /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
             public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>

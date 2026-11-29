@@ -19,6 +19,9 @@ public sealed class ReportDocumentSources
     /// <summary>Sayfalama ilerlemesi (yerleştirilen bant / toplam, üretilen sayfa); ara sıra bildirilir.</summary>
     public IProgress<ReportRenderProgress>? Progress { get; init; }
 
+    /// <summary>Her öğe parçası basılmadan önce (<see cref="IReportDocumentEvents.BeforePrint"/>); boşsa çağrılmaz.</summary>
+    public Action<ReportPrintEvent>? BeforePrint { get; init; }
+
     /// <summary>İptal: sayfalama sırasında da denetlenir (büyük raporlarda isteği bırakan kullanıcı).</summary>
     public CancellationToken Cancellation { get; init; }
 

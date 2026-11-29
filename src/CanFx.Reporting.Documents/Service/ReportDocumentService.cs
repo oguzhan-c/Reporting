@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 
 namespace CanFx.Reporting.Documents;
 
@@ -155,8 +156,19 @@ internal sealed class ReportDocumentService(
     IReportDocumentStore? store = null,
     IReportSnapshotCache? cache = null,
     ReportDocumentCacheOptions? cacheOptions = null,
-    IEnumerable<IReportDocumentResolver>? resolvers = null) : IReportDocumentService
+    IEnumerable<IReportDocumentResolver>? resolvers = null,
+    IEnumerable<IReportDocumentEvents>? events = null,
+    ILogger<ReportDocumentService>? logger = null) : IReportDocumentService
 {
+    private readonly IReportDocumentEvents[] _events = events?.ToArray() ?? [];
+
+    // İz günlüğü (DevExpress'teki "Start / Stop: document creation"): süre, sayfa ve satır sayısı.
+    private static readonly Action<ILogger, string, int, int, long, Exception?> Rendered = LoggerMessage.Define<string, int, int, long>(
+        LogLevel.Information, new EventId(2101, "ReportRendered"), "Rapor üretildi: {Report}, {Pages} sayfa, {Rows} satır, {Elapsed} ms");
+
+    private static readonly Action<ILogger, string, Exception?> Failed = LoggerMessage.Define<string>(
+        LogLevel.Error, new EventId(2102, "ReportFailed"), "Rapor üretilemedi: {Report}");
+
     public IReadOnlyList<ReportDocument> Documents => library.Documents;
 
     public ReportFontCollection Fonts { get; } = fonts ?? ReportFontCollection.None;
@@ -217,7 +229,28 @@ internal sealed class ReportDocumentService(
 
         // Görüntüleyicinin durumu ($sort, $expand) parametre değildir: ayrılır (önbellek anahtarında kalır).
         (IReadOnlyDictionary<string, object?>? values, ReportInteraction interaction) = ReportInteraction.Split(parameters);
-        PrintedDocument printed = await RenderCoreAsync(interaction.ApplySort(document), values, culture, context, interaction, progress, cancellationToken).ConfigureAwait(false);
+        long started = (timeProvider ?? TimeProvider.System).GetTimestamp();
+        PrintedDocument printed;
+        try
+        {
+            foreach (IReportDocumentEvents handler in _events)
+                await handler.BeforeRenderAsync(new ReportRenderingEvent(document, values, context), cancellationToken).ConfigureAwait(false);
+            printed = await RenderCoreAsync(interaction.ApplySort(document), values, culture, context, interaction, progress, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            if (logger is not null)
+                Failed(logger, document.Name ?? document.Title ?? "?", e);
+            foreach (IReportDocumentEvents handler in _events)
+                await handler.OnErrorAsync(new ReportRenderErrorEvent(document, e, context), cancellationToken).ConfigureAwait(false);
+            throw;
+        }
+
+        TimeSpan elapsed = (timeProvider ?? TimeProvider.System).GetElapsedTime(started);
+        if (logger is not null)
+            Rendered(logger, document.Name ?? document.Title ?? "?", printed.Pages.Count, printed.RowCount, (long)elapsed.TotalMilliseconds, null);
+        foreach (IReportDocumentEvents handler in _events)
+            await handler.AfterRenderAsync(new ReportRenderedEvent(document, printed, elapsed, context), cancellationToken).ConfigureAwait(false);
         if (key is not null)
             await cache!.SetAsync(key, printed, (cacheOptions ?? new ReportDocumentCacheOptions()).Duration, cancellationToken).ConfigureAwait(false);
         return printed;
@@ -240,6 +273,11 @@ internal sealed class ReportDocumentService(
         var sources = new ReportDocumentSources
         {
             Reports = Resolve, StyleSheets = library.FindStyleSheet, Interaction = interaction, Progress = progress, Cancellation = cancellationToken,
+            BeforePrint = _events.Length == 0 ? null : e =>
+            {
+                foreach (IReportDocumentEvents handler in _events)
+                    handler.BeforePrint(e);
+            },
         };
         var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in ReportDocumentSources.Subreports(document, Resolve).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
@@ -421,7 +459,9 @@ public static class ReportDocumentServiceCollectionExtensions
             sp.GetService<IReportDocumentStore>(),
             sp.GetService<IReportSnapshotCache>(),
             sp.GetService<ReportDocumentCacheOptions>(),
-            sp.GetServices<IReportDocumentResolver>()));
+            sp.GetServices<IReportDocumentResolver>(),
+            sp.GetServices<IReportDocumentEvents>(),
+            sp.GetService<ILogger<ReportDocumentService>>()));
         return library;
     }
 }
