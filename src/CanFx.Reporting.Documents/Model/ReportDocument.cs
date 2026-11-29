@@ -1515,6 +1515,12 @@ public enum ChartKind
 
     /// <summary>Basamaklı çizgi (değer bir sonraki kategoriye kadar sabit).</summary>
     StepLine,
+
+    /// <summary>Saçılım: kategori sayısal X ekseni (değeri sayıya çevrilir), değer Y; noktalar birleştirilmez.</summary>
+    Scatter,
+
+    /// <summary>Kabarcık: saçılım gibi, nokta büyüklüğü serinin <see cref="ChartSeries.Weight"/> toplamıyla orantılı.</summary>
+    Bubble,
 }
 
 /// <summary>Sabit çizgi (DevExpress'teki ConstantLine).</summary>
@@ -1666,6 +1672,12 @@ public sealed record ChartItem : ReportItem
     /// <summary>Göstergenin başlığı.</summary>
     public string? LegendTitle { get; init; }
 
+    /// <summary>Değer ekseni ters: büyük değerler aşağıda (yatay çubukta solda).</summary>
+    public bool ValueReversed { get; init; }
+
+    /// <summary>Kategoriler ters sırada (saçılımda X ekseni sağdan sola).</summary>
+    public bool CategoryReversed { get; init; }
+
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;
 }
@@ -1681,4 +1693,7 @@ public sealed record ChartSeries
 
     /// <summary>Renk (#RRGGBB); boşsa paletten.</summary>
     public string? Color { get; init; }
+
+    /// <summary>Kabarcık grafiğinde büyüklük (toplama ifadesi); boşsa <c>Count()</c>.</summary>
+    public string? Weight { get; init; }
 }

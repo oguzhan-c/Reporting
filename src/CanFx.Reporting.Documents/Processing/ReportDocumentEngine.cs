@@ -945,6 +945,7 @@ public sealed class ReportDocumentEngine
             private readonly ReportDocument? _subreport;
             private readonly ReportExpression? _chartCategory;
             private readonly ReportExpression[]? _chartValues;
+            private readonly ReportExpression[]? _chartWeights; // kabarcık büyüklükleri
             private readonly ReportExpression? _chartSeriesField;
             private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
             private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
@@ -1030,6 +1031,12 @@ public sealed class ReportDocumentEngine
                     _chartValues = series
                         .Select(s => ReportExpression.Parse(string.IsNullOrWhiteSpace(s.Value) ? "Count()" : s.Value, run._scope.Aggregates))
                         .ToArray();
+                    if (chart.Kind == ChartKind.Bubble)
+                    {
+                        _chartWeights = series
+                            .Select(s => ReportExpression.Parse(string.IsNullOrWhiteSpace(s.Weight) ? "Count()" : s.Weight, run._scope.Aggregates))
+                            .ToArray();
+                    }
                 }
 
                 if (item is SubreportItem subreport)
@@ -1594,15 +1601,17 @@ public sealed class ReportDocumentEngine
             private ItemLayout Chart(ChartItem chart, IReadOnlyList<object?[]> rows, ReportEvaluationContext context)
             {
                 const int Safety = 10_000; // bozuk tanıma karşı kategori sınırı
-                var groups = new List<(string Label, List<object?[]> Rows)>();
+                var groups = new List<(string Label, List<object?[]> Rows, double? Key)>();
                 var index = new Dictionary<string, int>(StringComparer.Ordinal);
                 foreach (object?[] source in rows)
                 {
                     string label = string.Empty;
+                    double? numeric = null;
                     if (_chartCategory is not null)
                     {
                         object? key = ReportValue.Normalize(_chartCategory.Evaluate(source, context));
                         label = key is null ? _run._options.NullLabel : _run.Format(key, chart.CategoryFormat);
+                        numeric = key is DateTime date ? date.ToOADate() : Number(key); // saçılım: sayısal X (tarih OLE gün sayısı)
                     }
 
                     if (!index.TryGetValue(label, out int i))
@@ -1611,7 +1620,7 @@ public sealed class ReportDocumentEngine
                             continue;
                         i = groups.Count;
                         index[label] = i;
-                        groups.Add((label, new List<object?[]>()));
+                        groups.Add((label, new List<object?[]>(), numeric));
                     }
 
                     groups[i].Rows.Add(source);
@@ -1638,15 +1647,20 @@ public sealed class ReportDocumentEngine
                     plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null)));
                 }
 
-                double? Value(int plan, List<object?[]> part)
+                double? Value(int plan, List<object?[]> part, ReportExpression? expression = null)
                 {
                     List<object?[]> scope = plans[plan].Key is { } key
                         ? part.Where(r => (ReportValue.Normalize(_chartSeriesField!.Evaluate(r, context)) is { } v ? _run.Format(v, null) : _run._options.NullLabel) == key).ToList()
                         : part;
-                    return scope.Count == 0 ? null : Number(plans[plan].Value.Evaluate(scope[0], context with { Rows = scope }));
+                    return scope.Count == 0 ? null : Number((expression ?? plans[plan].Value).Evaluate(scope[0], context with { Rows = scope }));
                 }
 
                 var values = groups.Select(g => Enumerable.Range(0, plans.Count).Select(p => Value(p, g.Rows)).ToArray()).ToList();
+                // Kabarcık büyüklüğü: serinin ağırlık ifadesi (alanın değerlerine göre serilerde ilk ifade).
+                ReportExpression[]? weightExpressions = _chartWeights;
+                List<double?[]>? weights = weightExpressions is null
+                    ? null
+                    : groups.Select(g => Enumerable.Range(0, plans.Count).Select(p => Value(p, g.Rows, weightExpressions[Math.Min(p, weightExpressions.Length - 1)])).ToArray()).ToList();
 
                 // Sıralama, sınır, "Diğer".
                 var order = Enumerable.Range(0, groups.Count).ToList();
@@ -1664,10 +1678,14 @@ public sealed class ReportDocumentEngine
                 int limit = Math.Max(1, chart.MaxCategories);
                 var labels = new List<string>();
                 var kept = new List<double?[]>();
+                var keptWeights = new List<double?[]>();
+                var arguments = new List<double?>();
                 foreach (int g in order.Take(chart.ShowOthers && order.Count > limit ? limit - 1 : limit))
                 {
                     labels.Add(groups[g].Label);
                     kept.Add(values[g]);
+                    keptWeights.Add(weights?[g] ?? []);
+                    arguments.Add(groups[g].Key);
                 }
 
                 if (chart.ShowOthers && order.Count > limit)
@@ -1675,6 +1693,17 @@ public sealed class ReportDocumentEngine
                     List<object?[]> rest = order.Skip(limit - 1).SelectMany(g => groups[g].Rows).ToList();
                     labels.Add(chart.OthersLabel ?? _run._options.OthersLabel);
                     kept.Add(Enumerable.Range(0, plans.Count).Select(p => Value(p, rest)).ToArray());
+                    keptWeights.Add([]);
+                    arguments.Add(null);
+                }
+
+                // Ters kategori: saçılımda X ekseni çizimde çevrilir, sıra korunur.
+                if (chart.CategoryReversed && chart.Kind is not (ChartKind.Scatter or ChartKind.Bubble))
+                {
+                    labels.Reverse();
+                    kept.Reverse();
+                    keptWeights.Reverse();
+                    arguments.Reverse();
                 }
 
                 string[] palette = ChartPalettes.Of(chart.Palette);
@@ -1682,11 +1711,15 @@ public sealed class ReportDocumentEngine
                 for (int p = 0; p < plans.Count; p++)
                 {
                     string color = plans[p].Color is { Length: 7 } c && c[0] == '#' ? c : palette[p % palette.Length];
-                    series.Add(new ChartLayout.Series(plans[p].Caption, color, kept.Select(k => k[p]).ToArray()));
+                    int plan = p;
+                    series.Add(new ChartLayout.Series(plans[p].Caption, color, kept.Select(k => k[plan]).ToArray())
+                    {
+                        Weights = weights is null ? null : keptWeights.Select(w => plan < w.Length ? w[plan] : null).ToArray(),
+                    });
                 }
 
                 List<PrintedElement> parts = ChartLayout.Build(
-                    chart, labels, series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format), palette);
+                    chart, labels, series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format), palette, arguments);
                 return new ItemLayout(null, parts, DesignHeight);
             }
 

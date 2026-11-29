@@ -16,7 +16,11 @@ internal static class ChartLayout
     /// <param name="Caption">Göstergedeki ad.</param>
     /// <param name="Color">Renk (#RRGGBB).</param>
     /// <param name="Values">Kategori başına değer (boş: yok).</param>
-    public sealed record Series(string Caption, string Color, double?[] Values);
+    public sealed record Series(string Caption, string Color, double?[] Values)
+    {
+        /// <summary>Kabarcık büyüklükleri (kategori başına); yalnızca <see cref="ChartKind.Bubble"/>.</summary>
+        public double?[]? Weights { get; init; }
+    }
 
     /// <param name="chart">Tanım.</param>
     /// <param name="categories">Kategori etiketleri.</param>
@@ -25,9 +29,10 @@ internal static class ChartLayout
     /// <param name="height">Kutu yüksekliği (pt).</param>
     /// <param name="format">Değer → metin (değer, biçim).</param>
     /// <param name="palette">Renkler (pasta dilimleri); boşsa <see cref="Palette"/>.</param>
+    /// <param name="arguments">Kategorilerin sayısal değeri (saçılım / kabarcık X ekseni); sayı olmayan kategori boş.</param>
     public static List<PrintedElement> Build(
         ChartItem chart, IReadOnlyList<string> categories, IReadOnlyList<Series> series, double width, double height, Func<double, string, string> format,
-        string[]? palette = null)
+        string[]? palette = null, IReadOnlyList<double?>? arguments = null)
     {
         palette ??= Palette;
         var parts = new List<PrintedElement>();
@@ -108,6 +113,8 @@ internal static class ChartLayout
             Pie(parts, chart, categories, series[0], plotWidth, top, bottom, size, format, palette);
         else if (chart.Kind is ChartKind.Bar or ChartKind.StackedBar or ChartKind.FullStackedBar)
             Bars(parts, chart, categories, series, plotWidth, top, bottom, size, format);
+        else if (chart.Kind is ChartKind.Scatter or ChartKind.Bubble)
+            Scatter(parts, chart, categories, series, arguments, plotWidth, top, bottom, size, format);
         else
             Cartesian(parts, chart, categories, series, plotWidth, top, bottom, size, format);
         return parts;
@@ -218,9 +225,13 @@ internal static class ChartLayout
         double plotBottom = bottom - line - 2 - categoryTitle;
         if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
             return;
-        double Y(double value) => log
-            ? (value <= 0 ? plotBottom : plotBottom - ((Math.Log10(Math.Clamp(value, min, max)) - Math.Log10(min)) / (Math.Log10(max) - Math.Log10(min)) * (plotBottom - plotTop)))
-            : plotBottom - ((Math.Clamp(value, min, max) - min) / (max - min) * (plotBottom - plotTop));
+        // Eksen oranı (0 altta, 1 üstte); ters eksende yukarıdan aşağı.
+        double Fraction(double value) => log
+            ? (value <= 0 ? 0 : (Math.Log10(Math.Clamp(value, min, max)) - Math.Log10(min)) / (Math.Log10(max) - Math.Log10(min)))
+            : (Math.Clamp(value, min, max) - min) / (max - min);
+        double Y(double value) => chart.ValueReversed
+            ? plotTop + (Fraction(value) * (plotBottom - plotTop))
+            : plotBottom - (Fraction(value) * (plotBottom - plotTop));
 
         if (titleWidth > 0)
             parts.Add(Label(Pad, plotTop, line, chart.ValueAxisTitle!, size, TextAlign.Center) with { Height = plotBottom - plotTop, Angle = 90 });
@@ -231,7 +242,10 @@ internal static class ChartLayout
         if (chart.Interlaced)
         {
             for (int t = 0; t + 1 < ticks.Count; t += 2)
-                parts.Add(new PrintedRectangle(plotLeft, Y(ticks[t + 1]), plotRight - plotLeft, Y(ticks[t]) - Y(ticks[t + 1])) { Fill = "#F4F5F7", IsDecoration = true });
+            {
+                double a = Y(ticks[t]), b = Y(ticks[t + 1]);
+                parts.Add(new PrintedRectangle(plotLeft, Math.Min(a, b), plotRight - plotLeft, Math.Abs(a - b)) { Fill = "#F4F5F7", IsDecoration = true });
+            }
         }
 
         foreach (double tick in ticks)
@@ -242,7 +256,7 @@ internal static class ChartLayout
             parts.Add(Label(Pad + titleWidth, y - (line / 2), labelWidth - 3, format(tick, valueFormat), size, TextAlign.Right));
         }
 
-        double zero = log ? plotBottom : Y(Math.Clamp(0, min, max));
+        double zero = log ? Y(min) : Y(Math.Clamp(0, min, max));
         parts.Add(new PrintedLine(plotLeft, zero, plotRight - plotLeft, 0) { Color = AxisColor, Thickness = 0.75, IsDecoration = true });
 
         double slot = (plotRight - plotLeft) / n;
@@ -263,7 +277,7 @@ internal static class ChartLayout
                         continue;
                     double x = plotLeft + (c * slot) + ((slot - group) / 2) + (stacked ? 0 : s * bar);
                     (double low, double high) = stacked ? stack[s][c]!.Value : (Math.Min(0, value), Math.Max(0, value));
-                    double barTop = Y(high), barBottom = Y(low);
+                    double barTop = Math.Min(Y(high), Y(low)), barBottom = Math.Max(Y(high), Y(low)); // ters eksende de üst < alt
                     parts.Add(new PrintedRectangle(x, barTop, Math.Max(0.5, bar - 0.5), Math.Max(0.1, barBottom - barTop)) { Fill = series[s].Color, IsDecoration = true });
                     if (chart.ShowValues)
                     {
@@ -402,7 +416,11 @@ internal static class ChartLayout
         double plotBottom = bottom - line - 2 - valueTitle;
         if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
             return;
-        double X(double value) => plotLeft + ((Math.Clamp(value, min, max) - min) / (max - min) * (plotRight - plotLeft));
+        double X(double value)
+        {
+            double fraction = (Math.Clamp(value, min, max) - min) / (max - min);
+            return chart.ValueReversed ? plotRight - (fraction * (plotRight - plotLeft)) : plotLeft + (fraction * (plotRight - plotLeft));
+        }
 
         if (valueTitle > 0)
             parts.Add(Label(plotLeft, plotBottom + line + 2, plotRight - plotLeft, chart.ValueAxisTitle!, size, TextAlign.Center));
@@ -431,7 +449,7 @@ internal static class ChartLayout
                     continue;
                 double y = plotTop + (c * slot) + ((slot - group) / 2) + (stacked ? 0 : s * bar);
                 (double low, double high) = stacked ? stack[s][c]!.Value : (Math.Min(0, value), Math.Max(0, value));
-                double left = X(low), right = X(high);
+                double left = Math.Min(X(low), X(high)), right = Math.Max(X(low), X(high));
                 parts.Add(new PrintedRectangle(left, y, Math.Max(0.1, right - left), Math.Max(0.5, bar - 0.5)) { Fill = series[s].Color, IsDecoration = true });
                 if (chart.ShowValues)
                 {
@@ -440,6 +458,124 @@ internal static class ChartLayout
                 }
             }
         }
+    }
+
+    // ---------------------------------------------------------------- saçılım ve kabarcık
+
+    /// <summary>
+    /// Sayısal X ekseni (kategori değerleri), Y değer ekseni; noktalar birleştirilmez. Kabarcıkta yarıçap ağırlığın kareköküyle
+    /// orantılı (en büyüğü çizim alanının onda biri). Sayıya çevrilemeyen kategori atlanır.
+    /// </summary>
+    private static void Scatter(
+        List<PrintedElement> parts, ChartItem chart, IReadOnlyList<string> categories, IReadOnlyList<Series> series, IReadOnlyList<double?>? arguments,
+        double width, double top, double bottom, double size, Func<double, string, string> format)
+    {
+        double line = size * TextLayout.LineFactor;
+        int n = categories.Count;
+        double?[] xs = Enumerable.Range(0, n).Select(c => arguments is not null && c < arguments.Count ? arguments[c] : c).ToArray();
+        double[] known = xs.OfType<double>().ToArray();
+        if (known.Length == 0)
+        {
+            parts.Add(Label(0, ((top + bottom) / 2) - (line / 2), width, chart.EmptyText ?? ReportText.Get("Veri yok"), size, TextAlign.Center, color: AxisColor));
+            return;
+        }
+
+        (double min, double max, double step) = Axis(chart, series, n);
+        double xLow = known.Min(), xHigh = known.Max();
+        if (xHigh - xLow < 1e-9)
+        {
+            xLow -= 1;
+            xHigh += 1;
+        }
+
+        double xStep = NiceStep((xHigh - xLow) / 5);
+        xLow = Math.Floor(xLow / xStep) * xStep;
+        xHigh = Math.Ceiling(xHigh / xStep) * xStep;
+        string valueFormat = chart.Format ?? AutoFormat(step);
+        string argumentFormat = AutoFormat(xStep);
+        List<double> ticks = Ticks(min, max, step);
+        double labelWidth = ticks.Max(t => TextLayout.Width(format(t, valueFormat), false, size)) + 3;
+        double titleWidth = string.IsNullOrWhiteSpace(chart.ValueAxisTitle) ? 0 : line + 2;
+        double categoryTitle = string.IsNullOrWhiteSpace(chart.CategoryAxisTitle) ? 0 : line + 1;
+
+        double plotLeft = Pad + titleWidth + labelWidth;
+        double plotRight = width - Pad - 6;
+        double plotTop = top + (line / 2);
+        double plotBottom = bottom - line - 2 - categoryTitle;
+        if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
+            return;
+        double Y(double value)
+        {
+            double fraction = (Math.Clamp(value, min, max) - min) / (max - min);
+            return chart.ValueReversed ? plotTop + (fraction * (plotBottom - plotTop)) : plotBottom - (fraction * (plotBottom - plotTop));
+        }
+
+        double X(double value)
+        {
+            double fraction = (Math.Clamp(value, xLow, xHigh) - xLow) / (xHigh - xLow);
+            return chart.CategoryReversed ? plotRight - (fraction * (plotRight - plotLeft)) : plotLeft + (fraction * (plotRight - plotLeft));
+        }
+
+        if (titleWidth > 0)
+            parts.Add(Label(Pad, plotTop, line, chart.ValueAxisTitle!, size, TextAlign.Center) with { Height = plotBottom - plotTop, Angle = 90 });
+        if (categoryTitle > 0)
+            parts.Add(Label(plotLeft, plotBottom + line + 2, plotRight - plotLeft, chart.CategoryAxisTitle!, size, TextAlign.Center));
+        if (chart.Interlaced)
+        {
+            for (int t = 0; t + 1 < ticks.Count; t += 2)
+            {
+                double a = Y(ticks[t]), b = Y(ticks[t + 1]);
+                parts.Add(new PrintedRectangle(plotLeft, Math.Min(a, b), plotRight - plotLeft, Math.Abs(a - b)) { Fill = "#F4F5F7", IsDecoration = true });
+            }
+        }
+
+        foreach (double tick in ticks)
+        {
+            double y = Y(tick);
+            if (chart.ShowGridLines)
+                parts.Add(new PrintedLine(plotLeft, y, plotRight - plotLeft, 0) { Color = GridColor, Thickness = 0.5, IsDecoration = true });
+            parts.Add(Label(Pad + titleWidth, y - (line / 2), labelWidth - 3, format(tick, valueFormat), size, TextAlign.Right));
+        }
+
+        foreach (double tick in Ticks(xLow, xHigh, xStep))
+        {
+            double x = X(tick);
+            if (chart.ShowGridLines)
+                parts.Add(new PrintedLine(x, plotTop, 0, plotBottom - plotTop) { Color = GridColor, Thickness = 0.5, IsDecoration = true });
+            parts.Add(Label(x - 25, plotBottom + 2, 50, format(tick, argumentFormat), size, TextAlign.Center));
+        }
+
+        parts.Add(new PrintedLine(plotLeft, plotBottom, plotRight - plotLeft, 0) { Color = AxisColor, Thickness = 0.75, IsDecoration = true });
+        parts.Add(new PrintedLine(plotLeft, plotTop, 0, plotBottom - plotTop) { Color = AxisColor, Thickness = 0.75, IsDecoration = true });
+
+        bool bubble = chart.Kind == ChartKind.Bubble;
+        double heaviest = bubble ? series.SelectMany(s => s.Weights ?? []).Where(w => w > 0).Select(w => w!.Value).DefaultIfEmpty(1).Max() : 1;
+        double largest = Math.Min(plotRight - plotLeft, plotBottom - plotTop) / 10;
+        for (int s = 0; s < series.Count; s++)
+        {
+            for (int c = 0; c < n; c++)
+            {
+                if (series[s].Values[c] is not { } value || xs[c] is not { } argument)
+                    continue;
+                double x = X(argument), y = Y(value);
+                if (bubble)
+                {
+                    double weight = series[s].Weights is { } w && c < w.Length && w[c] is > 0 ? w[c]!.Value : 0;
+                    double radius = Math.Max(1.5, largest * Math.Sqrt(weight / heaviest));
+                    var circle = Enumerable.Range(0, 24).Select(k => new PrintedPoint(x + (radius * Math.Cos(k * Math.PI / 12)), y + (radius * Math.Sin(k * Math.PI / 12)))).ToList();
+                    parts.Add(Path(circle, closed: true, fill: Tint(series[s].Color), stroke: series[s].Color, 0.75));
+                }
+                else
+                {
+                    parts.Add(new PrintedRectangle(x - 2, y - 2, 4, 4) { Fill = series[s].Color, IsDecoration = true });
+                }
+
+                if (chart.ShowValues)
+                    parts.Add(Label(x - 30, y - line - 2, 60, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Center));
+            }
+        }
+
+        ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
     }
 
     // ---------------------------------------------------------------- pasta ve halka
