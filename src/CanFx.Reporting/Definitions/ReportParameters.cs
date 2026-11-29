@@ -27,6 +27,12 @@ namespace CanFx.Reporting;
 /// <param name="Type">Değer tipi.</param>
 public sealed record ReportParameter(string Name, ReportDataType Type)
 {
+    /// <summary>
+    /// Sayı parametresinin türü (DevExpress'teki Int32 / Decimal / Float): <see cref="ReportNumberKind.Integer"/> küsuratlı
+    /// değeri kabul etmez; görüntüleyici adımı buna göre seçer. Boş: ondalık.
+    /// </summary>
+    public ReportNumberKind? NumberKind { get; init; }
+
     public const int DefaultMaxValues = 1_000;
 
     public string? Caption { get; init; }
@@ -277,8 +283,8 @@ internal static class ReportParameterResolver
         {
             ReportDataType.Number => value switch
             {
-                decimal d => d,
-                string s when decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal d) => d,
+                decimal d => Whole(parameter, d),
+                string s when decimal.TryParse(s, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal d) => Whole(parameter, d),
                 _ => null,
             },
             ReportDataType.Date => ReportValue.ToDate(value),
@@ -295,6 +301,12 @@ internal static class ReportParameterResolver
         return converted ?? throw new ReportDefinitionException(
             ReportText.Format("'{0}' parametresi: '{1}' {2} değil.", parameter.DisplayName, ReportValue.ToText(value, CultureInfo.InvariantCulture), TypeName(parameter.Type)));
     }
+
+    /// <summary>Tam sayı parametresinde küsurat hata; değilse aynısı.</summary>
+    private static decimal Whole(ReportParameter parameter, decimal value) =>
+        parameter.NumberKind != ReportNumberKind.Integer || decimal.Truncate(value) == value
+            ? value
+            : throw new ReportDefinitionException(ReportText.Format("'{0}' parametresi: '{1}' tam sayı değil.", parameter.DisplayName, value.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>Seçenek kaynağıyla denetim: verilen değerlerden kaynakta bulunanlar.</summary>
     public delegate Task<IReadOnlyList<object?>> LookupMatches(
@@ -450,4 +462,13 @@ internal static class ReportParameterResolver
         ReportDataType.Boolean => "true / false",
         _ => ReportText.Get("metin"),
     };
+}
+
+/// <summary>Sayı parametresinin türü.</summary>
+[System.Text.Json.Serialization.JsonConverter(typeof(System.Text.Json.Serialization.JsonStringEnumConverter<ReportNumberKind>))]
+public enum ReportNumberKind
+{
+    Decimal,
+    Integer,
+    Float,
 }

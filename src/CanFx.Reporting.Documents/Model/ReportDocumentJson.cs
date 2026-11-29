@@ -540,6 +540,12 @@ public static class ReportDocumentJson
 
             foreach (string parameter in item.Parameters.Keys.Where(k => !sub.Parameters.Any(p => string.Equals(p.Name, k, StringComparison.OrdinalIgnoreCase))))
                 errors.Add(ReportText.Format("{0}: '{1}' parametresi alt raporda yok.", owner, parameter));
+            // Bağlanmamış zorunlu parametre (boş olamaz, varsayılanı yok): alt rapor her satırda hata verirdi.
+            foreach (ReportParameter required in sub.Parameters.Where(p => !p.AllowNull && p.DefaultValue is null && string.IsNullOrWhiteSpace(p.DefaultExpression) && !p.Range
+                && !item.Parameters.Keys.Any(k => string.Equals(k, p.Name, StringComparison.OrdinalIgnoreCase))))
+            {
+                errors.Add(ReportText.Format("{0}: alt raporun zorunlu '{1}' parametresi bağlanmadı.", owner, required.Name));
+            }
 
             if (sourceFields is null)
                 return; // alanlar bilinmiyor: alt raporun içi çalışırken denetlenir

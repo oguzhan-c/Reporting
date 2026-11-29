@@ -133,6 +133,8 @@ export interface ReportParameterLookup {
 export interface ReportParameter {
   name: string;
   type: ReportDataType;
+  /** Sayı türü: tam sayıda küsurat kabul edilmez (adım 1). */
+  numberKind?: "Decimal" | "Integer" | "Float" | null;
   caption?: string | null;
   description?: string | null;
   multiValue?: boolean;

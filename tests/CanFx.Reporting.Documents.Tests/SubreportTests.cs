@@ -93,6 +93,7 @@ public sealed class SubreportTests
         IReadOnlyList<string> errors = ReportDocumentJson.Validate(OrdersReport(wrongLink), orderFields);
         Assert.Contains(errors, e => e.StartsWith("Detail.Items[1].Parameters[siparis]:", StringComparison.Ordinal));
         Assert.Contains("Detail.Items[1]: 'siparis' parametresi alt raporda yok.", errors);
+        Assert.Contains("Detail.Items[1]: alt raporun zorunlu 'orderId' parametresi bağlanmadı.", errors);
 
         ReportDocument broken = LinesReport();
         broken.Detail = Band(Text("{[nope]}"));

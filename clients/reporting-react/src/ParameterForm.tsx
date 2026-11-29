@@ -284,6 +284,7 @@ function Input({
       className="cr-input"
       disabled={disabled}
       type={parameter.type === "Date" ? "date" : parameter.type === "Number" ? "number" : "text"}
+      step={parameter.type === "Number" ? (parameter.numberKind === "Integer" ? 1 : "any") : undefined}
       value={parameter.type === "Date" ? single.slice(0, 10) : single}
       onChange={(e) => onChange(e.target.value === "" ? undefined : parse(e.target.value))}
     />
