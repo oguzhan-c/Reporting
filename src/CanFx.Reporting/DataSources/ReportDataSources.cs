@@ -125,6 +125,9 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
     private readonly ReportSourceOptions _options;
     private readonly PropertyInfo[] _visible;
 
+    /// <summary>İç içe koleksiyonlar (detay raporunun <c>DataMember</c>'ı) varsa satırların veritabanı izdüşümü; yoksa boş.</summary>
+    private readonly NestedShape? _nested;
+
     public QueryableReportSource(string name, Func<IServiceProvider, IQueryable<T>> query, ReportSourceOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -137,8 +140,13 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             .Where(p => p.GetCustomAttribute<ReportFieldAttribute>()?.Hidden != true)
             .Where(p => !_options.IsHidden(p.Name) && !_options.IsHidden(ReportDataSet.CamelCase(p.Name)))
             .ToArray();
+        _nested = NestedShape.Build(_visible, typeof(T), 0);
         Fields = _visible
-            .Select(p => _options.Describe(ReportDataSet.Describe(p)))
+            .Select((p, i) =>
+            {
+                ReportField field = _options.Describe(ReportDataSet.Describe(p));
+                return _nested?.Children[i] is { } child ? field with { Items = child.Fields } : field;
+            })
             .ToArray();
         Caption = _options.Caption ?? typeof(T).GetCustomAttribute<ReportSourceAttribute>()?.Caption ?? name;
         if (_options.Metrics.FirstOrDefault(m => Fields.Any(f => string.Equals(f.Name, m.Name, StringComparison.OrdinalIgnoreCase))) is { } clash)
@@ -209,16 +217,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         {
             // filtreler bellekte uygulanır
         }
-        var rows2 = new List<object?[]>();
-        Func<T, object?[]> read = Reader();
-        var dictionary = new ColumnDictionary(_visible.Length);
-        await foreach (T item in Enumerate(filtered, cancellationToken).ConfigureAwait(false))
-        {
-            if (rows2.Count >= _options.MaxRows)
-                throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
-            rows2.Add(dictionary.Encode(read(item)));
-        }
-
+        List<object?[]> rows2 = await ReadAsync(filtered, cancellationToken).ConfigureAwait(false);
         return engine.Run(definition, new ReportDataSet(Fields, rows2)) with { ModeReason = reason };
     }
 
@@ -237,18 +236,38 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             // filtreler bellekte uygulanır
         }
 
-        var rows = new List<object?[]>();
-        Func<T, object?[]> read = Reader();
-        var dictionary = new ColumnDictionary(_visible.Length);
-        await foreach (T item in Enumerate(query, cancellationToken).ConfigureAwait(false))
-        {
-            if (rows.Count >= _options.MaxRows)
-                throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
-            rows.Add(dictionary.Encode(read(item)));
-        }
+        List<object?[]> rows = await ReadAsync(query, cancellationToken).ConfigureAwait(false);
 
         // Filtreler bellekte yeniden uygulanır (veritabanında uygulananlar için zararsız), hesaplanmış alanlar eklenir.
         return engine.Filter(definition, new ReportDataSet(Fields, rows));
+    }
+
+    /// <summary>
+    /// Satırları okur. İç içe koleksiyon varsa tek sorguda izdüşüm (<c>Select(x =&gt; new object[] { x.A, x.Lines.Select(l =&gt; ...).ToList() })</c>):
+    /// EF Core alt koleksiyonları birleştirmeyle getirir (<c>Include</c> gerekmez); satırda <see cref="ReportDataSet"/> olur.
+    /// </summary>
+    private async Task<List<object?[]>> ReadAsync(IQueryable<T> query, CancellationToken cancellationToken)
+    {
+        var rows = new List<object?[]>();
+        var dictionary = new ColumnDictionary(_visible.Length);
+        void Add(object?[] row)
+        {
+            if (rows.Count >= _options.MaxRows)
+                throw new ReportDefinitionException(ReportText.Format("Rapor {0:N0} satırdan fazlasını okuyor: filtreyi daralt.", _options.MaxRows));
+            rows.Add(dictionary.Encode(row));
+        }
+
+        if (_nested is { } shape)
+        {
+            await foreach (object?[] projected in Enumerate(query.Select(shape.Projection<T>(guardNulls: query is EnumerableQuery)), cancellationToken).ConfigureAwait(false))
+                Add(shape.Materialize(projected));
+            return rows;
+        }
+
+        Func<T, object?[]> read = Reader();
+        await foreach (T item in Enumerate(query, cancellationToken).ConfigureAwait(false))
+            Add(read(item));
+        return rows;
     }
 
     private static bool IsTranslationFailure(Exception ex) =>
@@ -277,6 +296,92 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                 cancellationToken.ThrowIfCancellationRequested();
                 yield return item;
             }
+        }
+    }
+
+    // ================================================================ iç içe koleksiyonlar
+
+    /// <summary>
+    /// Satır tipinin izdüşüm şekli: özellikler ve iç içe koleksiyonların öğe şekilleri (en çok 3 düzey). Koleksiyonu olmayan
+    /// tipte <see cref="Build"/> boş döner (varlık doğrudan okunur).
+    /// </summary>
+    private sealed class NestedShape
+    {
+        private NestedShape(Type type, PropertyInfo[] properties, NestedShape?[] children)
+        {
+            Type = type;
+            Properties = properties;
+            Children = children;
+            Fields = properties.Select((p, i) => children[i] is { } child ? ReportDataSet.Describe(p) with { Items = child.Fields } : ReportDataSet.Describe(p)).ToArray();
+        }
+
+        public Type Type { get; }
+
+        public PropertyInfo[] Properties { get; }
+
+        public NestedShape?[] Children { get; }
+
+        public ReportField[] Fields { get; }
+
+        /// <summary>Kökte koleksiyon yoksa boş; iç düzeylerde her zaman şekil.</summary>
+        public static NestedShape? Build(PropertyInfo[] properties, Type type, int depth)
+        {
+            NestedShape?[] children = properties.Select(p => depth < 3 && ElementType(p.PropertyType, type) is { } element ? Of(element, depth + 1) : null).ToArray();
+            return depth == 0 && children.All(c => c is null) ? null : new NestedShape(type, properties, children);
+        }
+
+        private static NestedShape Of(Type type, int depth) => Build(
+            type.GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                .Where(p => p.CanRead && p.GetIndexParameters().Length == 0 && p.GetCustomAttribute<ReportFieldAttribute>()?.Hidden != true)
+                .ToArray(),
+            type,
+            depth)!;
+
+        /// <summary>Nesne koleksiyonunun öğe tipi (metin, bayt dizisi ve aynı tip değil); değilse boş.</summary>
+        private static Type? ElementType(Type type, Type owner)
+        {
+            if (type == typeof(string) || type == typeof(byte[]))
+                return null;
+            Type? element = type.IsArray
+                ? type.GetElementType()
+                : type.GetInterfaces().Append(type).FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>))?.GetGenericArguments()[0];
+            return element is { IsClass: true } && element != typeof(string) && element != owner ? element : null;
+        }
+
+        /// <param name="guardNulls">Bellekteki sorguda boş koleksiyon denetimi (EF Core'da koleksiyon null olmaz; denetim çevrilmez).</param>
+        public Expression<Func<TRow, object?[]>> Projection<TRow>(bool guardNulls)
+        {
+            ParameterExpression row = Expression.Parameter(typeof(TRow), "row");
+            return Expression.Lambda<Func<TRow, object?[]>>(Body(row, guardNulls), row);
+        }
+
+        /// <summary><c>new object[] { (object)x.A, x.Lines == null ? null : x.Lines.Select(l =&gt; new object[] {...}).ToList() }</c></summary>
+        private NewArrayExpression Body(Expression instance, bool guardNulls) => Expression.NewArrayInit(
+            typeof(object),
+            Properties.Select((p, i) =>
+            {
+                Expression value = Expression.Property(instance, p);
+                if (Children[i] is not { } child)
+                    return Expression.Convert(value, typeof(object));
+                ParameterExpression item = Expression.Parameter(child.Type, "item");
+                Expression select = Expression.Call(typeof(Enumerable), nameof(Enumerable.Select), [child.Type, typeof(object[])],
+                    Expression.Convert(value, typeof(IEnumerable<>).MakeGenericType(child.Type)), Expression.Lambda(child.Body(item, guardNulls), item));
+                Expression list = Expression.Convert(Expression.Call(typeof(Enumerable), nameof(Enumerable.ToList), [typeof(object[])], select), typeof(object));
+                return guardNulls ? Expression.Condition(Expression.Equal(value, Expression.Constant(null, p.PropertyType)), Expression.Constant(null), list) : list;
+            }));
+
+        /// <summary>İzdüşüm satırı: koleksiyon değerleri <see cref="ReportDataSet"/> (boşsa satırsız).</summary>
+        public object?[] Materialize(object?[] row)
+        {
+            for (int i = 0; i < Children.Length && i < row.Length; i++)
+            {
+                if (Children[i] is not { } child)
+                    continue;
+                object?[][] items = row[i] is IEnumerable<object?[]> list ? list.Select(child.Materialize).ToArray() : [];
+                row[i] = new ReportDataSet(child.Fields, items);
+            }
+
+            return row;
         }
     }
 
