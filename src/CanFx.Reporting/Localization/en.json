@@ -488,5 +488,17 @@
   "Değişen parametre verilmedi.": "The changed parameter is missing.",
   "'{0}' raporu kendinden türüyor (kalıtım döngüsü).": "The report '{0}' inherits from itself (inheritance cycle).",
   "Rapor kalıtımı çok derin (sınır {0}).": "Report inheritance is too deep (limit {0}).",
-  "'{0}' temel raporu yok.": "The base report '{0}' does not exist."
+  "'{0}' temel raporu yok.": "The base report '{0}' does not exist.",
+  "Dosya PDF değil.": "The file is not a PDF.",
+  "PDF bozuk: startxref yok.": "The PDF is damaged: startxref is missing.",
+  "Şifreli PDF içe aktarılamaz.": "Encrypted PDFs cannot be imported.",
+  "Desteklenmeyen PDF filtresi: {0}": "Unsupported PDF filter: {0}",
+  "PDF bozuk: çapraz başvuru zinciri çok uzun.": "The PDF is damaged: the cross-reference chain is too long.",
+  "PDF bozuk: çapraz başvuru bulunamadı.": "The PDF is damaged: the cross-reference was not found.",
+  "PDF bozuk: dizi kapanmadı.": "The PDF is damaged: an array is not closed.",
+  "PDF bozuk: sözlük anahtarı ad değil.": "The PDF is damaged: a dictionary key is not a name.",
+  "PDF bozuk: '{0}' bekleniyordu.": "The PDF is damaged: '{0}' was expected.",
+  "PDF sayfası {0}": "PDF page {0}",
+  "{0}: PDF kaynağı (Source ya da Data) gerekli.": "{0}: a PDF source (Source or Data) is required.",
+  "{0}: '{1}' sayfa listesi değil (ör. 1,3-5).": "{0}: '{1}' is not a page list (e.g. 1,3-5)."
 }

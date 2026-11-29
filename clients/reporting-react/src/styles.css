@@ -949,3 +949,13 @@ textarea.cr-input {
   border-color: #2563eb;
   background: rgba(37, 99, 235, 0.08);
 }
+
+/* PDF içeriği (görüntüleyicide yer tutucu; sayfa PDF çıktısında) */
+.cr-doc-pdf {
+  border: 1px dashed #bbb;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #888;
+  font-size: 9pt;
+}

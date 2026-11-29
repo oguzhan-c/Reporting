@@ -713,6 +713,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(CharacterCombItem), "comb")]
 [JsonDerivedType(typeof(TableOfContentsItem), "toc")]
 [JsonDerivedType(typeof(RichTextItem), "richtext")]
+[JsonDerivedType(typeof(PdfContentItem), "pdf")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -1694,6 +1695,28 @@ public sealed record ImageItem : ReportItem
     public TextAlign Align { get; init; } = TextAlign.Center;
 
     public VerticalAlign VerticalAlign { get; init; } = VerticalAlign.Middle;
+}
+
+/// <summary>
+/// PDF içeriği (DevExpress'teki XRPdfContent): başka bir PDF'in sayfaları rapora eklenir (sözleşme ekleri, faturalar).
+/// PDF çıktısında sayfalar vektörel (form nesnesi olarak) basılır; diğer çıktılarda yer tutucu kutu. Şifreli PDF desteklenmez.
+/// </summary>
+public sealed record PdfContentItem : ReportItem
+{
+    /// <summary>İfade: <c>byte[]</c> alanı (<c>[ek]</c>), base64 / <c>data:</c> metni ya da raporun adlı kaynağı (<see cref="ReportDocument.Images"/>).</summary>
+    public string? Source { get; init; }
+
+    /// <summary>Sabit PDF: base64, <c>data:application/pdf;base64,…</c> ya da raporun adlı kaynağı.</summary>
+    public string? Data { get; init; }
+
+    /// <summary>Alınacak sayfalar (<c>1,3-5</c>); boşsa hepsi.</summary>
+    public string? PageRange { get; init; }
+
+    /// <summary>
+    /// Her kaynak sayfası ayrı rapor sayfasında, öğenin kutusunda (varsayılan: evet; kutuyu gövde boyunda çizin).
+    /// Kapalıysa yalnızca ilk sayfa öğenin kutusuna sığdırılır.
+    /// </summary>
+    public bool GenerateOwnPages { get; init; } = true;
 }
 
 /// <summary>Grafik türü.</summary>

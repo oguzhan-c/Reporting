@@ -1388,6 +1388,12 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
         </div>
       );
     }
+    case "pdf":
+      return (
+        <div className="cr-doc-shape cr-doc-pdf" style={box}>
+          <span>PDF {element.pageIndex + 1}</span>
+        </div>
+      );
     case "path": {
       if (element.points.length < 2) return null;
       const d = element.points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x} ${p.y}`).join(" ") + (element.closed ? " Z" : "");

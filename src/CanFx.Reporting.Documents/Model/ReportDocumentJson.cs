@@ -374,6 +374,16 @@ public static class ReportDocumentJson
                         errors.Add(ReportText.Format("{0}: görüntü tanınmadı (PNG, JPEG, GIF ya da BMP; base64, data: metni ya da raporun görüntüsünün adı).", owner));
                 }
 
+                if (item is PdfContentItem pdf)
+                {
+                    if (!string.IsNullOrWhiteSpace(pdf.Source))
+                        Check($"{owner}.Source", pdf.Source, scope.Full);
+                    else if (string.IsNullOrWhiteSpace(pdf.Data))
+                        errors.Add(ReportText.Format("{0}: PDF kaynağı (Source ya da Data) gerekli.", owner));
+                    if (!PageRanges.IsValid(pdf.PageRange))
+                        errors.Add(ReportText.Format("{0}: '{1}' sayfa listesi değil (ör. 1,3-5).", $"{owner}.PageRange", pdf.PageRange));
+                }
+
                 if (item is ChartItem chart)
                 {
                     if (!string.IsNullOrWhiteSpace(chart.Category))

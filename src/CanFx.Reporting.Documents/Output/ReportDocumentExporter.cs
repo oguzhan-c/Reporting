@@ -243,6 +243,11 @@ public static class ReportDocumentExporter
                 html.Append("/></svg>");
                 break;
 
+            case PrintedPdfPage pdfPage:
+                html.Append("<div style=\"").Append(box).Append(";border:1px dashed #bbb;display:flex;align-items:center;justify-content:center;color:#888;font:9pt Helvetica,Arial,sans-serif\">")
+                    .Append(WebUtility.HtmlEncode(ReportText.Format("PDF sayfası {0}", pdfPage.PageIndex + 1))).Append("</div>");
+                break;
+
             case PrintedImage picture when picture.Data.Length > 0:
                 html.Append("<div style=\"").Append(box).Append("\"><img alt=\"").Append(WebUtility.HtmlEncode(picture.Alt ?? string.Empty)).Append("\" src=\"data:").Append(WebUtility.HtmlEncode(picture.ContentType)).Append(";base64,")
                     .Append(Convert.ToBase64String(picture.Data))
@@ -346,6 +351,7 @@ public static class ReportDocumentExporter
         ArgumentNullException.ThrowIfNull(document);
         var embedded = new PdfFonts(fonts ?? ReportFontCollection.None);
         var images = new PdfImages();
+        var imports = new PdfImporter();
         var pages = new List<string>(document.Pages.Count);
         var links = new List<List<PdfLink>>(document.Pages.Count);
 
@@ -398,7 +404,7 @@ public static class ReportDocumentExporter
                         marked.Add((tag, element.Alt ?? (element is PrintedText t ? null : string.Empty)));
                 }
 
-                PdfElement(content, element, document.PageHeight, embedded, images);
+                PdfElement(content, element, document.PageHeight, embedded, images, imports);
                 if (tagged)
                     content.Append("EMC\n");
                 if (element.Link is not { Length: > 0 } link || link.StartsWith("report:", StringComparison.Ordinal) || IsViewerOnly(link))
@@ -445,7 +451,7 @@ public static class ReportDocumentExporter
 
         return PdfFile(
             pages, links, document.Bookmarks, number => index.GetValueOrDefault(number), document.PageWidth, document.PageHeight,
-            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options, tagged ? structure : null, document.Culture, fields);
+            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options, tagged ? structure : null, document.Culture, fields, imports);
     }
 
     /// <summary>Form alanı (AcroForms): metin ya da onay kutusu; konum PDF koordinatında.</summary>
@@ -463,7 +469,7 @@ public static class ReportDocumentExporter
         public int Objects => Field.Kind == PrintedFieldKind.CheckBox ? 3 : 1;
     }
 
-    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
+    private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images, PdfImporter imports)
     {
         // PDF'te başlangıç sol alt köşe: y = sayfa yüksekliği - üstten uzaklık.
         double Flip(double y) => pageHeight - y;
@@ -498,6 +504,30 @@ public static class ReportDocumentExporter
                 if (stroked)
                     Stroke(pdf, path.Stroke!, path.StrokeWidth, path.Dash);
                 pdf.Append(d).Append(filled && stroked ? "B" : filled ? "f" : "S").Append(" Q\n");
+                break;
+            }
+
+            case PrintedPdfPage pdfPage when pdfPage.Data.Length > 0:
+            {
+                // Başka PDF'in sayfası: form nesnesi, kutuya oranı korunarak ortalanır.
+                (string Resource, double[] Box)? form;
+                try
+                {
+                    form = imports.Register(pdfPage.Data, pdfPage.PageIndex);
+                }
+                catch (Exception e) when (e is InvalidDataException or InvalidCastException or IndexOutOfRangeException or ArgumentException or KeyNotFoundException)
+                {
+                    form = null;
+                }
+
+                if (form is not { } found)
+                    break;
+                double sourceWidth = Math.Max(1, found.Box[2] - found.Box[0]), sourceHeight = Math.Max(1, found.Box[3] - found.Box[1]);
+                double zoom = Math.Min(pdfPage.Width / sourceWidth, pdfPage.Height / sourceHeight);
+                double drawnWidth = sourceWidth * zoom, drawnHeight = sourceHeight * zoom;
+                double left = pdfPage.X + ((pdfPage.Width - drawnWidth) / 2), bottom = Flip(pdfPage.Y + pdfPage.Height) + ((pdfPage.Height - drawnHeight) / 2);
+                pdf.Append(CultureInfo.InvariantCulture, $"q {N(pdfPage.X)} {N(Flip(pdfPage.Y + pdfPage.Height))} {N(pdfPage.Width)} {N(pdfPage.Height)} re W n ")
+                    .Append(CultureInfo.InvariantCulture, $"{zoom:0.######} 0 0 {zoom:0.######} {N(left - (found.Box[0] * zoom))} {N(bottom - (found.Box[1] * zoom))} cm /{found.Resource} Do Q\n");
                 break;
             }
 
@@ -705,7 +735,7 @@ public static class ReportDocumentExporter
     private static byte[] PdfFile(
         List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, Func<int, int> pageIndex, double width, double height,
         string title, DateTimeOffset created, PdfFonts embedded, PdfImages images, PdfExportOptions options,
-        List<List<(string Tag, string? Alt)>>? structure = null, string? language = null, List<List<PdfField>>? fields = null)
+        List<List<(string Tag, string? Alt)>>? structure = null, string? language = null, List<List<PdfField>>? fields = null, PdfImporter? imports = null)
     {
         // Belge kimliği: içerikten (aynı girdi aynı kimlik); şifreleme anahtarına da girer.
         byte[] id = System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(
@@ -852,6 +882,22 @@ public static class ReportDocumentExporter
 
             xobjects.Append(CultureInfo.InvariantCulture, $"/{image.Resource} {next} 0 R ");
             next += image.Mask is null ? 1 : 2;
+        }
+
+        // İçe aktarılan PDF sayfaları: form nesneleri ve kaynakları en sona (numaraları buradan).
+        if (imports is { IsEmpty: false })
+        {
+            nextObject = imports.Build(nextObject);
+            foreach ((int number, string body, byte[]? data) in imports.Objects)
+            {
+                if (data is null)
+                    Object(number, body);
+                else
+                    Raw(number, data, body);
+            }
+
+            foreach ((string resource, int number) in imports.Forms)
+                xobjects.Append(CultureInfo.InvariantCulture, $"/{resource} {number} 0 R ");
         }
 
         string mediaBox = $"[0 0 {N(width)} {N(height)}]";

@@ -1112,6 +1112,7 @@ public sealed class ReportDocumentEngine
             private readonly ReportExpression? _indicator; // Sparkline / Gauge: değer
             private readonly ReportExpression? _target; // Gauge: hedef
             private readonly ReportExpression? _imageSource; // Image: satıra göre görüntü
+            private readonly ReportExpression? _pdfSource; // PdfContent: satıra göre PDF
             private readonly ReportImageData? _image; // Image: sabit görüntü
             private readonly ReportStyle? _odd; // bandın tek / çift satır biçimleri
             private readonly ReportStyle? _even;
@@ -1196,6 +1197,9 @@ public sealed class ReportDocumentEngine
                     else
                         _image = ReportImage.Load(picture.Data, run._document.Images);
                 }
+
+                if (item is PdfContentItem { Source: { Length: > 0 } pdfSource })
+                    _pdfSource = ReportExpression.Parse(pdfSource, run._scope.Full);
                 if (item is TableItem table)
                 {
                     _cells = table.Rows.Select(r => r.Cells.Select(c => TextTemplate.Parse(c.Text, run._scope.Full)).ToArray()).ToArray();
@@ -1342,6 +1346,8 @@ public sealed class ReportDocumentEngine
                         return Chart(chart, context.Rows ?? _run._data.Rows, context);
                     case ImageItem picture:
                         return Image(picture, row, context);
+                    case PdfContentItem pdf:
+                        return PdfContent(pdf, row, context);
                     case CheckBoxItem box:
                         return CheckBox(box, row, context);
                     case BarcodeItem code:
@@ -1781,6 +1787,56 @@ public sealed class ReportDocumentEngine
             /// Görüntü: kaynağı çözülür, yerleşime (<see cref="ImageSizing"/>) ve hizaya göre çizim dikdörtgeni hesaplanır.
             /// Görüntü yoksa ya da tanınmıyorsa boş kutu.
             /// </summary>
+            /// <summary>
+            /// PDF içeriği: seçilen her kaynak sayfası öğenin kutusunda, aralarında sayfa sonu (ayrı rapor sayfaları); ya da
+            /// yalnızca ilk sayfa kutuda. Okunamayan PDF boş kutu.
+            /// </summary>
+            private ItemLayout PdfContent(PdfContentItem item, object?[] row, ReportEvaluationContext context)
+            {
+                byte[]? data = ReportImage.Bytes(_pdfSource is null ? item.Data : _pdfSource.Evaluate(row, context), _run._document.Images);
+                List<(int Index, double Width, double Height)> pages = [];
+                if (data is not null)
+                {
+                    try
+                    {
+                        var reader = new PdfDocumentReader(data);
+                        for (int i = 0; i < reader.Pages.Count; i++)
+                        {
+                            if (string.IsNullOrWhiteSpace(item.PageRange) || PageRanges.Contains(item.PageRange, i + 1))
+                            {
+                                double[] box = reader.Pages[i].Box;
+                                pages.Add((i, Math.Abs(box[2] - box[0]), Math.Abs(box[3] - box[1])));
+                            }
+                        }
+                    }
+                    catch (Exception e) when (e is InvalidDataException or InvalidCastException or IndexOutOfRangeException or ArgumentException or KeyNotFoundException)
+                    {
+                        pages.Clear(); // okunamadı: boş kutu
+                    }
+                }
+
+                if (pages.Count == 0)
+                    return new ItemLayout(new PrintedRectangle(X, Y, Width, DesignHeight) { BorderColor = "#BBBBBB", BorderWidth = 0.5, IsDecoration = true }, null, DesignHeight);
+                if (!item.GenerateOwnPages)
+                    pages = [pages[0]];
+
+                var parts = new List<PrintedElement>();
+                for (int p = 0; p < pages.Count; p++)
+                {
+                    if (p > 0)
+                        parts.Add(new PrintedPageBreak(0, p * DesignHeight, Width, 0));
+                    parts.Add(new PrintedPdfPage(0, p * DesignHeight, Width, DesignHeight)
+                    {
+                        Data = data!,
+                        PageIndex = pages[p].Index,
+                        PageWidth = pages[p].Width,
+                        PageHeight = pages[p].Height,
+                    });
+                }
+
+                return new ItemLayout(null, parts, pages.Count * DesignHeight);
+            }
+
             private ItemLayout Image(ImageItem picture, object?[] row, ReportEvaluationContext context)
             {
                 ReportImageData? image = _imageSource is null ? _image : ReportImage.Load(_imageSource.Evaluate(row, context), _run._document.Images);

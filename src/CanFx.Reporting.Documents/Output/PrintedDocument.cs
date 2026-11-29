@@ -174,6 +174,7 @@ public sealed record PrintedMargins(double Left, double Top, double Right, doubl
 [JsonDerivedType(typeof(PrintedRectangle), "rectangle")]
 [JsonDerivedType(typeof(PrintedPath), "path")]
 [JsonDerivedType(typeof(PrintedImage), "image")]
+[JsonDerivedType(typeof(PrintedPdfPage), "pdf")]
 public abstract record PrintedElement(double X, double Y, double Width, double Height)
 {
     /// <summary>
@@ -321,6 +322,24 @@ public sealed record PrintedPath(double X, double Y, double Width, double Height
     public double StrokeWidth { get; init; } = 1;
 
     public LineDash Dash { get; init; }
+}
+
+/// <summary>
+/// Başka bir PDF'in sayfası (<see cref="PdfContentItem"/>): kutuya oranı korunarak sığdırılır. PDF'te form nesnesi, diğer
+/// çıktılarda yer tutucu.
+/// </summary>
+public sealed record PrintedPdfPage(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
+{
+    /// <summary>Kaynak PDF (JSON'da base64).</summary>
+    public byte[] Data { get; init; } = [];
+
+    /// <summary>Kaynak sayfanın sırası (0'dan).</summary>
+    public int PageIndex { get; init; }
+
+    /// <summary>Kaynak sayfanın ölçüsü (pt).</summary>
+    public double PageWidth { get; init; }
+
+    public double PageHeight { get; init; }
 }
 
 /// <summary>Sayfa sonu işareti (<see cref="PageBreakItem"/>): yalnızca motorun içinde; çıktıya yazılmaz.</summary>

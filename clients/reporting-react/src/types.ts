@@ -507,7 +507,15 @@ export interface PrintedImageElement extends PrintedBox {
   imageHeight: number;
 }
 
-export type PrintedElement = PrintedTextElement | PrintedLineElement | PrintedRectangleElement | PrintedPathElement | PrintedImageElement;
+/** Başka bir PDF'in sayfası (rapordaki PDF içeriği): görüntüleyicide yer tutucu, PDF çıktısında sayfanın kendisi. */
+export interface PrintedPdfPageElement extends PrintedBox {
+  type: "pdf";
+  pageIndex: number;
+  pageWidth: number;
+  pageHeight: number;
+}
+
+export type PrintedElement = PrintedTextElement | PrintedLineElement | PrintedRectangleElement | PrintedPathElement | PrintedImageElement | PrintedPdfPageElement;
 
 export interface PrintedPage {
   number: number;

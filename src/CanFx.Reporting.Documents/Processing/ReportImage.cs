@@ -34,6 +34,15 @@ internal static class ReportImage
         return bytes is null ? null : Identify(bytes);
     }
 
+    /// <summary>İfade sonucunun ya da sabit verinin baytları (görüntü olması gerekmez: PDF içeriği).</summary>
+    public static byte[]? Bytes(object? value, IReadOnlyDictionary<string, string>? images) => value switch
+    {
+        byte[] b => b,
+        ReadOnlyMemory<byte> m => m.ToArray(),
+        string text => FromText(text, images, depth: 0),
+        _ => null,
+    };
+
     private static byte[]? FromText(string text, IReadOnlyDictionary<string, string>? images, int depth)
     {
         text = text.Trim();
