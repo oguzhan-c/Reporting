@@ -16,17 +16,110 @@ public static class ReportDocumentSpreadsheet
     /// <summary>Excel (Office Open XML) dosyası; tek sayfa (sayfa adı başlıktan).</summary>
     /// <param name="document">Belge.</param>
     /// <param name="sheetName">Sayfa adı (boşsa başlık).</param>
-    public static byte[] ToXlsx(PrintedDocument document, string? sheetName = null)
+    /// <param name="options">Belge sayfası başına çalışma sayfası, köprüler, ızgara çizgileri.</param>
+    public static byte[] ToXlsx(PrintedDocument document, string? sheetName = null, XlsxExportOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(document);
-        DocumentGrid grid = DocumentGrid.From(document);
         CultureInfo culture = CultureOf(document);
         var styles = new Styles();
+        string name = SheetName(sheetName ?? options?.SheetName ?? document.Title);
 
-        string sheet = Xml(w =>
+        // Çalışma sayfaları: tek sayfa ya da belge sayfası başına bir tane ("Ad 1", "Ad 2" …).
+        var sheets = new List<(string Name, DocumentGrid Grid)>();
+        if (options?.SheetPerPage == true && document.Pages.Count > 1)
+        {
+            for (int i = 0; i < document.Pages.Count; i++)
+            {
+                string suffix = " " + (i + 1).ToString(CultureInfo.InvariantCulture);
+                sheets.Add((name[..Math.Min(name.Length, 31 - suffix.Length)] + suffix, DocumentGrid.From(document with { Pages = [document.Pages[i]] })));
+            }
+        }
+        else
+        {
+            sheets.Add((name, DocumentGrid.From(document)));
+        }
+
+        bool links = options?.ExportHyperlinks != false;
+        bool gridLines = options?.ShowGridLines != false;
+        var sheetXml = new List<(string Xml, List<string> Links)>();
+        foreach ((_, DocumentGrid sheetGrid) in sheets)
+        {
+            var hyperlinks = new List<string>();
+            sheetXml.Add((Sheet(sheetGrid, culture, styles, gridLines, links ? hyperlinks : null), hyperlinks));
+        }
+
+        using var stream = new MemoryStream();
+        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            var types = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>""");
+            var workbookRels = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+            for (int i = 1; i <= sheets.Count; i++)
+            {
+                types.Append(CultureInfo.InvariantCulture, $"""<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>""");
+                workbookRels.Append(CultureInfo.InvariantCulture, $"""<Relationship Id="rId{i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet{i}.xml"/>""");
+            }
+
+            types.Append("""<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
+            workbookRels.Append(CultureInfo.InvariantCulture, $"""<Relationship Id="rId{sheets.Count + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
+            Add(zip, "[Content_Types].xml", types.ToString());
+            Add(zip, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
+            Add(zip, "xl/_rels/workbook.xml.rels", workbookRels.ToString());
+            Add(zip, "xl/workbook.xml", Xml(w =>
+            {
+                w.WriteStartElement("workbook", Main);
+                w.WriteAttributeString("xmlns", "r", null, Relationships);
+                w.WriteStartElement("sheets", Main);
+                for (int i = 0; i < sheets.Count; i++)
+                {
+                    w.WriteStartElement("sheet", Main);
+                    w.WriteAttributeString("name", sheets[i].Name);
+                    w.WriteAttributeString("sheetId", (i + 1).ToString(CultureInfo.InvariantCulture));
+                    w.WriteAttributeString("id", Relationships, $"rId{i + 1}");
+                    w.WriteEndElement();
+                }
+
+                w.WriteEndElement();
+                w.WriteEndElement();
+            }));
+            for (int i = 0; i < sheets.Count; i++)
+            {
+                Add(zip, $"xl/worksheets/sheet{i + 1}.xml", sheetXml[i].Xml);
+                if (sheetXml[i].Links.Count > 0)
+                {
+                    var rels = new StringBuilder("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""");
+                    for (int l = 0; l < sheetXml[i].Links.Count; l++)
+                    {
+                        rels.Append(CultureInfo.InvariantCulture, $"""<Relationship Id="rIdLink{l + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="{System.Net.WebUtility.HtmlEncode(sheetXml[i].Links[l])}" TargetMode="External"/>""");
+                    }
+
+                    Add(zip, $"xl/worksheets/_rels/sheet{i + 1}.xml.rels", rels.Append("</Relationships>").ToString());
+                }
+            }
+
+            Add(zip, "xl/styles.xml", styles.Xml());
+        }
+
+        return stream.ToArray();
+    }
+
+    /// <summary>Çalışma sayfası XML'i; <paramref name="hyperlinks"/> verilirse dış bağlantılı hücreler köprü olur (adresler listeye eklenir).</summary>
+    private static string Sheet(DocumentGrid grid, CultureInfo culture, Styles styles, bool gridLines, List<string>? hyperlinks)
+    {
+        var linkCells = new List<(string Reference, int Index)>();
+        return Xml(w =>
         {
             w.WriteStartElement("worksheet", Main);
             w.WriteAttributeString("xmlns", "r", null, Relationships);
+            if (!gridLines)
+            {
+                w.WriteStartElement("sheetViews", Main);
+                w.WriteStartElement("sheetView", Main);
+                w.WriteAttributeString("showGridLines", "0");
+                w.WriteAttributeString("workbookViewId", "0");
+                w.WriteEndElement();
+                w.WriteEndElement();
+            }
+
             if (grid.ColumnCount > 0)
             {
                 w.WriteStartElement("cols", Main);
@@ -58,6 +151,12 @@ public static class ReportDocumentSpreadsheet
                 {
                     string reference = Reference(r, cell.Column);
                     string text = DocumentGrid.Text(cell);
+                    if (hyperlinks is not null && cell.Source.Link is { Length: > 0 } link && !link.StartsWith('#') && !ReportDocumentExporter.IsViewerOnly(link) && !link.StartsWith("report:", StringComparison.Ordinal))
+                    {
+                        hyperlinks.Add(link);
+                        linkCells.Add((reference, hyperlinks.Count));
+                    }
+
                     bool number = DocumentGrid.TryNumber(text, culture, out decimal value, out int decimals, out bool percent);
                     int style = styles.Index(cell.Source, number ? (decimals, percent) : null);
                     w.WriteStartElement("c", Main);
@@ -109,33 +208,22 @@ public static class ReportDocumentSpreadsheet
                 w.WriteEndElement();
             }
 
+            if (linkCells.Count > 0)
+            {
+                w.WriteStartElement("hyperlinks", Main);
+                foreach ((string reference, int index) in linkCells)
+                {
+                    w.WriteStartElement("hyperlink", Main);
+                    w.WriteAttributeString("ref", reference);
+                    w.WriteAttributeString("id", Relationships, $"rIdLink{index}");
+                    w.WriteEndElement();
+                }
+
+                w.WriteEndElement();
+            }
+
             w.WriteEndElement();
         });
-
-        using var stream = new MemoryStream();
-        using (var zip = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
-        {
-            Add(zip, "[Content_Types].xml", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>""");
-            Add(zip, "_rels/.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>""");
-            Add(zip, "xl/_rels/workbook.xml.rels", """<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>""");
-            Add(zip, "xl/workbook.xml", Xml(w =>
-            {
-                w.WriteStartElement("workbook", Main);
-                w.WriteAttributeString("xmlns", "r", null, Relationships);
-                w.WriteStartElement("sheets", Main);
-                w.WriteStartElement("sheet", Main);
-                w.WriteAttributeString("name", SheetName(sheetName ?? document.Title));
-                w.WriteAttributeString("sheetId", "1");
-                w.WriteAttributeString("id", Relationships, "rId1");
-                w.WriteEndElement();
-                w.WriteEndElement();
-                w.WriteEndElement();
-            }));
-            Add(zip, "xl/worksheets/sheet1.xml", sheet);
-            Add(zip, "xl/styles.xml", styles.Xml());
-        }
-
-        return stream.ToArray();
     }
 
     /// <summary>

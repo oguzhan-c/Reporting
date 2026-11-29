@@ -36,7 +36,13 @@ public sealed record ReportExportOptions
             Separator = over.Csv.Separator ?? Csv?.Separator,
             IncludeBom = over.Csv.IncludeBom ?? Csv?.IncludeBom,
         },
-        Xlsx = over.Xlsx is null ? Xlsx : new XlsxExportOptions { SheetName = over.Xlsx.SheetName ?? Xlsx?.SheetName },
+        Xlsx = over.Xlsx is null ? Xlsx : new XlsxExportOptions
+        {
+            SheetName = over.Xlsx.SheetName ?? Xlsx?.SheetName,
+            SheetPerPage = over.Xlsx.SheetPerPage ?? Xlsx?.SheetPerPage,
+            ExportHyperlinks = over.Xlsx.ExportHyperlinks ?? Xlsx?.ExportHyperlinks,
+            ShowGridLines = over.Xlsx.ShowGridLines ?? Xlsx?.ShowGridLines,
+        },
     };
 
     /// <summary>Hatalar (doğrulama için).</summary>
@@ -143,6 +149,15 @@ public sealed record XlsxExportOptions
 {
     /// <summary>Sayfa adı (boşsa raporun başlığı; 31 karakter).</summary>
     public string? SheetName { get; init; }
+
+    /// <summary>Her belge sayfası ayrı çalışma sayfası ("Ad 1", "Ad 2" …); boş/false tek sayfa.</summary>
+    public bool? SheetPerPage { get; init; }
+
+    /// <summary>Dış bağlantılar (http, mailto …) hücre köprüsü olur; boş varsayılan açık.</summary>
+    public bool? ExportHyperlinks { get; init; }
+
+    /// <summary>Excel ızgara çizgileri görünür; boş varsayılan açık, false gizler.</summary>
+    public bool? ShowGridLines { get; init; }
 }
 
 /// <summary>Sayfa listesi: <c>1,3-5</c>, <c>4-</c> (4'ten sona).</summary>

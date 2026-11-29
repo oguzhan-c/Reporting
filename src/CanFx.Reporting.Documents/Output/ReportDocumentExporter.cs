@@ -37,7 +37,7 @@ public static class ReportDocumentExporter
         {
             ReportDocumentFormat.Pdf => ToPdf(pages, created, fonts, effective.Pdf),
             ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html)),
-            ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName),
+            ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName, effective.Xlsx),
             ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
             ReportDocumentFormat.Docx => ReportDocumentWord.ToDocx(pages, effective.Pdf?.Author),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),

@@ -352,7 +352,7 @@ export interface ReportExportOptions {
   } | null;
   html?: { showDocumentMap?: boolean | null; embedFonts?: boolean | null } | null;
   csv?: { separator?: string | null; includeBom?: boolean | null } | null;
-  xlsx?: { sheetName?: string | null } | null;
+  xlsx?: { sheetName?: string | null; sheetPerPage?: boolean | null; exportHyperlinks?: boolean | null; showGridLines?: boolean | null } | null;
 }
 
 export type PrintedTextAlign = "Left" | "Center" | "Right";
