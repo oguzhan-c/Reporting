@@ -101,7 +101,7 @@ public static class ReportDocumentExporter
 
         foreach (PrintedPage page in document.Pages)
         {
-            html.Append(CultureInfo.InvariantCulture, $"<div class=\"cfx-page\" id=\"cfx-p{page.Number}\" data-page=\"{page.Number}\" style=\"width:{N(document.PageWidth)}pt;height:{N(document.PageHeight)}pt\">");
+            html.Append(CultureInfo.InvariantCulture, $"<div class=\"cfx-page\" id=\"cfx-p{page.Number}\" data-page=\"{page.Number}\"{(document.RightToLeft ? " dir=\"rtl\"" : string.Empty)} style=\"width:{N(document.PageWidth)}pt;height:{N(document.PageHeight)}pt\">");
             foreach ((PrintedBookmark mark, int index) in marks.Where(m => m.Mark.Page == page.Number))
                 html.Append(CultureInfo.InvariantCulture, $"<span id=\"cfx-b{index}\" style=\"left:0;top:{N(mark.Y)}pt\"></span>");
             foreach (PrintedElement element in page.Elements)
@@ -510,7 +510,8 @@ public static class ReportDocumentExporter
 
         for (int i = 0; i < text.Lines.Count; i++)
         {
-            string content = embedded is null ? PdfFont.Prepare(text.Lines[i]) : text.Lines[i];
+            string line = BidiText.Visual(text.Lines[i]);
+            string content = embedded is null ? PdfFont.Prepare(line) : line;
             double width = embedded?.Face.Width(content, text.FontSize) ?? PdfFont.Width(content, text.Bold, text.FontSize);
             double x = text.Align switch
             {

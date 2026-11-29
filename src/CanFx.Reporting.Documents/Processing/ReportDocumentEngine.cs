@@ -177,15 +177,39 @@ public sealed class ReportDocumentEngine
             foreach (Instance instance in instances)
                 paginator.Add(instance);
             List<PrintedPage> pages = paginator.Finish(rows);
+            bool rightToLeft = _depth == 0 && (_document.RightToLeft ?? _culture.TextInfo.IsRightToLeft);
+            if (rightToLeft)
+                pages = pages.ConvertAll(p => p with { Elements = p.Elements.Select(e => Mirrored(e, _pageWidth)).ToList() });
 
             return new PrintedDocument(_pageWidth, _pageHeight, pages)
             {
+                RightToLeft = rightToLeft,
                 Title = _document.Title,
                 Culture = _culture.Name,
                 Parameters = _values,
                 RowCount = rows.Count,
                 Bookmarks = BookmarkTree(pages),
                 ExportOptions = _document.ExportOptions,
+            };
+        }
+
+        /// <summary>Sağdan sola düzen: öğe sayfa genişliğinde yatay aynalanır (metin ve görüntü içeriği çevrilmez).</summary>
+        private static PrintedElement Mirrored(PrintedElement element, double pageWidth)
+        {
+            double x = pageWidth - element.X - element.Width;
+            return element switch
+            {
+                PrintedText text => text with
+                {
+                    X = x,
+                    Align = text.Align switch { TextAlign.Left => TextAlign.Right, TextAlign.Right => TextAlign.Left, _ => text.Align },
+                    BorderLeft = text.BorderRight,
+                    BorderRight = text.BorderLeft,
+                },
+                PrintedLine line => line with { X = pageWidth - line.X, Width = -line.Width },
+                PrintedPath path => path with { X = x, Points = path.Points.Select(p => new PrintedPoint(path.Width - p.X, p.Y)).ToList() },
+                PrintedImage image => image with { X = x, ImageX = image.Width - image.ImageX - image.ImageWidth },
+                _ => element with { X = x },
             };
         }
 

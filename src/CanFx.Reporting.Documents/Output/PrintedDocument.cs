@@ -23,6 +23,10 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
     /// <summary>Veriden kaç satır basıldı.</summary>
     public int RowCount { get; init; }
 
+    /// <summary>Sağdan sola düzen (<see cref="ReportDocument.RightToLeft"/>): konumlar aynalanmış; HTML'de <c>dir="rtl"</c>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool RightToLeft { get; init; }
+
     /// <summary>Belge haritası: yer imleri (<see cref="ReportItem.Bookmark"/>), iç içe.</summary>
     public IReadOnlyList<PrintedBookmark> Bookmarks { get; init; } = [];
 

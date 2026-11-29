@@ -655,6 +655,7 @@ export function DocumentViewer({
                 matcher={matcher}
                 onLink={followLink}
                 label={labels.pageNumber(p.number, pageCount)}
+                rtl={printed.rightToLeft}
               />
             ))}
           </div>
@@ -709,6 +710,7 @@ function PageView({
   onLink,
   label,
   gap = GAP,
+  rtl,
 }: {
   page: PrintedPage;
   width: number;
@@ -721,6 +723,8 @@ function PageView({
   /** Ekran okuyucu için sayfa adı; yoksa sayfa süs sayılır. */
   label?: string;
   gap?: number;
+  /** Sağdan sola belge: metin yönü (konumlar zaten aynalı). */
+  rtl?: boolean;
 }) {
   const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: gap };
   const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
@@ -734,7 +738,7 @@ function PageView({
       aria-hidden={label ? undefined : true}
     >
       {render && (
-        <div className="cr-doc-sheet" style={inner}>
+        <div className="cr-doc-sheet" style={inner} dir={rtl ? "rtl" : undefined}>
           {page.elements.map((element, i) => (
             <Element key={i} element={element} highlight={matcher !== null && element.type === "text" && matcher(element)} />
           ))}

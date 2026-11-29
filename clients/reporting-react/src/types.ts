@@ -454,6 +454,8 @@ export interface PrintedDocument {
   culture?: string | null;
   parameters?: Record<string, unknown> | null;
   rowCount: number;
+  /** Sağdan sola düzen: konumlar sunucuda aynalanmış; metin dir="rtl" ile. */
+  rightToLeft?: boolean;
   /** Belge haritası (yer imleri, iç içe). */
   bookmarks?: PrintedBookmark[];
 }

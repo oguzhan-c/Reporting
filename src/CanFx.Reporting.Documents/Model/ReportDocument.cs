@@ -35,6 +35,13 @@ public sealed class ReportDocument
     public string? Culture { get; set; }
 
     /// <summary>
+    /// Sağdan sola düzen (DevExpress'teki RightToLeft + RightToLeftLayout): öğelerin konumu sayfada yatay aynalanır, sola
+    /// hizalı metin sağa (ve tersi), sol / sağ kenarlıklar yer değiştirir. Boşsa kültürden (<c>ar-SA</c>, <c>he-IL</c> evet).
+    /// PDF'te sağdan sola yazı görsel sıraya çevrilir; Arapça harf birleştirme yapılmaz.
+    /// </summary>
+    public bool? RightToLeft { get; set; }
+
+    /// <summary>
     /// Çeviriler: dil (<c>en</c>, <c>de-DE</c>) → (rapordaki metin → çeviri). Bkz. <see cref="ReportDocumentLocalization"/>.
     /// </summary>
     public Dictionary<string, Dictionary<string, string>> Translations { get; set; } = new(StringComparer.OrdinalIgnoreCase);
