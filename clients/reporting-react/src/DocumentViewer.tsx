@@ -43,11 +43,18 @@ export interface DocumentViewerProps {
   parametersPanel?: "auto" | "hidden";
   /** Belge haritası (yer imleri) başta açık mı; varsayılan: yer imi varsa açık. */
   showDocumentMap?: boolean;
+  /** Küçük resimler paneli başta açık mı (varsayılan: kapalı; belge haritasıyla aynı yan panelde sekme). */
+  showThumbnails?: boolean;
+  /** Sayfa düzeni: "single" alt alta tek sütun, "facing" yan yana iki sayfa. Varsayılan "single". */
+  pageLayout?: "single" | "facing";
+  /** Tema: "auto" uygulamanın .dark sınıfına ya da sistem ayarına uyar; "light" / "dark" zorlar. Kâğıt her zaman beyaz. */
+  theme?: "auto" | "light" | "dark";
   className?: string;
 }
 
 const PT_TO_PX = 96 / 72;
 const GAP = 16; // sayfalar arası (px)
+const THUMB_WIDTH = 120; // küçük resim genişliği (px)
 const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 
 /**
@@ -67,6 +74,9 @@ export function DocumentViewer({
   onDrillThrough,
   parametersPanel = "auto",
   showDocumentMap,
+  showThumbnails,
+  pageLayout = "single",
+  theme = "auto",
   className,
 }: DocumentViewerProps) {
   const labels = useMemo(() => ({ ...turkishViewerLabels, ...overrides }), [overrides]);
@@ -85,7 +95,11 @@ export function DocumentViewer({
   const [query, setQuery] = useState("");
   const [matchCase, setMatchCase] = useState(false);
   const [wholeWord, setWholeWord] = useState(false);
-  const [mapOpen, setMapOpen] = useState<boolean | null>(showDocumentMap ?? null);
+  // Yan panel: belge haritası ya da küçük resimler; undefined = yer imi varsa harita.
+  const [side, setSide] = useState<"map" | "pages" | null | undefined>(showThumbnails ? "pages" : showDocumentMap === false ? null : showDocumentMap ? "map" : undefined);
+  const [columns, setColumns] = useState<1 | 2>(pageLayout === "facing" ? 2 : 1);
+  const searchInput = useRef<HTMLInputElement | null>(null);
+  const thumbs = useRef<HTMLElement | null>(null);
   // Ayrıntı raporundan geri dönüş: açılmadan önceki rapor, değerler ve etkileşim.
   const [history, setHistory] = useState<{ name: string; values: ReportParameterValues; interaction: { sort: string | null; toggled: string[] } }[]>([]);
   const [exporting, setExporting] = useState<ReportDocumentFormat | null>(null);
@@ -201,32 +215,38 @@ export function DocumentViewer({
   const scale = useMemo(() => {
     if (typeof zoom === "number") return zoom;
     if (!printed || width <= 0) return 1;
-    const byWidth = (width - 2 * GAP) / (printed.pageWidth * PT_TO_PX);
+    const byWidth = (width - 2 * GAP - (columns - 1) * GAP) / (columns * printed.pageWidth * PT_TO_PX);
     const byHeight = viewHeight > 0 ? (viewHeight - 2 * GAP) / (printed.pageHeight * PT_TO_PX) : byWidth;
     return Math.max(0.25, Math.min(3, zoom === "page" ? Math.min(byWidth, byHeight) : byWidth));
-  }, [zoom, printed, width, viewHeight]);
+  }, [zoom, printed, width, viewHeight, columns]);
 
   const pageHeightPx = printed ? printed.pageHeight * PT_TO_PX * scale : 0;
   const pageCount = printed?.pages.length ?? 0;
+  // Satır başı: iki sayfa düzeninde her satırda iki sayfa (sayfa i, satır i / sütun).
+  const rowTop = (index: number) => Math.floor(index / columns) * (pageHeightPx + GAP);
 
   const onScroll = () => {
     const element = scroller.current;
     if (!element || pageHeightPx <= 0) return;
-    const index = Math.floor((element.scrollTop + element.clientHeight / 3) / (pageHeightPx + GAP));
-    setPage(Math.max(0, Math.min(pageCount - 1, index)));
+    const row = Math.floor((element.scrollTop + element.clientHeight / 3) / (pageHeightPx + GAP));
+    setPage((current) => {
+      const next = Math.max(0, Math.min(pageCount - 1, row * columns));
+      // Aynı satırdaki sayfa seçiliyse korunur (iki sayfa düzeninde sağdaki sayfa).
+      return Math.floor(current / columns) === row ? current : next;
+    });
   };
 
   const goTo = (index: number) => {
     const target = Math.max(0, Math.min(pageCount - 1, index));
     setPage(target);
-    scroller.current?.scrollTo({ top: target * (pageHeightPx + GAP), behavior: "smooth" });
+    scroller.current?.scrollTo({ top: rowTop(target), behavior: "smooth" });
   };
 
   // Bağlantılar: #çapa aynı belgede atlar, report: ayrıntı raporunu açar (dış adresler <a> ile kendiliğinden).
   const scrollToPoint = (index: number, y: number) => {
     const target = Math.max(0, Math.min(pageCount - 1, index));
     setPage(target);
-    scroller.current?.scrollTo({ top: target * (pageHeightPx + GAP) + y * PT_TO_PX * scale, behavior: "smooth" });
+    scroller.current?.scrollTo({ top: rowTop(target) + y * PT_TO_PX * scale, behavior: "smooth" });
   };
 
   const followLink = (link: string) => {
@@ -269,18 +289,21 @@ export function DocumentViewer({
     if (next) setZoom(next);
   };
 
-  // Klavye: PageUp / PageDown / Home / End sayfalar arasında; Ctrl + "+" / "-" / "0" yakınlaştırma.
+  // Klavye: PageUp / PageDown / Home / End sayfalar arasında (iki sayfa düzeninde Sol / Sağ ok da); Ctrl + "+" / "-" / "0"
+  // yakınlaştırma; Ctrl + F aramaya geçer.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey) {
       if (e.key === "+" || e.key === "=") zoomStep(1);
       else if (e.key === "-") zoomStep(-1);
       else if (e.key === "0") setZoom(1);
+      else if (e.key === "f" || e.key === "F") searchInput.current?.focus();
       else return;
       e.preventDefault();
       return;
     }
-    if (e.key === "PageDown") goTo(page + 1);
-    else if (e.key === "PageUp") goTo(page - 1);
+    const horizontal = columns > 1 && (scroller.current?.scrollWidth ?? 0) <= (scroller.current?.clientWidth ?? 0);
+    if (e.key === "PageDown" || (horizontal && e.key === "ArrowRight")) goTo(page + 1);
+    else if (e.key === "PageUp" || (horizontal && e.key === "ArrowLeft")) goTo(page - 1);
     else if (e.key === "Home") goTo(0);
     else if (e.key === "End") goTo(pageCount - 1);
     else return;
@@ -372,14 +395,21 @@ export function DocumentViewer({
   };
 
   const hasMap = (printed?.bookmarks?.length ?? 0) > 0;
-  const mapVisible = hasMap && (mapOpen ?? true);
+  const panel = side === undefined ? (hasMap ? "map" : null) : side === "map" && !hasMap ? null : side;
+  const mapVisible = panel === "map";
+
+  // Küçük resimlerde geçerli sayfa görünür tutulur.
+  useEffect(() => {
+    if (panel !== "pages") return;
+    thumbs.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
+  }, [panel, page]);
   const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html, Docx: labels.word };
   const languages = info?.languages ?? [];
   const missing = info ? missingParameters(info.parameters, values) : [];
 
   return (
-    <div className={["cr-viewer", className].filter(Boolean).join(" ")}>
-      <div className="cr-toolbar cr-viewer-toolbar">
+    <div className={["cr-viewer", theme !== "auto" && `cr-theme-${theme}`, className].filter(Boolean).join(" ")}>
+      <div className="cr-toolbar cr-viewer-toolbar" role="toolbar" aria-label={labels.toolbar}>
         {!report && (
           <label className="cr-inline">
             <span className="cr-label">{labels.report}</span>
@@ -418,10 +448,10 @@ export function DocumentViewer({
         )}
 
         <div className="cr-toolbar-group">
-          <button type="button" className="cr-icon" title={labels.first} disabled={page <= 0} onClick={() => goTo(0)}>
+          <button type="button" className="cr-icon" title={labels.first} aria-label={labels.first} disabled={page <= 0} onClick={() => goTo(0)}>
             ⏮
           </button>
-          <button type="button" className="cr-icon" title={labels.previous} disabled={page <= 0} onClick={() => goTo(page - 1)}>
+          <button type="button" className="cr-icon" title={labels.previous} aria-label={labels.previous} disabled={page <= 0} onClick={() => goTo(page - 1)}>
             ◀
           </button>
           <span className="cr-small cr-page-info">
@@ -437,16 +467,16 @@ export function DocumentViewer({
             />{" "}
             {labels.of} {pageCount}
           </span>
-          <button type="button" className="cr-icon" title={labels.next} disabled={page >= pageCount - 1} onClick={() => goTo(page + 1)}>
+          <button type="button" className="cr-icon" title={labels.next} aria-label={labels.next} disabled={page >= pageCount - 1} onClick={() => goTo(page + 1)}>
             ▶
           </button>
-          <button type="button" className="cr-icon" title={labels.last} disabled={page >= pageCount - 1} onClick={() => goTo(pageCount - 1)}>
+          <button type="button" className="cr-icon" title={labels.last} aria-label={labels.last} disabled={page >= pageCount - 1} onClick={() => goTo(pageCount - 1)}>
             ⏭
           </button>
         </div>
 
         <div className="cr-toolbar-group">
-          <button type="button" className="cr-icon" title={labels.zoomOut} onClick={() => zoomStep(-1)}>
+          <button type="button" className="cr-icon" title={labels.zoomOut} aria-label={labels.zoomOut} onClick={() => zoomStep(-1)}>
             −
           </button>
           <select
@@ -463,7 +493,7 @@ export function DocumentViewer({
             ))}
             {typeof zoom === "number" && !ZOOMS.includes(zoom) && <option value={String(zoom)}>{Math.round(zoom * 100)}%</option>}
           </select>
-          <button type="button" className="cr-icon" title={labels.zoomIn} onClick={() => zoomStep(1)}>
+          <button type="button" className="cr-icon" title={labels.zoomIn} aria-label={labels.zoomIn} onClick={() => zoomStep(1)}>
             +
           </button>
           <button type="button" className={"cr-button" + (zoom === "fit" ? " cr-primary" : "")} onClick={() => setZoom("fit")}>
@@ -475,21 +505,35 @@ export function DocumentViewer({
           <button type="button" className="cr-button" onClick={() => setZoom(1)}>
             {labels.actualSize}
           </button>
+          <button
+            type="button"
+            className={"cr-button" + (columns === 2 ? " cr-primary" : "")}
+            aria-pressed={columns === 2}
+            title={columns === 2 ? labels.singlePage : labels.facingPages}
+            onClick={() => {
+              setColumns(columns === 2 ? 1 : 2);
+              requestAnimationFrame(() => scroller.current?.scrollTo({ top: Math.floor(page / (columns === 2 ? 1 : 2)) * (pageHeightPx + GAP) }));
+            }}
+          >
+            {labels.facingPages}
+          </button>
         </div>
 
         <div className="cr-toolbar-group">
           <input
             className="cr-input cr-search"
             type="search"
+            ref={searchInput}
+            aria-label={labels.search}
             placeholder={labels.search}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && (e.shiftKey ? previousMatch() : nextMatch())}
           />
-          <button type="button" className="cr-icon" title={labels.previousMatch} disabled={matchPages.length === 0} onClick={previousMatch}>
+          <button type="button" className="cr-icon" title={labels.previousMatch} aria-label={labels.previousMatch} disabled={matchPages.length === 0} onClick={previousMatch}>
             ↑
           </button>
-          <button type="button" className="cr-icon" title={labels.nextMatch} disabled={matchPages.length === 0} onClick={nextMatch}>
+          <button type="button" className="cr-icon" title={labels.nextMatch} aria-label={labels.nextMatch} disabled={matchPages.length === 0} onClick={nextMatch}>
             ↓
           </button>
           <label className="cr-inline cr-small" title={labels.matchCase}>
@@ -508,10 +552,19 @@ export function DocumentViewer({
             </button>
           )}
           {hasMap && (
-            <button type="button" className={"cr-button" + (mapVisible ? " cr-primary" : "")} onClick={() => setMapOpen(!mapVisible)}>
+            <button type="button" className={"cr-button" + (mapVisible ? " cr-primary" : "")} aria-pressed={mapVisible} onClick={() => setSide(mapVisible ? null : "map")}>
               {labels.documentMap}
             </button>
           )}
+          <button
+            type="button"
+            className={"cr-button" + (panel === "pages" ? " cr-primary" : "")}
+            aria-pressed={panel === "pages"}
+            disabled={pageCount === 0}
+            onClick={() => setSide(panel === "pages" ? null : "pages")}
+          >
+            {labels.thumbnails}
+          </button>
           <button type="button" className="cr-button" onClick={reset} disabled={running}>
             {labels.reset}
           </button>
@@ -557,23 +610,59 @@ export function DocumentViewer({
           <BookmarkList bookmarks={printed.bookmarks ?? []} onSelect={(b) => scrollToPoint(b.page - 1, b.y)} />
         </nav>
       )}
-      <div className="cr-viewer-pages" ref={scroller} onScroll={onScroll} onKeyDown={onKeyDown} tabIndex={0} aria-busy={running}>
+      {panel === "pages" && printed && printed.pages.length > 0 && (
+        <nav className="cr-doc-map cr-doc-thumbs" aria-label={labels.thumbnails} ref={thumbs}>
+          {printed.pages.map((p, i) => {
+            const thumbScale = THUMB_WIDTH / (printed.pageWidth * PT_TO_PX);
+            return (
+              <button
+                key={p.number}
+                type="button"
+                className="cr-doc-thumb"
+                aria-current={i === page ? "page" : undefined}
+                aria-label={labels.pageNumber(p.number, pageCount)}
+                onClick={() => goTo(i)}
+              >
+                <PageView page={p} width={printed.pageWidth} height={printed.pageHeight} scale={thumbScale} render={Math.abs(i - page) <= 12} matcher={null} gap={0} />
+                <span className="cr-small">{p.number}</span>
+              </button>
+            );
+          })}
+        </nav>
+      )}
+      <div
+        className="cr-viewer-pages"
+        ref={scroller}
+        onScroll={onScroll}
+        onKeyDown={onKeyDown}
+        tabIndex={0}
+        role="document"
+        aria-label={labels.pages}
+        aria-busy={running}
+      >
         {!printed && !running && <div className="cr-muted cr-viewer-empty">{labels.empty}</div>}
         {printed && printed.pages.length === 0 && <div className="cr-muted cr-viewer-empty">{labels.noPages}</div>}
-        {printed &&
-          printed.pages.map((p, i) => (
-            <PageView
-              key={p.number}
-              page={p}
-              width={printed.pageWidth}
-              height={printed.pageHeight}
-              scale={scale}
-              render={Math.abs(i - page) <= 2}
-              matcher={matcher}
-              onLink={followLink}
-            />
-          ))}
+        {printed && printed.pages.length > 0 && (
+          <div className="cr-doc-grid" style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, columnGap: GAP }}>
+            {printed.pages.map((p, i) => (
+              <PageView
+                key={p.number}
+                page={p}
+                width={printed.pageWidth}
+                height={printed.pageHeight}
+                scale={scale}
+                render={Math.abs(Math.floor(i / columns) - Math.floor(page / columns)) <= 2}
+                matcher={matcher}
+                onLink={followLink}
+                label={labels.pageNumber(p.number, pageCount)}
+              />
+            ))}
+          </div>
+        )}
       </div>
+      </div>
+      <div className="cr-sr-only" aria-live="polite">
+        {printed && pageCount > 0 ? labels.pageNumber(page + 1, pageCount) : ""}
       </div>
       {printed && <div className="cr-status cr-small cr-muted">{labels.rows(printed.rowCount)}</div>}
     </div>
@@ -618,6 +707,8 @@ function PageView({
   render,
   matcher,
   onLink,
+  label,
+  gap = GAP,
 }: {
   page: PrintedPage;
   width: number;
@@ -625,18 +716,29 @@ function PageView({
   scale: number;
   render: boolean;
   matcher: ((element: PrintedTextElement) => boolean) | null;
-  onLink: (link: string) => void;
+  /** Yoksa bağlantılar çizilmez (küçük resim). */
+  onLink?: (link: string) => void;
+  /** Ekran okuyucu için sayfa adı; yoksa sayfa süs sayılır. */
+  label?: string;
+  gap?: number;
 }) {
-  const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: GAP };
+  const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: gap };
   const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
   return (
-    <div className="cr-doc-page" style={outer} data-page={page.number}>
+    <div
+      className="cr-doc-page"
+      style={outer}
+      data-page={page.number}
+      role={label ? "region" : undefined}
+      aria-label={label}
+      aria-hidden={label ? undefined : true}
+    >
       {render && (
         <div className="cr-doc-sheet" style={inner}>
           {page.elements.map((element, i) => (
             <Element key={i} element={element} highlight={matcher !== null && element.type === "text" && matcher(element)} />
           ))}
-          {page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
+          {onLink && page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
         </div>
       )}
     </div>

@@ -633,13 +633,41 @@ textarea.cr-input {
   --cr-match: #fde68a;
 }
 
-:where(.dark) :where(.cr-viewer) {
+:where(.dark) :where(.cr-viewer:not(.cr-theme-light)),
+.cr-viewer.cr-theme-dark {
   --cr-bg: #0f1115;
   --cr-fg: #e6e8eb;
   --cr-muted: #9aa3ad;
   --cr-border: #2a2f37;
   --cr-panel: #151922;
   --cr-desk: #1b1e24;
+  --cr-hover: #232a36;
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :where(:root:not(.light)) :where(.cr-viewer:not(.cr-theme-light)) {
+    --cr-bg: #0f1115;
+    --cr-fg: #e6e8eb;
+    --cr-muted: #9aa3ad;
+    --cr-border: #2a2f37;
+    --cr-panel: #151922;
+    --cr-desk: #1b1e24;
+    --cr-hover: #232a36;
+    color-scheme: dark;
+  }
+}
+
+/* Zorla açık tema: uygulama koyu olsa da. */
+.cr-viewer.cr-theme-light {
+  --cr-bg: #ffffff;
+  --cr-fg: #1f2328;
+  --cr-muted: #6b7280;
+  --cr-border: #e5e7eb;
+  --cr-panel: #f8fafc;
+  --cr-desk: #e9eaee;
+  --cr-hover: #eef2f7;
+  color-scheme: light;
 }
 
 .cr-viewer {
@@ -733,7 +761,50 @@ textarea.cr-input {
   cursor: pointer;
 }
 
-.cr-doc-map-item:hover { background: var(--cr-match, #fff3b0); }
+.cr-doc-map-item:hover { background: var(--cr-hover, #eef2f7); }
+
+.cr-doc-thumbs {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-basis: 160px;
+}
+
+.cr-doc-thumb {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 2px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.cr-doc-thumb:hover { background: var(--cr-hover, #eef2f7); }
+.cr-doc-thumb[aria-current="page"] { border-color: var(--cr-accent); }
+.cr-doc-thumb:focus-visible { outline: 2px solid var(--cr-accent); outline-offset: 1px; }
+.cr-doc-thumb .cr-doc-page { margin: 0; pointer-events: none; }
+
+.cr-doc-grid {
+  display: grid;
+  justify-content: center;
+}
+
+.cr-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
 
 .cr-check-all { font-weight: 600; }
 

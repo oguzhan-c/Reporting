@@ -49,6 +49,14 @@ export interface DocumentViewerLabels {
   nextMatch: string;
   matchCase: string;
   wholeWord: string;
+  /** Küçük resimler paneli. */
+  thumbnails: string;
+  singlePage: string;
+  facingPages: string;
+  /** Araç çubuğu ve sayfa alanı (ekran okuyucu). */
+  toolbar: string;
+  pages: string;
+  pageNumber: (page: number, count: number) => string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -114,6 +122,12 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   nextMatch: "Sonraki sonuç",
   matchCase: "Büyük / küçük harf duyarlı",
   wholeWord: "Tam sözcük",
+  thumbnails: "Küçük resimler",
+  singlePage: "Tek sayfa",
+  facingPages: "İki sayfa",
+  toolbar: "Rapor araçları",
+  pages: "Rapor sayfaları",
+  pageNumber: (page, count) => `Sayfa ${page} / ${count}`,
 };
 
 export const englishViewerLabels: DocumentViewerLabels = {
@@ -179,4 +193,10 @@ export const englishViewerLabels: DocumentViewerLabels = {
   nextMatch: "Next match",
   matchCase: "Match case",
   wholeWord: "Whole word",
+  thumbnails: "Thumbnails",
+  singlePage: "Single page",
+  facingPages: "Two pages",
+  toolbar: "Report tools",
+  pages: "Report pages",
+  pageNumber: (page, count) => `Page ${page} of ${count}`,
 };
