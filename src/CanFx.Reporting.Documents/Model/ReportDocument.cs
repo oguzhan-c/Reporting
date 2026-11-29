@@ -105,6 +105,27 @@ public sealed class ReportDocument
     public ReportBand? NoData { get; set; }
 
     /// <summary>
+    /// Üst kenar boşluğu bandı (DevExpress'teki TopMargin): her sayfada kağıdın üstünden başlayıp üst kenar boşluğunun içinde
+    /// basılır (gövdeyi itmez); tarih, logo, sayfa bilgisi için. Yüksekliği üst kenar boşluğunu aşmamalı.
+    /// </summary>
+    public ReportBand? TopMargin { get; set; }
+
+    /// <summary>Alt kenar boşluğu bandı (DevExpress'teki BottomMargin): her sayfada alt kenar boşluğunun içinde.</summary>
+    public ReportBand? BottomMargin { get; set; }
+
+    /// <summary>
+    /// Dikey bantlar (DevExpress'teki VerticalHeader / VerticalDetail / VerticalTotal): satırlar sütun olur, soldan sağa
+    /// dizilir; sayfa genişliği dolunca başlık sütunu tekrarlanarak alta geçilir. Detay bandının yerine kullanılır.
+    /// </summary>
+    public ReportVerticalBands? VerticalBands { get; set; }
+
+    /// <summary>
+    /// Tasarımcıda gösterilen ölçü birimi (DevExpress'teki ReportUnit). Tanımdaki bütün ölçüler milimetre olarak saklanır;
+    /// tasarımcı değerleri bu birime çevirip gösterir.
+    /// </summary>
+    public ReportUnit Unit { get; set; }
+
+    /// <summary>
     /// Detay raporları (DevExpress'teki DetailReport bandı, master-detail): her detay satırından sonra ilişkili alt
     /// satırlar kendi bantlarıyla basılır ve ana raporla birlikte sayfalanır (alt raporun grup başlıkları yeni sayfada
     /// tekrar basılır). Sırayla basılır.
@@ -187,6 +208,16 @@ public sealed class ReportDocument
             yield return ("PageFooter", PageFooter);
         if (NoData is not null)
             yield return ("NoData", NoData);
+        if (TopMargin is not null)
+            yield return ("TopMargin", TopMargin);
+        if (BottomMargin is not null)
+            yield return ("BottomMargin", BottomMargin);
+        if (VerticalBands?.Header is { } verticalHeader)
+            yield return ("VerticalBands.Header", verticalHeader);
+        if (VerticalBands?.Detail is { } verticalDetail)
+            yield return ("VerticalBands.Detail", verticalDetail);
+        if (VerticalBands?.Total is { } verticalTotal)
+            yield return ("VerticalBands.Total", verticalTotal);
     }
 }
 
@@ -303,6 +334,70 @@ public enum PageOrientation
     Landscape,
 }
 
+/// <summary>Tasarımcıda gösterilen ölçü birimi (tanım her zaman milimetre).</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ReportUnit>))]
+public enum ReportUnit
+{
+    Millimeter,
+    Centimeter,
+    Inch,
+    /// <summary>İnç'in yüzde biri (DevExpress'in varsayılanı).</summary>
+    HundredthsOfAnInch,
+    /// <summary>Milimetrenin onda biri.</summary>
+    TenthsOfAMillimeter,
+    Point,
+    /// <summary>96 nokta / inç.</summary>
+    Pixel,
+}
+
+/// <summary>Birim dönüşümleri (tasarımcı için): tanımdaki milimetre ↔ gösterilen birim.</summary>
+public static class ReportUnits
+{
+    /// <summary>Bir birimin milimetre karşılığı.</summary>
+    public static double Millimeters(ReportUnit unit) => unit switch
+    {
+        ReportUnit.Centimeter => 10,
+        ReportUnit.Inch => 25.4,
+        ReportUnit.HundredthsOfAnInch => 0.254,
+        ReportUnit.TenthsOfAMillimeter => 0.1,
+        ReportUnit.Point => 25.4 / 72,
+        ReportUnit.Pixel => 25.4 / 96,
+        _ => 1,
+    };
+
+    /// <summary>Milimetreyi birime çevirir.</summary>
+    public static double FromMillimeters(double millimeters, ReportUnit unit) => millimeters / Millimeters(unit);
+
+    /// <summary>Birimdeki değeri milimetreye çevirir.</summary>
+    public static double ToMillimeters(double value, ReportUnit unit) => value * Millimeters(unit);
+}
+
+/// <summary>
+/// Dikey bantlar: başlık sütunu (alan adları), her satır için bir sütun, toplam sütunu; genişlikler milimetre.
+/// Öğeler bantların içinde alt alta konur (ör. her alan bir satır).
+/// </summary>
+public sealed record ReportVerticalBands
+{
+    /// <summary>Başlık sütunu (her şeridin solunda tekrarlanır).</summary>
+    public ReportBand? Header { get; init; }
+
+    /// <summary>Satır başına bir sütun.</summary>
+    public ReportBand? Detail { get; init; }
+
+    /// <summary>Son satırdan sonra toplam sütunu (bütün satırların toplamları).</summary>
+    public ReportBand? Total { get; init; }
+
+    public double HeaderWidth { get; init; } = 40;
+
+    public double DetailWidth { get; init; } = 30;
+
+    public double TotalWidth { get; init; } = 30;
+
+    /// <summary>Bandın sütun genişliği (mm); dikey bant değilse <see langword="null"/>.</summary>
+    internal double? WidthOf(ReportBand band) =>
+        ReferenceEquals(band, Header) ? HeaderWidth : ReferenceEquals(band, Detail) ? DetailWidth : ReferenceEquals(band, Total) ? TotalWidth : null;
+}
+
 /// <summary>Sayfa ayarları (milimetre).</summary>
 public sealed record ReportPage
 {
@@ -326,6 +421,15 @@ public sealed record ReportPage
     public double MarginRight { get; init; } = 15;
 
     public double MarginBottom { get; init; } = 15;
+
+    /// <summary>
+    /// Rulo kağıt (DevExpress'teki RollPaper; fiş, termal yazıcı): sayfa yüksekliği içeriğe göre uzar, tek uzun sayfa basılır
+    /// (en çok <see cref="RollPaperMaxLength"/>; aşarsa yeni sayfa). Yükseklik ayarı yok sayılır.
+    /// </summary>
+    public bool RollPaper { get; init; }
+
+    /// <summary>Rulo kağıtta bir sayfanın en büyük uzunluğu (mm; varsayılan 5000).</summary>
+    public double RollPaperMaxLength { get; init; } = 5000;
 
     /// <summary>Kağıdın boyutu (mm), yönlendirme uygulanmış.</summary>
     [JsonIgnore]

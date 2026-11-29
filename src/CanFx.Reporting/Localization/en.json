@@ -475,5 +475,11 @@
   "Dosya TrueType yazı tipi değil.": "The file is not a TrueType font.",
   "Yazı tipi kataloğu kayıtlı değil (AddGoogleFonts).": "The font catalog is not registered (AddGoogleFonts).",
   "Katalog alınamadı": "Catalog unavailable",
-  "'{0}' yazı tipi katalogda yok.": "The font '{0}' is not in the catalog."
+  "'{0}' yazı tipi katalogda yok.": "The font '{0}' is not in the catalog.",
+  "Sayfa: RollPaperMaxLength en az 50 mm olmalı.": "Page: RollPaperMaxLength must be at least 50 mm.",
+  "{0}: yükseklik ({1} mm) kenar boşluğundan ({2} mm) büyük.": "{0}: the height ({1} mm) is larger than the margin ({2} mm).",
+  "VerticalBands: Detail bandıyla birlikte kullanılamaz (dikey detay onun yerine basılır).": "VerticalBands: cannot be used together with the Detail band (the vertical detail is printed instead).",
+  "VerticalBands: Detail bandı gerekli.": "VerticalBands: the Detail band is required.",
+  "VerticalBands: genişlikler pozitif olmalı.": "VerticalBands: widths must be positive.",
+  "VerticalBands: başlık ve bir detay sütunu sayfa genişliğine sığmıyor.": "VerticalBands: the header and one detail column do not fit the page width."
 }

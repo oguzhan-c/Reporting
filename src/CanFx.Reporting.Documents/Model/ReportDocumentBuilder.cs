@@ -120,6 +120,12 @@ public sealed class ReportDocumentBuilder
 
     public ReportDocumentBuilder NoData(Action<ReportBandBuilder> configure) => Band(b => _document.NoData = b, configure);
 
+    /// <summary>Üst kenar boşluğu bandı (her sayfada, üst kenar boşluğunun içinde).</summary>
+    public ReportDocumentBuilder TopMargin(Action<ReportBandBuilder> configure) => Band(b => _document.TopMargin = b, configure);
+
+    /// <summary>Alt kenar boşluğu bandı (her sayfada, alt kenar boşluğunun içinde).</summary>
+    public ReportDocumentBuilder BottomMargin(Action<ReportBandBuilder> configure) => Band(b => _document.BottomMargin = b, configure);
+
     /// <summary>Grup (dıştan içe eklenir): başlık ve altlık bantları.</summary>
     public ReportDocumentBuilder Group(string expression, Action<ReportGroupBuilder>? configure = null, bool descending = false)
     {

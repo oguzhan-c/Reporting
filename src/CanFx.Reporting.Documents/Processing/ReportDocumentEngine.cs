@@ -102,10 +102,15 @@ public sealed class ReportDocumentEngine
 
         // sayfa (pt)
         private readonly double _pageWidth;
-        private readonly double _pageHeight;
+        private double _pageHeight; // rulo kağıtta sayfalama bitince içeriğe göre kısalır
         private readonly double _left;
         private readonly double _top;
-        private readonly double _bottom;
+        private double _bottom;
+        private readonly double _fullPageHeight; // rulo kağıtta her geçiş bu yükseklikle başlar
+        private readonly double _fullBottom;
+
+        /// <summary>Rulo kağıt: sayfa içeriğe göre uzar (yalnızca ana rapor).</summary>
+        private bool RollPaper => _depth == 0 && _document.Page.RollPaper;
 
         public Run(
             ReportDocument document, ReportDataSet data, IReadOnlyDictionary<string, object?> values, ReportEngineOptions options,
@@ -127,10 +132,12 @@ public sealed class ReportDocumentEngine
 
             (double width, double height) = document.Page.PaperMillimeters;
             _pageWidth = TextLayout.Millimeters(width);
-            _pageHeight = TextLayout.Millimeters(height);
+            _pageHeight = TextLayout.Millimeters(depth == 0 && document.Page.RollPaper ? Math.Max(50, document.Page.RollPaperMaxLength) : height);
             _left = TextLayout.Millimeters(document.Page.MarginLeft);
             _top = TextLayout.Millimeters(document.Page.MarginTop);
             _bottom = _pageHeight - TextLayout.Millimeters(document.Page.MarginBottom);
+            _fullPageHeight = _pageHeight;
+            _fullBottom = _bottom;
         }
 
         /// <summary>
@@ -173,6 +180,7 @@ public sealed class ReportDocumentEngine
 
         private PrintedDocument ExecuteOnce()
         {
+            (_pageHeight, _bottom) = (_fullPageHeight, _fullBottom); // rulo kağıt önceki geçişte kısalmış olabilir
             List<object?[]> rows = Sorted();
             _allRows = rows;
             List<Instance> instances = Instances(rows);
@@ -270,8 +278,39 @@ public sealed class ReportDocumentEngine
             Instance? columnRun = null;
             int column = 0;
             double rowHeight = 0;
+            double verticalX = 0, verticalHeight = 0; // dikey bantlar: şeritte soldan sağa
             foreach (Instance instance in Instances(rows))
             {
+                if (instance.Kind is BandKind.VerticalHeader or BandKind.VerticalDetail or BandKind.VerticalTotal or BandKind.VerticalEnd)
+                {
+                    if (instance.Kind == BandKind.VerticalEnd)
+                    {
+                        y += verticalHeight;
+                        (verticalX, verticalHeight) = (0, 0);
+                        continue;
+                    }
+
+                    Measured strip = Measure(instance, new ReportEvaluationContext { TimeProvider = _options.TimeProvider, Rows = instance.Rows });
+                    if (strip.IsHidden)
+                        continue;
+                    double width = instance.Band!.Width ?? ContentWidth;
+                    if (verticalX > 0 && verticalX + width > ContentWidth + 0.01)
+                    {
+                        y += verticalHeight; // alt rapor: yeni şerit (başlık tekrarlanmaz)
+                        (verticalX, verticalHeight) = (0, 0);
+                    }
+
+                    foreach (PrintedElement element in strip.Elements)
+                    {
+                        if (element is not PrintedPageBreak)
+                            parts.Add(element with { X = element.X + verticalX, Y = element.Y + y });
+                    }
+
+                    verticalX += width;
+                    verticalHeight = Math.Max(verticalHeight, strip.Height);
+                    continue;
+                }
+
                 bool columned = instance is { IsDetailRow: true, Band.Columns: > 1 };
                 if (columnRun is not null && (!columned || !ReferenceEquals(columnRun.Band, instance.Band) || !ReferenceEquals(columnRun.Rows, instance.Rows)))
                 {
@@ -553,6 +592,19 @@ public sealed class ReportDocumentEngine
 
         private void Emit(List<Instance> list, List<object?[]> rows, int level, ReportExpression[] groupKeys, string path)
         {
+            if (level == groupKeys.Length && _document.VerticalBands is { Detail: { } verticalDetail } vertical)
+            {
+                // Dikey bantlar: başlık sütunu, satır başına sütun, toplam sütunu (sayfalayıcı soldan sağa dizer).
+                if (vertical.Header is { } verticalHeader)
+                    list.Add(Instance.ForBand(Compiled(verticalHeader), BandKind.VerticalHeader, rows[0], rows));
+                for (int i = 0; i < rows.Count; i++)
+                    list.Add(Instance.ForBand(Compiled(verticalDetail), BandKind.VerticalDetail, rows[i], rows) with { IsDetailRow = true, RowNumber = i + 1 });
+                if (vertical.Total is { } verticalTotal)
+                    list.Add(Instance.ForBand(Compiled(verticalTotal), BandKind.VerticalTotal, rows[^1], rows));
+                list.Add(Instance.ForBand(Compiled(verticalDetail), BandKind.VerticalEnd, rows[^1], rows) with { CountsOnPage = false });
+                return;
+            }
+
             if (level == groupKeys.Length)
             {
                 CompiledBand? band = _document.Detail is { } detail && !Collapsed(detail, level) ? Compiled(detail) : null;
@@ -934,7 +986,8 @@ public sealed class ReportDocumentEngine
                 Owner = run;
                 Height = TextLayout.Millimeters(band.Height);
                 Background = band.Background;
-                bool pageBand = ReferenceEquals(band, run._document.PageHeader) || ReferenceEquals(band, run._document.PageFooter);
+                bool pageBand = ReferenceEquals(band, run._document.PageHeader) || ReferenceEquals(band, run._document.PageFooter)
+                    || ReferenceEquals(band, run._document.TopMargin) || ReferenceEquals(band, run._document.BottomMargin);
                 if (!string.IsNullOrWhiteSpace(band.Visible))
                     Visible = ReportExpression.Parse(band.Visible, pageBand ? run._scope.Full : run._scope.Aggregates);
                 if (band.ColumnCount > 1 && ReferenceEquals(band, run._document.Detail))
@@ -946,6 +999,10 @@ public sealed class ReportDocumentEngine
                     Columns = band.ColumnCount;
                     Width = width;
                     ColumnStep = width + spacing;
+                }
+                else if (run._document.VerticalBands?.WidthOf(band) is { } verticalWidth)
+                {
+                    Width = TextLayout.Millimeters(verticalWidth); // dikey bandın sütunu: arka plan ve kenarlık bu genişlikte
                 }
 
                 Odd = StyleRules.Named(band.OddStyle, run._document.Styles);
@@ -2089,6 +2146,11 @@ public sealed class ReportDocumentEngine
             NoData,
             PageHeader,
             PageFooter,
+            VerticalHeader,
+            VerticalDetail,
+            VerticalTotal,
+            /// <summary>Dikey diziliş biter (basılmaz).</summary>
+            VerticalEnd,
         }
 
         private sealed record Instance
@@ -2222,12 +2284,23 @@ public sealed class ReportDocumentEngine
                     Place(_all[_cursor]);
                 }
 
-                FillEmptySpace(0); // rapor altlığı yoksa sayfa sonuna kadar
+                EndVertical();
+                if (!_run.RollPaper)
+                    FillEmptySpace(0); // rapor altlığı yoksa sayfa sonuna kadar
 
                 // Boş son sayfa (ör. son bantta PageBreakAfter) atılır.
                 if (_pages.Count > 1 && _pages[^1].Bands.Count == 0)
                     _pages.RemoveAt(_pages.Count - 1);
                 progress?.Report(new ReportRenderProgress(_pages.Count, _all.Count, _all.Count) { Pass = _run.Pass });
+
+                // Rulo kağıt: sayfa en uzun içeriğe göre kısalır (altlık ve alt kenar boşluğu bandı içeriğin altına gelir).
+                if (_run.RollPaper)
+                {
+                    double used = _pages.Max(p => p.Y) + _footerReserve;
+                    double marginBottom = TextLayout.Millimeters(_run._document.Page.MarginBottom);
+                    _run._bottom = Math.Min(_run._bottom, used);
+                    _run._pageHeight = _run._bottom + marginBottom;
+                }
 
                 int total = _pages.Count;
                 CrossBands();
@@ -2260,6 +2333,13 @@ public sealed class ReportDocumentEngine
 
             private void Place(Instance instance)
             {
+                if (instance.Kind is BandKind.VerticalHeader or BandKind.VerticalDetail or BandKind.VerticalTotal or BandKind.VerticalEnd)
+                {
+                    PlaceVertical(instance);
+                    return;
+                }
+
+                EndVertical();
                 bool columned = instance is { IsDetailRow: true, Band.Columns: > 1 };
                 if (_columns is not null && (!columned || !ReferenceEquals(_columns.Band, instance.Band) || !ReferenceEquals(_columns.Rows, instance.Rows)))
                     EndColumns();
@@ -2415,6 +2495,96 @@ public sealed class ReportDocumentEngine
                 if (_columns is { } run && ReferenceEquals(run.Page, _page))
                     _page.Y = Math.Max(_page.Y, run.Bottom);
                 _columns = null;
+            }
+
+            private VerticalRun? _vertical;
+
+            /// <summary>
+            /// Dikey bant sütunu: şeridin sağına eklenir; sığmazsa yeni şerit (başlık sütunu tekrarlanır), şerit sayfaya sığmazsa
+            /// yeni sayfa. Sütunlar bölünmez.
+            /// </summary>
+            private void PlaceVertical(Instance instance)
+            {
+                if (instance.Kind == BandKind.VerticalEnd)
+                {
+                    EndVertical();
+                    return;
+                }
+
+                Measured measured = _run.Measure(instance, Context(instance.Rows, 999, 999));
+                if (measured.IsHidden)
+                    return;
+                double width = instance.Band!.Width ?? _run.ContentWidth;
+
+                if (instance.Kind == BandKind.VerticalHeader)
+                {
+                    EndVertical();
+                    _vertical = new VerticalRun(_page, _page.Y) { Header = (instance, measured.Height, width) };
+                    StartStrip(_vertical, measured.Height);
+                    return;
+                }
+
+                VerticalRun run = _vertical ??= new VerticalRun(_page, _page.Y);
+                if (run.X + width > _run.ContentWidth + 0.01 && run.X > run.HeaderWidth + 0.01)
+                {
+                    run.Top += run.Height; // yeni şerit
+                    StartStrip(run, measured.Height);
+                }
+                else if (run.Top + measured.Height > BodyBottom + 0.01 && _page.HasBody && run.X <= run.HeaderWidth + 0.01)
+                {
+                    StartStrip(run, measured.Height);
+                }
+
+                PutAt(instance, run.X, run.Top);
+                run.X += width;
+                run.Height = Math.Max(run.Height, measured.Height);
+                _page.Y = Math.Max(_page.Y, run.Top + run.Height);
+            }
+
+            /// <summary>Yeni şerit: sayfaya sığmıyorsa yeni sayfa; başlık sütunu soluna basılır.</summary>
+            private void StartStrip(VerticalRun run, double height)
+            {
+                double needed = Math.Max(height, run.Header?.Height ?? 0);
+                if (run.Top + needed > BodyBottom + 0.01 && _page.HasBody)
+                {
+                    NewPage();
+                    run.Page = _page;
+                    run.Top = _page.Y;
+                }
+
+                run.X = 0;
+                run.Height = 0;
+                if (run.Header is { } header)
+                {
+                    PutAt(header.Instance, 0, run.Top);
+                    run.X = header.Width;
+                    run.Height = header.Height;
+                    _page.Y = Math.Max(_page.Y, run.Top + header.Height);
+                }
+            }
+
+            /// <summary>Dikey diziliş biter: sonraki bant son şeridin altından başlar.</summary>
+            private void EndVertical()
+            {
+                if (_vertical is { } run && ReferenceEquals(run.Page, _page))
+                    _page.Y = Math.Max(_page.Y, run.Top + run.Height);
+                _vertical = null;
+            }
+
+            /// <summary>Sürmekte olan dikey diziliş.</summary>
+            private sealed class VerticalRun(PageState page, double top)
+            {
+                public PageState Page { get; set; } = page;
+
+                public double Top { get; set; } = top;
+
+                public double X { get; set; }
+
+                public double Height { get; set; }
+
+                public (Instance Instance, double Height, double Width)? Header { get; init; }
+
+                public double HeaderWidth => Header?.Width ?? 0;
             }
 
             /// <summary>Sürmekte olan sütunlu diziliş (sayfa başına).</summary>
@@ -2625,6 +2795,12 @@ public sealed class ReportDocumentEngine
                     var instance = Instance.ForBand(_run.Compiled(footer), BandKind.PageFooter, firstRow, page.Rows);
                     AddBand(elements, instance, _run._bottom - _footerReserve, number, total);
                 }
+
+                // Kenar boşluğu bantları: kağıdın üstünden / alt kenar boşluğunun başından, gövdeyi itmeden.
+                if (_run._depth == 0 && _run._document.TopMargin is { } topMargin)
+                    AddBand(elements, Instance.ForBand(_run.Compiled(topMargin), BandKind.PageHeader, firstRow, page.Rows), 0, number, total);
+                if (_run._depth == 0 && _run._document.BottomMargin is { } bottomMargin)
+                    AddBand(elements, Instance.ForBand(_run.Compiled(bottomMargin), BandKind.PageFooter, firstRow, page.Rows), _run._bottom, number, total);
 
                 return new PrintedPage(number, elements);
             }

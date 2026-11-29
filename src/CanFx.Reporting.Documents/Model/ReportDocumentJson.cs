@@ -120,6 +120,23 @@ public static class ReportDocumentJson
             errors.Add(ReportText.Get("Sayfa: kağıt ölçüsü pozitif olmalı (Custom için Width ve Height)."));
         else if (document.Page.ContentWidth <= 0 || paperHeight - document.Page.MarginTop - document.Page.MarginBottom <= 0)
             errors.Add(ReportText.Get("Sayfa: kenar boşlukları kağıttan büyük."));
+        if (document.Page.RollPaper && document.Page.RollPaperMaxLength < 50)
+            errors.Add(ReportText.Get("Sayfa: RollPaperMaxLength en az 50 mm olmalı."));
+        if (document.TopMargin is { } topMargin && topMargin.Height > document.Page.MarginTop + 0.01)
+            errors.Add(ReportText.Format("{0}: yükseklik ({1} mm) kenar boşluğundan ({2} mm) büyük.", "TopMargin", topMargin.Height, document.Page.MarginTop));
+        if (document.BottomMargin is { } bottomMargin && bottomMargin.Height > document.Page.MarginBottom + 0.01)
+            errors.Add(ReportText.Format("{0}: yükseklik ({1} mm) kenar boşluğundan ({2} mm) büyük.", "BottomMargin", bottomMargin.Height, document.Page.MarginBottom));
+        if (document.VerticalBands is { } vertical)
+        {
+            if (document.Detail is not null)
+                errors.Add(ReportText.Get("VerticalBands: Detail bandıyla birlikte kullanılamaz (dikey detay onun yerine basılır)."));
+            if (vertical.Detail is null)
+                errors.Add(ReportText.Get("VerticalBands: Detail bandı gerekli."));
+            if (vertical.HeaderWidth < 0 || vertical.DetailWidth <= 0 || vertical.TotalWidth < 0)
+                errors.Add(ReportText.Get("VerticalBands: genişlikler pozitif olmalı."));
+            else if (vertical.HeaderWidth + vertical.DetailWidth > document.Page.ContentWidth + 0.01)
+                errors.Add(ReportText.Get("VerticalBands: başlık ve bir detay sütunu sayfa genişliğine sığmıyor."));
+        }
 
         // Stil sayfası birleştirilmemişse (tasarımcı) biçimleri burada bilinmez: adlar denetlenmez.
         bool HasStyle(string name) => document.Styles.ContainsKey(name) || !string.IsNullOrWhiteSpace(document.StyleSheet);
@@ -150,7 +167,7 @@ public static class ReportDocumentJson
 
         foreach ((string name, ReportBand band) in document.Bands)
         {
-            bool pageBand = name is "PageHeader" or "PageFooter";
+            bool pageBand = name is "PageHeader" or "PageFooter" or "TopMargin" or "BottomMargin";
             if (band.Height < 0)
                 errors.Add(ReportText.Format("{0}: yükseklik negatif olamaz.", name));
             if (band.Style is { Length: > 0 } bandStyle && !document.Styles.ContainsKey(bandStyle))
