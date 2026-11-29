@@ -101,6 +101,10 @@ public sealed record PdfExportOptions
     /// </summary>
     public bool? PdfA { get; init; }
 
+    /// <summary>Dijital imza (koddan; rapor JSON'una yazılmaz). Şifrelemeyle birlikte kullanılamaz.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public PdfSignatureOptions? Signature { get; init; }
+
     internal bool Encrypted =>
         !string.IsNullOrEmpty(UserPassword) || !string.IsNullOrEmpty(OwnerPassword)
         || AllowPrint == false || AllowCopy == false || AllowModify == false || AllowAnnotations == false;
@@ -121,6 +125,7 @@ public sealed record PdfExportOptions
             AllowAnnotations = over.AllowAnnotations ?? baseline.AllowAnnotations,
             ShowDocumentMap = over.ShowDocumentMap ?? baseline.ShowDocumentMap,
             PdfA = over.PdfA ?? baseline.PdfA,
+            Signature = over.Signature ?? baseline.Signature,
         };
 }
 

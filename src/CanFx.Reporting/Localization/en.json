@@ -449,5 +449,8 @@
   "{0}: Sides 3 ile 24 arasında olmalı.": "{0}: Sides must be between 3 and 24.",
   "{0}: '{1}' bandı raporda yok.": "{0}: band '{1}' is not in the report.",
   "PDF/A parola ya da izin kısıtıyla birlikte kullanılamaz.": "PDF/A cannot be combined with a password or permission restrictions.",
-  "PDF/A için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts).": "PDF/A requires all fonts to be embedded: give the report a TrueType font (Font, AddFonts)."
+  "PDF/A için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts).": "PDF/A requires all fonts to be embedded: give the report a TrueType font (Font, AddFonts).",
+  "PDF imzası için sertifikanın özel anahtarı (RSA ya da ECDSA) gerekli.": "A PDF signature needs a certificate with a private key (RSA or ECDSA).",
+  "PDF imzası ayrılan yere sığmadı (sertifika zinciri çok uzun).": "The PDF signature did not fit into the reserved space (the certificate chain is too long).",
+  "İmzalı PDF parola ya da izin kısıtıyla birlikte kullanılamaz.": "A signed PDF cannot be combined with a password or permission restrictions."
 }

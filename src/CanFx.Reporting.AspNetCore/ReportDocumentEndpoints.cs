@@ -144,7 +144,15 @@ public static partial class ReportingEndpoints
             if (error is not null)
                 return error;
 
-            byte[] file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow(), request?.Options);
+            // Kayıtlı imzalayıcı (IReportPdfSigner) PDF'i imzalar.
+            ReportExportOptions? exportOptions = request?.Options;
+            if (format == ReportDocumentFormat.Pdf && http.RequestServices.GetService<IReportPdfSigner>() is { } signer
+                && await signer.SignatureAsync(printed!, http.RequestAborted).ConfigureAwait(false) is { } signature)
+            {
+                exportOptions = (exportOptions ?? new ReportExportOptions()) with { Pdf = (exportOptions?.Pdf ?? new PdfExportOptions()) with { Signature = signature } };
+            }
+
+            byte[] file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow(), exportOptions);
             string title = FirstText(printed!.Title, name) ?? name;
             return TypedResults.File(file, ReportDocumentExporter.ContentType(format), FileName(title) + ReportDocumentExporter.FileExtension(format));
         });

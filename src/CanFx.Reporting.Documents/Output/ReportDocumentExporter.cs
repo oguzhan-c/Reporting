@@ -362,6 +362,8 @@ public static class ReportDocumentExporter
         for (int i = 0; i < document.Pages.Count; i++)
             index.TryAdd(document.Pages[i].Number, i);
         options ??= new PdfExportOptions();
+        if (options.Signature is not null && options.Encrypted)
+            throw new ReportDefinitionException(ReportText.Get("İmzalı PDF parola ya da izin kısıtıyla birlikte kullanılamaz."));
         if (options.PdfA == true)
         {
             if (options.Encrypted)
@@ -684,6 +686,11 @@ public static class ReportDocumentExporter
         string archiveEntries = archive
             ? $" /Metadata {metadataObject} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
             : string.Empty;
+        // İmza: arşiv nesnelerinden sonra alan (görünmez pencere öğesi) ve imza sözlüğü.
+        PdfSignatureOptions? signing = options.Signature;
+        int signatureField = archive ? profileObject + 1 : metadataObject, signatureValue = signatureField + 1;
+        if (signing is not null)
+            archiveEntries += $" /AcroForm << /Fields [{signatureField} 0 R] /SigFlags 3 >>";
         Object(catalog, bookmarks.Count > 0
             ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R{(options.ShowDocumentMap != false ? " /PageMode /UseOutlines" : string.Empty)}{archiveEntries} >>"
             : $"<< /Type /Catalog /Pages {pagesObject} 0 R{archiveEntries} >>");
@@ -738,6 +745,8 @@ public static class ReportDocumentExporter
                     : $"/Dest [{PageRef(link.Page)} /XYZ 0 {N(link.Top)} null] >> ");
             }
 
+            if (signing is not null && i == 0)
+                annots.Append(CultureInfo.InvariantCulture, $"{signatureField} 0 R ");
             Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >>{(annots.Length > 0 ? $" /Annots [{annots}]" : string.Empty)} /Contents {page + 1} 0 R >>");
             Stream(page + 1, Compress(Encoding.Latin1.GetBytes(pages[i])));
         }
@@ -791,6 +800,28 @@ public static class ReportDocumentExporter
             Raw(profileObject, Compress(PdfArchive.SrgbProfile()), "/N 3 /Filter /FlateDecode");
         }
 
+        // İmza sözlüğü: ByteRange ve Contents yer tutucu; dosya bitince doldurulur.
+        const string byteRangeHolder = "[0 0000000000 0000000000 0000000000]";
+        long byteRangeAt = 0, contentsAt = 0;
+        if (signing is not null)
+        {
+            Object(signatureField, $"<< /Type /Annot /Subtype /Widget /FT /Sig /F 132 /Rect [0 0 0 0] /T {TextString("Signature1")} /V {signatureValue} 0 R /P {firstPage} 0 R >>");
+            var signature = new StringBuilder("<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached");
+            foreach ((string key, string? value) in new[] { ("Name", signing.Name ?? signing.Certificate.GetNameInfo(System.Security.Cryptography.X509Certificates.X509NameType.SimpleName, false)), ("Reason", signing.Reason), ("Location", signing.Location), ("ContactInfo", signing.ContactInfo) })
+            {
+                if (!string.IsNullOrWhiteSpace(value))
+                    signature.Append(" /").Append(key).Append(' ').Append(TextString(value));
+            }
+
+            signature.Append(CultureInfo.InvariantCulture, $" /M (D:{created.UtcDateTime:yyyyMMddHHmmss}Z) /ByteRange ");
+            string head = $"{signatureValue} 0 obj\n{signature}";
+            byteRangeAt = output.Position + Encoding.Latin1.GetByteCount(head);
+            signature.Append(byteRangeHolder).Append(" /Contents ");
+            contentsAt = output.Position + Encoding.Latin1.GetByteCount($"{signatureValue} 0 obj\n{signature}");
+            signature.Append('<').Append('0', PdfSigner.Reserved * 2).Append("> >>");
+            Object(signatureValue, signature.ToString());
+        }
+
         if (encryption is not null)
         {
             encryptObject = offsets.Count;
@@ -809,7 +840,18 @@ public static class ReportDocumentExporter
             table.Append(CultureInfo.InvariantCulture, $" /Encrypt {encryptObject} 0 R");
         table.Append(CultureInfo.InvariantCulture, $" /ID [<{hexId}> <{hexId}>] >>\nstartxref\n{xref}\n%%EOF\n");
         Write(table.ToString());
-        return output.ToArray();
+        byte[] file = output.ToArray();
+        if (signing is null)
+            return file;
+
+        // ByteRange: /Contents değerinin (< … >) iki yanı; imza bu baytların ayrık CMS imzası.
+        long gapStart = contentsAt, gapEnd = contentsAt + (PdfSigner.Reserved * 2) + 2;
+        string range = string.Create(CultureInfo.InvariantCulture, $"[0 {gapStart:D10} {gapEnd:D10} {file.Length - gapEnd:D10}]");
+        Encoding.Latin1.GetBytes(range).CopyTo(file, byteRangeAt);
+        byte[] signed = [.. file.AsSpan(0, (int)gapStart), .. file.AsSpan((int)gapEnd)];
+        byte[] cms = PdfSigner.Sign(signed, signing, created);
+        Encoding.Latin1.GetBytes(Convert.ToHexString(cms)).CopyTo(file, gapStart + 1);
+        return file;
     }
 
     /// <summary>
