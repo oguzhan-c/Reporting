@@ -269,6 +269,9 @@ public static class ReportDocumentJson
                         errors.Add(ReportText.Format("{0}: Maximum, Minimum'dan büyük olmalı.", owner));
                 }
 
+                if (item is RichTextItem { IsLiteralRtf: false } rich)
+                    CheckTemplate($"{owner}.Text", rich.Text);
+
                 if (item is CharacterCombItem comb)
                 {
                     CheckTemplate($"{owner}.Text", comb.Text);

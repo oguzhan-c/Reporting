@@ -1040,6 +1040,8 @@ public sealed class ReportDocumentEngine
                     _drill = drill.Parameters.Select(p => (p.Key, ReportExpression.Parse(p.Value, run._scope.Full))).ToArray();
                 if (item is TextItem text)
                     _template = TextTemplate.Parse(text.Text, run._scope.Full);
+                if (item is RichTextItem rich && !rich.IsLiteralRtf)
+                    _template = TextTemplate.Parse(rich.Text, run._scope.Full);
                 if (item is MatrixItem matrix)
                     _matrix = matrix.ToDefinition();
                 if (item is SparklineItem spark)
@@ -1251,6 +1253,8 @@ public sealed class ReportDocumentEngine
                         return Comb(comb, row, context);
                     case TableOfContentsItem toc:
                         return Contents(toc);
+                    case RichTextItem rich:
+                        return Rich(rich, row, context);
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
@@ -1375,6 +1379,24 @@ public sealed class ReportDocumentEngine
                 }
 
                 return new ItemLayout(null, parts, Math.Max(DesignHeight, y));
+            }
+
+            /// <summary>Zengin metin: biçimli parçalar genişliğe sarılır, her biçim parçası ayrı metin kutusu.</summary>
+            private ItemLayout Rich(RichTextItem rich, object?[] row, ReportEvaluationContext context)
+            {
+                ReportStyle rule = StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context));
+                string value = _template?.Evaluate(row, context, (v, f) => _run.Format(v, f)) ?? rich.Text;
+                string? family = rule.FontFamily ?? rich.FontFamily ?? _style.FontFamily;
+                (List<PrintedText> parts, double height) = RichTextLayout.Layout(
+                    RichTextLayout.Parse(value),
+                    Width,
+                    rule.FontSize ?? rich.FontSize ?? _style.FontSize ?? 9,
+                    rule.Color ?? rich.Color ?? _style.Color ?? "#000000",
+                    rule.Bold ?? _style.Bold ?? false,
+                    rule.Italic ?? _style.Italic ?? false,
+                    rule.Align ?? rich.Align ?? _style.Align ?? TextAlign.Left,
+                    (bold, italic, size) => _run.Measurer(family, bold, italic, size));
+                return new ItemLayout(null, parts, Math.Max(DesignHeight, height));
             }
 
             /// <summary>Karakter tarağı: kutular soldan sağa, satır satır; her karakter kendi kutusunun ortasında.</summary>

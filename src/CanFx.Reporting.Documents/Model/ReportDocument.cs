@@ -581,6 +581,7 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(ShapeItem), "shape")]
 [JsonDerivedType(typeof(CharacterCombItem), "comb")]
 [JsonDerivedType(typeof(TableOfContentsItem), "toc")]
+[JsonDerivedType(typeof(RichTextItem), "richtext")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -880,6 +881,29 @@ public sealed record ShapeItem : ReportItem
 
     /// <summary>Döndürme (derece, saat yönünün tersine).</summary>
     public int Angle { get; init; }
+}
+
+/// <summary>
+/// Zengin metin (DevExpress'teki XRRichText / AllowMarkupText): <see cref="Text"/> şablondur (<c>{[notlar]}</c> gibi ifadeler
+/// çalıştırılır); sonuç <c>{\rtf</c> ile başlıyorsa RTF, değilse işaretleme (<c>&lt;b&gt;</c>, <c>&lt;i&gt;</c>, <c>&lt;u&gt;</c>,
+/// <c>&lt;s&gt;</c>, <c>&lt;color=#RRGGBB&gt;</c>, <c>&lt;size=10&gt;</c>, <c>&lt;br&gt;</c>). Kelimeler genişliğe sarılır; öğe
+/// içerik kadar uzar.
+/// </summary>
+public sealed record RichTextItem : ReportItem
+{
+    public string Text { get; init; } = string.Empty;
+
+    public double? FontSize { get; init; }
+
+    public string? Color { get; init; }
+
+    public string? FontFamily { get; init; }
+
+    public TextAlign? Align { get; init; }
+
+    /// <summary>Metnin kendisi RTF (<c>{\rtf</c> ile başlar): şablon olarak çalıştırılmaz (RTF'nin süslü parantezleri ifade değildir).</summary>
+    [JsonIgnore]
+    public bool IsLiteralRtf => Text.TrimStart().StartsWith(@"{\rtf", StringComparison.Ordinal);
 }
 
 /// <summary>

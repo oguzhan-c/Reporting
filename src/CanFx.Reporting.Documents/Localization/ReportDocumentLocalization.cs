@@ -79,6 +79,7 @@ public static class ReportDocumentLocalization
         ReportItem Item(ReportItem item) => item switch
         {
             TextItem t => t with { Text = T(t.Text) },
+            RichTextItem r => r with { Text = T(r.Text) },
             TableItem t => t with
             {
                 Rows = t.Rows.Select(r => r with { Cells = r.Cells.Select(c => c with { Text = T(c.Text) }).ToList() }).ToList(),
@@ -164,6 +165,8 @@ public static class ReportDocumentLocalization
                     Add(label);
                 if (item is TextItem text && TextTemplate.HasLiteralText(text.Text))
                     Add(text.Text);
+                if (item is RichTextItem { IsLiteralRtf: false } rich && TextTemplate.HasLiteralText(rich.Text))
+                    Add(rich.Text);
                 if (item is TableItem table)
                 {
                     foreach (TableCell cell in table.Rows.SelectMany(r => r.Cells).Where(c => TextTemplate.HasLiteralText(c.Text)))
