@@ -1745,6 +1745,21 @@ public sealed record ChartItem : ReportItem
     /// <summary>Kategoriler ters sırada (saçılımda X ekseni sağdan sola).</summary>
     public bool CategoryReversed { get; init; }
 
+    /// <summary>
+    /// Tarih ekseni (DevExpress'teki DateTimeScaleOptions.AggregateUnit): kategori tarihse güne / haftaya / aya / çeyreğe / yıla
+    /// göre toplanır, kategoriler tarih sırasıyla; etiket biçimi boşsa birime göre.
+    /// </summary>
+    public ChartDateGroup CategoryDateGroup { get; init; }
+
+    /// <summary>Pasta / halka başlangıç açısı (derece; 0 saat 12, saat yönünde artar).</summary>
+    public double PieRotation { get; init; }
+
+    /// <summary>Dilimler saat yönünde (false: tersine).</summary>
+    public bool PieClockwise { get; init; } = true;
+
+    /// <summary>Not etiketleri (DevExpress'teki Annotations): kategori (ve seri) noktasının üstünde kutulu metin.</summary>
+    public List<ChartAnnotation> Annotations { get; init; } = [];
+
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;
 }
@@ -1763,4 +1778,33 @@ public sealed record ChartSeries
 
     /// <summary>Kabarcık grafiğinde büyüklük (toplama ifadesi); boşsa <c>Count()</c>.</summary>
     public string? Weight { get; init; }
+
+    /// <summary>Seri süzgeci (satır ifadesi; DevExpress'teki Series.FilterString): yalnızca doğru olan satırlar toplanır.</summary>
+    public string? Filter { get; init; }
+
+    /// <summary>İkincil (sağ) değer ekseni: farklı ölçekli seri (ör. adet ve tutar) aynı grafikte.</summary>
+    public bool SecondaryAxis { get; init; }
+}
+
+/// <summary>Grafik not etiketi: <see cref="Category"/> etiketi (ve varsa <see cref="Series"/> adı) eşleşen noktada.</summary>
+public sealed record ChartAnnotation(string Category)
+{
+    /// <summary>Serinin göstergedeki adı; boşsa ilk seri.</summary>
+    public string? Series { get; init; }
+
+    public string Text { get; init; } = string.Empty;
+
+    public string Color { get; init; } = "#333333";
+}
+
+/// <summary>Tarih ekseni toplama birimi.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartDateGroup>))]
+public enum ChartDateGroup
+{
+    None,
+    Day,
+    Week,
+    Month,
+    Quarter,
+    Year,
 }

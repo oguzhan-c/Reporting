@@ -358,6 +358,10 @@ public static class ReportDocumentJson
                             errors.Add(ReportText.Format("{0}: seri değeri boş olamaz.", $"{owner}.Series[{s}]"));
                         else
                             Check($"{owner}.Series[{s}].Value", chart.Series[s].Value, scope.Aggregates);
+                        if (!string.IsNullOrWhiteSpace(chart.Series[s].Filter))
+                            Check($"{owner}.Series[{s}].Filter", chart.Series[s].Filter!, scope.Plain);
+                        if (!string.IsNullOrWhiteSpace(chart.Series[s].Weight))
+                            Check($"{owner}.Series[{s}].Weight", chart.Series[s].Weight!, scope.Aggregates);
                     }
 
                     if (chart.MaxCategories < 1)

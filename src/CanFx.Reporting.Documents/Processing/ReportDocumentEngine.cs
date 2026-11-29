@@ -1002,6 +1002,7 @@ public sealed class ReportDocumentEngine
             private readonly ReportExpression? _chartCategory;
             private readonly ReportExpression[]? _chartValues;
             private readonly ReportExpression[]? _chartWeights; // kabarcık büyüklükleri
+            private readonly ReportExpression?[]? _chartFilters; // seri süzgeçleri
             private readonly ReportExpression? _chartSeriesField;
             private readonly Dictionary<string, ReportExpression>? _links; // alt rapor parametresi ← ana raporun ifadesi
             private readonly Dictionary<object?[], ItemLayout> _subreports = new(ReferenceEqualityComparer.Instance);
@@ -1091,6 +1092,8 @@ public sealed class ReportDocumentEngine
                     _chartValues = series
                         .Select(s => ReportExpression.Parse(string.IsNullOrWhiteSpace(s.Value) ? "Count()" : s.Value, run._scope.Aggregates))
                         .ToArray();
+                    if (series.Any(s => !string.IsNullOrWhiteSpace(s.Filter)))
+                        _chartFilters = series.Select(s => string.IsNullOrWhiteSpace(s.Filter) ? null : ReportExpression.Parse(s.Filter, run._scope.Plain)).ToArray();
                     if (chart.Kind == ChartKind.Bubble)
                     {
                         _chartWeights = series
@@ -1693,7 +1696,11 @@ public sealed class ReportDocumentEngine
                     if (_chartCategory is not null)
                     {
                         object? key = ReportValue.Normalize(_chartCategory.Evaluate(source, context));
-                        label = key is null ? _run._options.NullLabel : _run.Format(key, chart.CategoryFormat);
+                        if (chart.CategoryDateGroup != ChartDateGroup.None && key is DateTime day)
+                            key = DateGroup(day, chart.CategoryDateGroup);
+                        label = key is null ? _run._options.NullLabel
+                            : chart.CategoryFormat is null && key is DateTime grouped && chart.CategoryDateGroup != ChartDateGroup.None ? DateLabel(grouped, chart.CategoryDateGroup)
+                            : _run.Format(key, chart.CategoryFormat);
                         numeric = key is DateTime date ? date.ToOADate() : Number(key); // saçılım: sayısal X (tarih OLE gün sayısı)
                     }
 
@@ -1711,7 +1718,7 @@ public sealed class ReportDocumentEngine
 
                 // Seriler: tanımdakiler ya da alanın her değeri için bir seri (ilk serinin ifadesiyle).
                 List<ChartSeries> definitions = chart.Series.Count == 0 ? [new ChartSeries()] : chart.Series;
-                var plans = new List<(string Caption, string? Color, ReportExpression Value, string? Key)>();
+                var plans = new List<(string Caption, string? Color, ReportExpression Value, string? Key, ReportExpression? Filter, bool Secondary)>();
                 if (_chartSeriesField is not null)
                 {
                     var keys = new List<string>();
@@ -1723,11 +1730,11 @@ public sealed class ReportDocumentEngine
                             keys.Add(text);
                     }
 
-                    plans.AddRange(keys.Select(k => (k, (string?)null, _chartValues![0], (string?)k)));
+                    plans.AddRange(keys.Select(k => (k, (string?)null, _chartValues![0], (string?)k, _chartFilters?[0], definitions[0].SecondaryAxis)));
                 }
                 else
                 {
-                    plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null)));
+                    plans.AddRange(definitions.Select((d, s) => (d.Caption ?? d.Value, d.Color, _chartValues![s], (string?)null, _chartFilters?[s], d.SecondaryAxis)));
                 }
 
                 double? Value(int plan, List<object?[]> part, ReportExpression? expression = null)
@@ -1735,6 +1742,8 @@ public sealed class ReportDocumentEngine
                     List<object?[]> scope = plans[plan].Key is { } key
                         ? part.Where(r => (ReportValue.Normalize(_chartSeriesField!.Evaluate(r, context)) is { } v ? _run.Format(v, null) : _run._options.NullLabel) == key).ToList()
                         : part;
+                    if (plans[plan].Filter is { } filter)
+                        scope = scope.Where(r => ReportValue.IsTrue(filter.Evaluate(r, context))).ToList();
                     return scope.Count == 0 ? null : Number((expression ?? plans[plan].Value).Evaluate(scope[0], context with { Rows = scope }));
                 }
 
@@ -1747,7 +1756,9 @@ public sealed class ReportDocumentEngine
 
                 // Sıralama, sınır, "Diğer".
                 var order = Enumerable.Range(0, groups.Count).ToList();
-                if (chart.SortBy != ChartSort.None)
+                if (chart.SortBy == ChartSort.None && chart.CategoryDateGroup != ChartDateGroup.None)
+                    order = [.. order.OrderBy(i => groups[i].Key ?? double.MaxValue)]; // tarih ekseni: zaman sırası
+                else if (chart.SortBy != ChartSort.None)
                 {
                     CompareInfo compare = _run._culture.CompareInfo;
                     Comparison<int> comparison = chart.SortBy == ChartSort.Argument
@@ -1797,6 +1808,7 @@ public sealed class ReportDocumentEngine
                     int plan = p;
                     series.Add(new ChartLayout.Series(plans[p].Caption, color, kept.Select(k => k[plan]).ToArray())
                     {
+                        Secondary = plans[p].Secondary,
                         Weights = weights is null ? null : keptWeights.Select(w => plan < w.Length ? w[plan] : null).ToArray(),
                     });
                 }
@@ -1805,6 +1817,25 @@ public sealed class ReportDocumentEngine
                     chart, labels, series, Width, DesignHeight, (value, format) => _run.Format(double.IsFinite(value) && Math.Abs(value) < 7.9e27 ? (decimal)value : 0m, format), palette, arguments);
                 return new ItemLayout(null, parts, DesignHeight);
             }
+
+            /// <summary>Tarihi birimin başına indirir (hafta pazartesiden).</summary>
+            private static DateTime DateGroup(DateTime day, ChartDateGroup unit) => unit switch
+            {
+                ChartDateGroup.Day => day.Date,
+                ChartDateGroup.Week => day.Date.AddDays(-(((int)day.DayOfWeek + 6) % 7)),
+                ChartDateGroup.Month => new DateTime(day.Year, day.Month, 1, 0, 0, 0, day.Kind),
+                ChartDateGroup.Quarter => new DateTime(day.Year, (((day.Month - 1) / 3) * 3) + 1, 1, 0, 0, 0, day.Kind),
+                ChartDateGroup.Year => new DateTime(day.Year, 1, 1, 0, 0, 0, day.Kind),
+                _ => day,
+            };
+
+            private string DateLabel(DateTime value, ChartDateGroup unit) => unit switch
+            {
+                ChartDateGroup.Month => value.ToString("MMM yyyy", _run._culture),
+                ChartDateGroup.Quarter => ReportText.Format("{0}. çeyrek {1}", ((value.Month - 1) / 3) + 1, value.Year),
+                ChartDateGroup.Year => value.ToString("yyyy", _run._culture),
+                _ => value.ToString("d", _run._culture),
+            };
 
             private static double? Number(object? value) => ReportValue.Normalize(value) switch
             {
