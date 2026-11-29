@@ -29,6 +29,12 @@ public sealed class ReportDocument
     public string? Font { get; set; }
 
     /// <summary>
+    /// Raporun yazı biçimi (DevExpress'teki raporun Font / ForeColor): yazı boyutu, kalın, italik, renk, aile bantlara ve
+    /// öğelere miras kalır (öğenin ya da bandın kendi biçimi önce gelir). Arka plan ve kenarlık miras kalmaz.
+    /// </summary>
+    public ReportStyle? DefaultStyle { get; set; }
+
+    /// <summary>
     /// Raporun dili ve biçim kültürü (<c>tr-TR</c>, <c>en-US</c>): sayı/tarih biçimleri, ay adları, hazır etiketler.
     /// Basarken başka kültür verilebilir; boşsa uygulamanın kültürü. Metinler bu dilde yazılır, çevirileri <see cref="Translations"/>'ta.
     /// </summary>
@@ -147,31 +153,34 @@ public sealed class ReportDocument
 
     /// <summary>Bütün bantlar (basılış sırasıyla değil; denetim için).</summary>
     [JsonIgnore]
-    public IEnumerable<(string Name, ReportBand Band)> Bands
-    {
-        get
-        {
-            if (ReportHeader is not null)
-                yield return ("ReportHeader", ReportHeader);
-            if (PageHeader is not null)
-                yield return ("PageHeader", PageHeader);
-            for (int i = 0; i < Groups.Count; i++)
-            {
-                if (Groups[i].Header is { } header)
-                    yield return ($"Groups[{i}].Header", header);
-                if (Groups[i].Footer is { } footer)
-                    yield return ($"Groups[{i}].Footer", footer);
-            }
+    public IEnumerable<(string Name, ReportBand Band)> Bands => TopBands().SelectMany(b => WithSubBands(b.Name, b.Band));
 
-            if (Detail is not null)
-                yield return ("Detail", Detail);
-            if (ReportFooter is not null)
-                yield return ("ReportFooter", ReportFooter);
-            if (PageFooter is not null)
-                yield return ("PageFooter", PageFooter);
-            if (NoData is not null)
-                yield return ("NoData", NoData);
+    /// <summary>Bant ve alt bantları (<c>Detail.SubBands[0]</c> …), iç içe.</summary>
+    private static IEnumerable<(string Name, ReportBand Band)> WithSubBands(string name, ReportBand band) =>
+        new[] { (name, band) }.Concat(band.SubBands.SelectMany((sub, i) => WithSubBands($"{name}.SubBands[{i}]", sub)));
+
+    private IEnumerable<(string Name, ReportBand Band)> TopBands()
+    {
+        if (ReportHeader is not null)
+            yield return ("ReportHeader", ReportHeader);
+        if (PageHeader is not null)
+            yield return ("PageHeader", PageHeader);
+        for (int i = 0; i < Groups.Count; i++)
+        {
+            if (Groups[i].Header is { } header)
+                yield return ($"Groups[{i}].Header", header);
+            if (Groups[i].Footer is { } footer)
+                yield return ($"Groups[{i}].Footer", footer);
         }
+
+        if (Detail is not null)
+            yield return ("Detail", Detail);
+        if (ReportFooter is not null)
+            yield return ("ReportFooter", ReportFooter);
+        if (PageFooter is not null)
+            yield return ("PageFooter", PageFooter);
+        if (NoData is not null)
+            yield return ("NoData", NoData);
     }
 }
 
@@ -415,6 +424,22 @@ public sealed record ReportBand
 
     /// <summary>Arka plan rengi (#RRGGBB).</summary>
     public string? Background { get; init; }
+
+    /// <summary>Bandın adlı biçimi: yazı özellikleri (boyut, kalın, italik, renk, aile) öğelerine miras kalır.</summary>
+    public string? Style { get; init; }
+
+    /// <summary>Bandın çevresinde kenarlık (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; }
+
+    public string? BorderColor { get; init; }
+
+    public LineDash BorderDash { get; init; }
+
+    /// <summary>
+    /// Alt bantlar (DevExpress'teki SubBand): bandın hemen altında, aynı satırla basılır; her birinin görünürlüğü ve
+    /// yüksekliği kendinin. Bantla birlikte tek parça yerleşir.
+    /// </summary>
+    public List<ReportBand> SubBands { get; init; } = [];
 
     /// <summary>
     /// Özellik ifadeleri (DevExpress'teki Expression Bindings): biçim özelliği → satıra göre hesaplanan ifade, ör.

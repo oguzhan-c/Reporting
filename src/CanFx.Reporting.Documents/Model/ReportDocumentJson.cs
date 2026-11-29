@@ -150,6 +150,8 @@ public static class ReportDocumentJson
             bool pageBand = name is "PageHeader" or "PageFooter";
             if (band.Height < 0)
                 errors.Add(ReportText.Format("{0}: yükseklik negatif olamaz.", name));
+            if (band.Style is { Length: > 0 } bandStyle && !document.Styles.ContainsKey(bandStyle))
+                errors.Add(ReportText.Format("{0}: '{1}' biçimi yok.", $"{name}.Style", bandStyle));
             if (!string.IsNullOrWhiteSpace(band.Visible))
                 Check($"{name}.Visible", band.Visible, pageBand ? scope.Full : scope.Aggregates);
             CheckBindings(name, band.Bindings, pageBand ? scope.Full : scope.Aggregates);

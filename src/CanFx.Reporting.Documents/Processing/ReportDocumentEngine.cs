@@ -643,7 +643,31 @@ public sealed class ReportDocumentEngine
         // ------------------------------------------------------------ ölçme
 
         /// <summary>Bandı ölçer: öğeleri hesaplar, metinleri kaydırır, büyüyenlere göre aşağıdakileri iter.</summary>
+        /// <summary>Bant ve alt bantları (<see cref="ReportBand.SubBands"/>) alt alta: tek parça.</summary>
         private Measured Measure(Instance instance, ReportEvaluationContext context)
+        {
+            Measured main = MeasureBand(instance, context);
+            CompiledBand[] subs = instance.Band!.SubBands;
+            if (subs.Length == 0)
+                return main;
+
+            double height = main.Height;
+            var elements = new List<PrintedElement>(main.Elements);
+            bool any = !main.IsHidden;
+            foreach (CompiledBand sub in subs)
+            {
+                Measured part = Measure(instance with { Band = sub }, context);
+                if (part.IsHidden)
+                    continue;
+                any = true;
+                elements.AddRange(part.Elements.Select(e => e with { Y = e.Y + height }));
+                height += part.Height;
+            }
+
+            return any ? new Measured(height, elements) : Measured.Hidden;
+        }
+
+        private Measured MeasureBand(Instance instance, ReportEvaluationContext context)
         {
             CompiledBand band = instance.Band!;
             context = context with { RowNumber = instance.RowNumber, AllRows = band.Owner._allRows, Parent = instance.Parent ?? context.Parent };
@@ -760,6 +784,8 @@ public sealed class ReportDocumentEngine
                 ?? StyleRules.Match(band.Rules, instance.Row, context).Background
                 ?? StyleRules.Parity(band.Odd, band.Even, context.RowNumber)?.Background
                 ?? band.Background;
+            if (band.Band.BorderWidth > 0)
+                elements.Insert(0, new PrintedRectangle(0, 0, band.Width ?? ContentWidth, bandHeight) { BorderColor = band.Band.BorderColor ?? "#000000", BorderWidth = band.Band.BorderWidth, Dash = band.Band.BorderDash });
             if (background is not null)
                 elements.Insert(0, new PrintedRectangle(0, 0, band.Width ?? ContentWidth, bandHeight) { Fill = background });
 
@@ -895,7 +921,11 @@ public sealed class ReportDocumentEngine
 
                 Odd = StyleRules.Named(band.OddStyle, run._document.Styles);
                 Even = StyleRules.Named(band.EvenStyle, run._document.Styles);
-                Items = band.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, Odd, Even)).ToArray();
+                // Yazı biçimi mirası: bandın adlı biçimi, sonra raporun biçimi.
+                ReportStyle? bandStyle = StyleRules.Named(band.Style, run._document.Styles);
+                ReportStyle? inherited = Inherited(bandStyle, run._document.DefaultStyle);
+                Items = band.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, Odd, Even, inherited)).ToArray();
+                SubBands = band.SubBands.Select(b => new CompiledBand(b, run)).ToArray();
                 Bindings = StyleBindings.Compile(band.Bindings, run._scope.Full, run._document.Styles);
                 Rules = StyleRules.Compile(band.Rules, run._scope.Full, run._document.Styles);
                 UsesPageInfo = Items.Any(i => i.UsesPageInfo) || Visible?.UsesPageInfo == true || Bindings?.UsesPageInfo == true || StyleRules.UsesPageInfo(Rules);
@@ -931,6 +961,17 @@ public sealed class ReportDocumentEngine
             public ReportStyle? Even { get; }
 
             public CompiledItem[] Items { get; }
+
+            public CompiledBand[] SubBands { get; } = [];
+
+            /// <summary>Miras kalan yazı özellikleri (arka plan, kenarlık, hizalama değil); ikisi de boşsa boş.</summary>
+            private static ReportStyle? Inherited(ReportStyle? band, ReportStyle? report)
+            {
+                if (band is null && report is null)
+                    return null;
+                ReportStyle merged = StyleBindings.Overlay(band ?? StyleBindings.Empty, report ?? StyleBindings.Empty);
+                return new ReportStyle { FontSize = merged.FontSize, Bold = merged.Bold, Italic = merged.Italic, Color = merged.Color, FontFamily = merged.FontFamily };
+            }
 
             public bool UsesPageInfo { get; }
         }
@@ -972,7 +1013,7 @@ public sealed class ReportDocumentEngine
             // Matrix bir bant örneği için birkaç kez ölçülür (yerleştirme, grup yüksekliği, basma): sonuç satır kümesine göre saklanır.
             private readonly Dictionary<IReadOnlyList<object?[]>, ItemLayout> _matrices = new(ReferenceEqualityComparer.Instance);
 
-            public CompiledItem(ReportItem item, Run run, ReportStyle? odd = null, ReportStyle? even = null)
+            public CompiledItem(ReportItem item, Run run, ReportStyle? odd = null, ReportStyle? even = null, ReportStyle? inherited = null)
             {
                 _item = item;
                 _run = run;
@@ -983,6 +1024,8 @@ public sealed class ReportDocumentEngine
                 Width = TextLayout.Millimeters(item.Width);
                 DesignHeight = TextLayout.Millimeters(item.Height);
                 _style = item.Style is { Length: > 0 } name && run._document.Styles.TryGetValue(name, out ReportStyle? style) ? style : new ReportStyle();
+                if (inherited is not null)
+                    _style = StyleBindings.Overlay(_style, inherited);
                 if (!string.IsNullOrWhiteSpace(item.Visible))
                     Visible = ReportExpression.Parse(item.Visible, run._scope.Aggregates);
                 _rules = StyleRules.Compile(item.Rules, run._scope.Full, run._document.Styles);
@@ -1009,7 +1052,7 @@ public sealed class ReportDocumentEngine
                 }
 
                 if (item is PanelItem panel)
-                    _children = panel.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, odd, even)).ToArray();
+                    _children = panel.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, odd, even, inherited)).ToArray();
                 if (item is CharacterCombItem comb)
                     _template = TextTemplate.Parse(comb.Text, run._scope.Full);
                 if (item is BarcodeItem code)
