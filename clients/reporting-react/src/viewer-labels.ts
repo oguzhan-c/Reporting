@@ -39,6 +39,9 @@ export interface DocumentViewerLabels {
   word: string;
   png: string;
   jpeg: string;
+  rtf: string;
+  mht: string;
+  text: string;
   image: string;
   resolution: string;
   singleImage: string;
@@ -151,6 +154,9 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   word: "Word",
   png: "PNG",
   jpeg: "JPEG",
+  rtf: "RTF",
+  mht: "MHT",
+  text: "Metin",
   image: "Görüntü",
   resolution: "Çözünürlük (dpi)",
   singleImage: "Tek görüntü",
@@ -256,6 +262,9 @@ export const englishViewerLabels: DocumentViewerLabels = {
   word: "Word",
   png: "PNG",
   jpeg: "JPEG",
+  rtf: "RTF",
+  mht: "MHT",
+  text: "Text",
   image: "Image",
   resolution: "Resolution (dpi)",
   singleImage: "Single image",

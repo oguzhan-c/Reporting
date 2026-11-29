@@ -118,7 +118,7 @@ export function DocumentViewer({
     client.documentFormats(controller.signal).then(setServerFormats, () => undefined);
     return () => controller.abort();
   }, [client, formatsProp]);
-  const order: ReportDocumentFormat[] = ["Pdf", "Xlsx", "Docx", "Csv", "Html", "Png", "Jpeg"];
+  const order: ReportDocumentFormat[] = ["Pdf", "Xlsx", "Docx", "Csv", "Html", "Rtf", "Mht", "Text", "Png", "Jpeg"];
   const formats = formatsProp ?? (serverFormats ? order.filter((f) => serverFormats.includes(f)) : ["Pdf", "Xlsx", "Docx", "Csv", "Html"]);
   const imageFormats = formats.some((f) => f === "Png" || f === "Jpeg");
   const root = useRef<HTMLDivElement | null>(null);
@@ -503,6 +503,9 @@ export function DocumentViewer({
     Docx: labels.word,
     Png: labels.png,
     Jpeg: labels.jpeg,
+    Rtf: labels.rtf,
+    Mht: labels.mht,
+    Text: labels.text,
   };
   const languages = info?.languages ?? [];
   const missing = info ? missingParameters(info.parameters, values) : [];

@@ -18,6 +18,11 @@ public enum ReportDocumentFormat
     Docx,
     Png,
     Jpeg,
+    Rtf,
+    /// <summary>MHTML web arşivi (tek dosya HTML).</summary>
+    Mht,
+    /// <summary>Düz metin.</summary>
+    Text,
 }
 
 /// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel, CSV ve Word.</summary>
@@ -45,6 +50,9 @@ public static class ReportDocumentExporter
             ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
             ReportDocumentFormat.Docx => ReportDocumentWord.ToDocx(pages, effective.Pdf?.Author),
             ReportDocumentFormat.Png or ReportDocumentFormat.Jpeg => ReportDocumentImages.Export(pages, format, images, effective.Image, fonts),
+            ReportDocumentFormat.Rtf => ReportDocumentTextFormats.ToRtf(pages),
+            ReportDocumentFormat.Mht => ReportDocumentTextFormats.ToMht(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html), pages.Title),
+            ReportDocumentFormat.Text => Encoding.UTF8.GetBytes(ReportDocumentTextFormats.ToText(pages)),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -58,6 +66,9 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         ReportDocumentFormat.Png => "image/png",
         ReportDocumentFormat.Jpeg => "image/jpeg",
+        ReportDocumentFormat.Rtf => "application/rtf",
+        ReportDocumentFormat.Mht => "multipart/related",
+        ReportDocumentFormat.Text => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     };
 
@@ -81,6 +92,9 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Docx => ".docx",
         ReportDocumentFormat.Png => ".png",
         ReportDocumentFormat.Jpeg => ".jpg",
+        ReportDocumentFormat.Rtf => ".rtf",
+        ReportDocumentFormat.Mht => ".mht",
+        ReportDocumentFormat.Text => ".txt",
         _ => string.Empty,
     };
 
