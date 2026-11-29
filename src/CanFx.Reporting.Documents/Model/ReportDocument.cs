@@ -374,6 +374,12 @@ public sealed record ReportGroup(string Expression)
 
     /// <summary>Grup sayfaya taşarsa başlık yeni sayfada tekrar basılır.</summary>
     public bool RepeatHeader { get; init; } = true;
+
+    /// <summary>
+    /// Altlık son detay satırıyla aynı sayfada (DevExpress'teki GroupFooter GroupUnion = WithLastDetail): altlık sığmıyorsa son
+    /// satır da yeni sayfaya geçer, altlık sayfada yalnız kalmaz. Başlık zaten ilk satırla birlikte basılır.
+    /// </summary>
+    public bool FooterWithLastDetail { get; init; }
 }
 
 /// <summary>Bant: öğeleri içeren yatay şerit.</summary>

@@ -580,7 +580,7 @@ public sealed class ReportDocumentEngine
                     list.Add(Instance.ForBand(Compiled(header), BandKind.GroupHeader, part[0], part) with { Level = level, DrillKey = GroupPaths[level] });
                 Emit(list, part, level + 1, groupKeys, groupPath);
                 if (group.Footer is { } footer && !Collapsed(footer, level))
-                    list.Add(Instance.ForBand(Compiled(footer), BandKind.GroupFooter, part[^1], part) with { Level = level });
+                    list.Add(Instance.ForBand(Compiled(footer), BandKind.GroupFooter, part[^1], part) with { Level = level, KeepWithPrevious = group.FooterWithLastDetail });
                 list.Add(Instance.End(group, level));
                 start = end;
             }
@@ -1965,6 +1965,9 @@ public sealed class ReportDocumentEngine
 
             public bool IsGroupStart { get; init; }
 
+            /// <summary>Önceki bantla aynı sayfada basılmalı (grup altlığı <see cref="ReportGroup.FooterWithLastDetail"/>).</summary>
+            public bool KeepWithPrevious { get; init; }
+
             public int Ordinal { get; init; }
 
             /// <summary>Detay raporunda ana satır (<c>[^.alan]</c>).</summary>
@@ -2138,6 +2141,7 @@ public sealed class ReportDocumentEngine
                 // Grup başlığı sayfanın dibinde yalnız kalmasın: ilk alt bantla birlikte sığmalı.
                 if (instance.Kind == BandKind.GroupHeader)
                     needed += NextBandHeight();
+                needed += NextKeptHeight(); // son satır altlıkla birlikte
 
                 if (_page.Y + needed > BodyBottom + 0.01 && _page.HasBody)
                 {
@@ -2328,6 +2332,19 @@ public sealed class ReportDocumentEngine
                     if (_all[i].Band is null)
                         continue;
                     return _run.Measure(_all[i], Context(_all[i].Rows, 999, 999)).Height;
+                }
+
+                return 0;
+            }
+
+            /// <summary>Sonraki bant öncekiyle birlikte basılacaksa (altlık son satırla) yüksekliği; değilse 0.</summary>
+            private double NextKeptHeight()
+            {
+                for (int i = _cursor + 1; i < _all.Count; i++)
+                {
+                    if (_all[i].Band is null)
+                        continue;
+                    return _all[i].KeepWithPrevious ? _run.Measure(_all[i], Context(_all[i].Rows, 999, 999)).Height : 0;
                 }
 
                 return 0;
