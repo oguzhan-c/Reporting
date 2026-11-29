@@ -362,15 +362,30 @@ public static class ReportDocumentExporter
 
         options ??= new PdfExportOptions();
         bool tagged = options.Tagged == true;
+        // Düzenlenebilir alanlar form alanı olur (PDF/A ve etiketli PDF'te düz metin olarak basılır).
+        bool forms = options.PdfA != true && !tagged;
+        var fields = new List<List<PdfField>>(document.Pages.Count);
         var structure = new List<List<(string Tag, string? Alt)>>(document.Pages.Count); // sayfa → MCID sırasıyla yapı öğeleri
         foreach (PrintedPage page in document.Pages)
         {
             var content = new StringBuilder();
             var pageLinks = new List<PdfLink>();
             var marked = new List<(string Tag, string? Alt)>();
+            var pageFields = new List<PdfField>();
             structure.Add(marked);
-            foreach (PrintedElement element in page.Elements)
+            fields.Add(pageFields);
+            foreach (PrintedElement source in page.Elements)
             {
+                PrintedElement element = source;
+                if (forms && element.FieldPart is not null)
+                    continue; // onay işareti alanın görünümünde
+                if (forms && element.Field is { } field)
+                {
+                    pageFields.Add(new PdfField(field, element, document.PageHeight));
+                    if (element is PrintedText fieldText)
+                        element = fieldText with { Lines = [] }; // değer alanda; arka plan ve kenarlık sayfada
+                }
+
                 // Etiketli PDF: metin paragraf, resim şekil (alt metinli), diğerleri süs.
                 string? tag = !tagged ? null
                     : element is PrintedText { Lines.Count: > 0 } && !element.IsDecoration ? "P"
@@ -408,6 +423,7 @@ public static class ReportDocumentExporter
         {
             pages.Add(string.Empty);
             links.Add([]);
+            fields.Add([]);
         }
 
         // Yer imleri sayfa numarasıyla, PDF sayfa sırasıyla (sayfa aralığında numaralar atlanabilir).
@@ -429,7 +445,22 @@ public static class ReportDocumentExporter
 
         return PdfFile(
             pages, links, document.Bookmarks, number => index.GetValueOrDefault(number), document.PageWidth, document.PageHeight,
-            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options, tagged ? structure : null, document.Culture);
+            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options, tagged ? structure : null, document.Culture, fields);
+    }
+
+    /// <summary>Form alanı (AcroForms): metin ya da onay kutusu; konum PDF koordinatında.</summary>
+    private sealed record PdfField(PrintedField Field, PrintedElement Element, double PageHeight)
+    {
+        public double X1 => Element.X;
+
+        public double Y1 => PageHeight - Element.Y - Element.Height;
+
+        public double X2 => Element.X + Element.Width;
+
+        public double Y2 => PageHeight - Element.Y;
+
+        /// <summary>Nesne sayısı: alan (onay kutusunda + iki görünüm).</summary>
+        public int Objects => Field.Kind == PrintedFieldKind.CheckBox ? 3 : 1;
     }
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
@@ -674,7 +705,7 @@ public static class ReportDocumentExporter
     private static byte[] PdfFile(
         List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, Func<int, int> pageIndex, double width, double height,
         string title, DateTimeOffset created, PdfFonts embedded, PdfImages images, PdfExportOptions options,
-        List<List<(string Tag, string? Alt)>>? structure = null, string? language = null)
+        List<List<(string Tag, string? Alt)>>? structure = null, string? language = null, List<List<PdfField>>? fields = null)
     {
         // Belge kimliği: içerikten (aynı girdi aynı kimlik); şifreleme anahtarına da girer.
         byte[] id = System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(
@@ -756,12 +787,29 @@ public static class ReportDocumentExporter
             nextObject += structure.Sum(p => p.Count);
         }
 
+        // Form alanları: sayfa sırasıyla, alan başına nesne (onay kutusunda iki görünüm daha).
+        fields ??= [];
+        var fieldObjects = new List<(int Page, PdfField Field, int Number)>();
+        for (int p = 0; p < fields.Count; p++)
+        {
+            foreach (PdfField field in fields[p])
+            {
+                fieldObjects.Add((p, field, nextObject));
+                nextObject += field.Objects;
+            }
+        }
+
         string archiveEntries = (archive || tagged ? $" /Metadata {metadataObject} 0 R" : string.Empty)
             + (archive
                 ? $" /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
                 : string.Empty);
-        if (signing is not null)
-            archiveEntries += $" /AcroForm << /Fields [{signatureField} 0 R] /SigFlags 3 >>";
+        if (signing is not null || fieldObjects.Count > 0)
+        {
+            string formFields = string.Join(' ', (signing is not null ? [signatureField] : Array.Empty<int>()).Concat(fieldObjects.Select(f => f.Number)).Select(n => $"{n} 0 R"));
+            archiveEntries += $" /AcroForm << /Fields [{formFields}]"
+                + (fieldObjects.Count > 0 ? $" /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv {firstFont} 0 R /ZaDb << /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >> >> >>" : string.Empty)
+                + (signing is not null ? " /SigFlags 3" : string.Empty) + " >>";
+        }
         if (tagged)
         {
             archiveEntries += $" /MarkInfo << /Marked true >> /StructTreeRoot {structRoot} 0 R /ViewerPreferences << /DisplayDocTitle true >>";
@@ -824,9 +872,43 @@ public static class ReportDocumentExporter
 
             if (signing is not null && i == 0)
                 annots.Append(CultureInfo.InvariantCulture, $"{signatureField} 0 R ");
+            foreach ((int fieldPage, _, int number) in fieldObjects)
+            {
+                if (fieldPage == i)
+                    annots.Append(CultureInfo.InvariantCulture, $"{number} 0 R ");
+            }
             string tagging = tagged ? string.Create(CultureInfo.InvariantCulture, $" /StructParents {i} /Tabs /S") : string.Empty;
             Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >>{(annots.Length > 0 ? $" /Annots [{annots}]" : string.Empty)}{tagging} /Contents {page + 1} 0 R >>");
             Stream(page + 1, Compress(Encoding.Latin1.GetBytes(pages[i])));
+        }
+
+        // Form alanları (AcroForms): metin alanı değeriyle, onay kutusu işaretli / boş görünümüyle (NeedAppearances: okuyucu çizer).
+        foreach ((int fieldPage, PdfField field, int number) in fieldObjects)
+        {
+            string rect = $"[{N(field.X1)} {N(field.Y1)} {N(field.X2)} {N(field.Y2)}]";
+            string pageRef = PageRef(fieldPage);
+            if (field.Field.Kind == PrintedFieldKind.Text)
+            {
+                var text = field.Element as PrintedText;
+                (double r, double g, double b) = TextLayout.Rgb(text?.Color);
+                bool multiline = (text?.Lines.Count ?? 1) > 1 || (field.Field.Value?.Contains('\n', StringComparison.Ordinal) ?? false);
+                int flags = (field.Field.ReadOnly ? 1 : 0) | (multiline ? 4096 : 0);
+                int quadding = text?.Align switch { TextAlign.Center => 1, TextAlign.Right => 2, _ => 0 };
+                string value = TextString(field.Field.Value ?? string.Empty);
+                Object(number, $"<< /Type /Annot /Subtype /Widget /FT /Tx /T {TextString(field.Field.Name)} /V {value} /DV {value} /Rect {rect} /F 4 /P {pageRef} /DA (/Helv {N(text?.FontSize ?? 9)} Tf {N(r)} {N(g)} {N(b)} rg) /Q {quadding} /Ff {flags} >>");
+            }
+            else
+            {
+                string state = field.Field.Checked ? "Yes" : "Off";
+                double w = field.Element.Width, h = field.Element.Height;
+                (double r, double g, double b) = TextLayout.Rgb((field.Element as PrintedRectangle)?.BorderColor ?? "#000000");
+                Object(number, $"<< /Type /Annot /Subtype /Widget /FT /Btn /T {TextString(field.Field.Name)} /V /{state} /AS /{state} /Rect {rect} /F 4 /P {pageRef}"
+                    + $"{(field.Field.ReadOnly ? " /Ff 1" : string.Empty)} /MK << /CA (4) >> /DA (/ZaDb 0 Tf {N(r)} {N(g)} {N(b)} rg) /AP << /N << /Yes {number + 1} 0 R /Off {number + 2} 0 R >> >> >>");
+                string check = $"q {N(r)} {N(g)} {N(b)} RG {N(Math.Max(0.8, w / 8))} w 1 J 1 j {N(w * 0.2)} {N(h - (w * 0.52))} m {N(w * 0.42)} {N(h - (w * 0.76))} l {N(w * 0.8)} {N(h - (w * 0.24))} l S Q";
+                string box = $"/Type /XObject /Subtype /Form /BBox [0 0 {N(w)} {N(h)}]";
+                Raw(number + 1, Encoding.Latin1.GetBytes(check), box);
+                Raw(number + 2, [], box);
+            }
         }
 
         if (bookmarks.Count > 0)

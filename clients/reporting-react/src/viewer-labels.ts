@@ -42,6 +42,7 @@ export interface DocumentViewerLabels {
   rtf: string;
   mht: string;
   text: string;
+  highlightFields: string;
   image: string;
   resolution: string;
   singleImage: string;
@@ -157,6 +158,7 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   rtf: "RTF",
   mht: "MHT",
   text: "Metin",
+  highlightFields: "Düzenlenebilir alanları vurgula",
   image: "Görüntü",
   resolution: "Çözünürlük (dpi)",
   singleImage: "Tek görüntü",
@@ -265,6 +267,7 @@ export const englishViewerLabels: DocumentViewerLabels = {
   rtf: "RTF",
   mht: "MHT",
   text: "Text",
+  highlightFields: "Highlight editing fields",
   image: "Image",
   resolution: "Resolution (dpi)",
   singleImage: "Single image",

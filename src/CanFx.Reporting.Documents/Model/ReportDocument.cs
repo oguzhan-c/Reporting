@@ -340,6 +340,21 @@ public enum PageOrientation
     Landscape,
 }
 
+/// <summary>Önizlemede düzenleme seçenekleri.</summary>
+public sealed record ReportEditOptions
+{
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Alan kimliği (PDF alan adı; boşsa öğenin adı); her basılışta sıra numarası eklenir.</summary>
+    public string? Id { get; init; }
+
+    /// <summary>Onay kutularında grup: gruptan yalnızca biri işaretli olur (seçenek düğmesi).</summary>
+    public string? GroupId { get; init; }
+
+    /// <summary>Salt okunur (görünür ama değiştirilemez).</summary>
+    public bool ReadOnly { get; init; }
+}
+
 /// <summary>Tasarımcıda gösterilen ölçü birimi (tanım her zaman milimetre).</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<ReportUnit>))]
 public enum ReportUnit
@@ -822,6 +837,12 @@ public sealed record FormattingRule
 public sealed record TextItem : ReportItem
 {
     public string Text { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Önizlemede düzenleme (DevExpress'teki EditOptions): görüntüleyicide değiştirilebilir, PDF'te form alanı (AcroForms) olur;
+    /// dışa aktarırken düzenlenen değer basılır.
+    /// </summary>
+    public ReportEditOptions? EditOptions { get; init; }
 
     /// <summary>
     /// Excel hücre sayı biçimi (DevExpress'teki XlsxFormatString), ör. <c>#,##0.00 "₺"</c>, <c>dd.mm.yyyy</c>; sayı ya da tarih
@@ -1325,6 +1346,9 @@ public enum DuplicateMode
 /// </summary>
 public sealed record CheckBoxItem : ReportItem
 {
+    /// <summary>Önizlemede işaretlenebilir; PDF'te onay kutusu alanı. Aynı <see cref="ReportEditOptions.GroupId"/> seçenek düğmesi gibi.</summary>
+    public ReportEditOptions? EditOptions { get; init; }
+
     /// <summary>İşaret ifadesi, ör. <c>[discontinued]</c>, <c>[stock] = 0</c>.</summary>
     public string Checked { get; init; } = "false";
 

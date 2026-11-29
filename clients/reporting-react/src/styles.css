@@ -929,3 +929,23 @@ textarea.cr-input {
 .cr-input-small {
   width: 5em;
 }
+
+/* Düzenlenebilir alanlar (EditOptions): öğenin kutusunda girdi */
+.cr-doc-field {
+  position: absolute;
+  box-sizing: border-box;
+  margin: 0;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: inherit;
+  resize: none;
+  overflow: hidden;
+}
+.cr-doc-field:focus {
+  outline: 2px solid #2563eb;
+  background: rgba(255, 255, 255, 0.9);
+}
+.cr-doc-field-highlight {
+  border-color: #2563eb;
+  background: rgba(37, 99, 235, 0.08);
+}

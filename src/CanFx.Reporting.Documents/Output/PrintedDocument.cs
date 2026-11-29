@@ -45,6 +45,70 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
         return this with { Pages = Pages.Select(p => p with { Elements = p.Elements.Where(e => !e.IsUnpublished).ToList() }).ToList() };
     }
 
+    /// <summary>
+    /// Düzenlenen alan değerleri uygulanmış kopya (görüntüleyiciden dışa aktarma): metin alanının satırları değere (satır
+    /// sonlarıyla), onay kutusunun işareti değere göre. Bilinmeyen ad ve salt okunur alan yok sayılır.
+    /// </summary>
+    /// <param name="values">Alan adı → metin ya da <see langword="true"/> / <see langword="false"/>.</param>
+    public PrintedDocument WithFieldValues(IReadOnlyDictionary<string, object?>? values)
+    {
+        if (values is not { Count: > 0 })
+            return this;
+        var pages = new List<PrintedPage>(Pages.Count);
+        foreach (PrintedPage page in Pages)
+        {
+            // Değeri verilen onay kutularının eski işaretleri atılır, değere göre yeniden çizilir.
+            var boxes = page.Elements.Where(e => e.Field is { Kind: PrintedFieldKind.CheckBox, ReadOnly: false } f && values.ContainsKey(f.Name))
+                .Select(e => e.Field!.Name).ToHashSet(StringComparer.Ordinal);
+            var elements = new List<PrintedElement>(page.Elements.Count);
+            foreach (PrintedElement element in page.Elements)
+            {
+                if (element.FieldPart is { } part && boxes.Contains(part))
+                    continue;
+                if (element.Field is not { ReadOnly: false } field || !values.TryGetValue(field.Name, out object? value))
+                {
+                    elements.Add(element);
+                    continue;
+                }
+
+                if (field.Kind == PrintedFieldKind.Text && element is PrintedText text)
+                {
+                    string content = value?.ToString() ?? string.Empty;
+                    elements.Add(text with { Lines = content.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n'), Field = field with { Value = content } });
+                }
+                else if (field.Kind == PrintedFieldKind.CheckBox)
+                {
+                    bool isChecked = value is true || (value is string s && bool.TryParse(s, out bool parsed) && parsed);
+                    elements.Add(element with { Field = field with { Checked = isChecked } });
+                    if (isChecked && element is PrintedRectangle box)
+                        elements.Add(CheckMark(box, field.Name));
+                }
+                else
+                {
+                    elements.Add(element);
+                }
+            }
+
+            pages.Add(page with { Elements = elements });
+        }
+
+        return this with { Pages = pages };
+    }
+
+    /// <summary>Onay işareti (motordaki çizimle aynı oranlar).</summary>
+    internal static PrintedPath CheckMark(PrintedRectangle box, string? field)
+    {
+        double glyph = box.Width;
+        return new PrintedPath(box.X, box.Y, glyph, box.Height)
+        {
+            Points = [new PrintedPoint(glyph * 0.2, glyph * 0.52), new PrintedPoint(glyph * 0.42, glyph * 0.76), new PrintedPoint(glyph * 0.8, glyph * 0.24)],
+            Stroke = box.BorderColor ?? "#000000",
+            StrokeWidth = Math.Max(0.8, glyph / 8),
+            IsDecoration = true,
+            FieldPart = field,
+        };
+    }
+
     /// <summary>Yalnızca listedeki sayfalar (<c>1,3-5</c>); yer imleri kalan sayfalarınkiler (silinen üst öğenin altı yukarı çıkar).</summary>
     public PrintedDocument WithPages(string? pageRange)
     {
@@ -72,6 +136,33 @@ public sealed record PrintedBookmark(string Text, int Page, double Y)
 /// <param name="Number">Sayfa numarası (1'den).</param>
 /// <param name="Elements">Öğeler (çizim sırasıyla).</param>
 public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Elements);
+
+/// <summary>Düzenlenebilir alan.</summary>
+/// <param name="Name">Belgede tek ad (PDF alan adı).</param>
+/// <param name="Kind">Metin ya da onay kutusu.</param>
+public sealed record PrintedField(string Name, PrintedFieldKind Kind)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? GroupId { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ReadOnly { get; init; }
+
+    /// <summary>Metin alanının değeri.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Value { get; init; }
+
+    /// <summary>Onay kutusu işaretli.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool Checked { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter<PrintedFieldKind>))]
+public enum PrintedFieldKind
+{
+    Text,
+    CheckBox,
+}
 
 /// <summary>Kenar boşlukları (pt).</summary>
 public sealed record PrintedMargins(double Left, double Top, double Right, double Bottom);
@@ -122,6 +213,15 @@ public abstract record PrintedElement(double X, double Y, double Width, double H
     /// <summary>Çapa adı (<c>#ad</c> bağlantılarının hedefi).</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Anchor { get; init; }
+
+    /// <summary>Düzenlenebilir alan (<see cref="TextItem.EditOptions"/>): görüntüleyicide girdi, PDF'te form alanı.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrintedField? Field { get; init; }
+
+    /// <summary>Düzenlenebilir onay kutusunun işareti (alanın adı): PDF form alanında ve değer değişince çizilmez.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    internal string? FieldPart { get; init; }
 
     /// <summary>Yer imi metni (belge haritası <see cref="PrintedDocument.Bookmarks"/> bundan kurulur).</summary>
     internal string? Bookmark { get; init; }

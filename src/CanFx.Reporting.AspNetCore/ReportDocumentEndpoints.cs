@@ -62,6 +62,9 @@ public sealed record ReportDocumentExportRequest
     /// yazılır. Parola yalnızca bu istekte kullanılır, saklanmaz.
     /// </summary>
     public ReportExportOptions? Options { get; init; }
+
+    /// <summary>Görüntüleyicide düzenlenen alanlar (alan adı → metin ya da true / false): dosyaya bu değerler basılır.</summary>
+    public Dictionary<string, JsonElement>? Fields { get; init; }
 }
 
 public static partial class ReportingEndpoints
@@ -207,6 +210,21 @@ public static partial class ReportingEndpoints
                 && await signer.SignatureAsync(printed!, http.RequestAborted).ConfigureAwait(false) is { } signature)
             {
                 exportOptions = (exportOptions ?? new ReportExportOptions()) with { Pdf = (exportOptions?.Pdf ?? new PdfExportOptions()) with { Signature = signature } };
+            }
+
+            if (request?.Fields is { Count: > 0 } edited)
+            {
+                printed = printed!.WithFieldValues(edited.ToDictionary(
+                    f => f.Key,
+                    f => f.Value.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        JsonValueKind.String => (object?)f.Value.GetString(),
+                        JsonValueKind.Null => null,
+                        _ => f.Value.ToString(),
+                    },
+                    StringComparer.Ordinal));
             }
 
             byte[] file;

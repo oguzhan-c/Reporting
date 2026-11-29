@@ -7,6 +7,7 @@ import type {
   PrintedLineDash,
   PrintedDocument,
   PrintedElement,
+  PrintedField,
   PrintedPage,
   PrintedTextElement,
   ReportExportOptions,
@@ -98,6 +99,29 @@ export function DocumentViewer({
   const [info, setInfo] = useState<ReportDocumentInfo | null>(null);
   const [values, setValues] = useState<ReportParameterValues>(initialParameters ?? {});
   const [printed, setPrinted] = useState<PrintedDocument | null>(null);
+  // Düzenlenebilir alanlar (EditOptions): değerler belge değişince sıfırlanır; dışa aktarmaya gönderilir.
+  const [fieldValues, setFieldValues] = useState<Record<string, string | boolean>>({});
+  const [highlightFields, setHighlightFields] = useState(false);
+  useEffect(() => setFieldValues({}), [printed]);
+  const hasFields = useMemo(() => printed?.pages.some((p) => p.elements.some((e) => e.field)) ?? false, [printed]);
+  const fieldEditing = useMemo(
+    () => ({
+      values: fieldValues,
+      highlight: highlightFields,
+      onChange: (field: PrintedField, value: string | boolean) =>
+        setFieldValues((current) => {
+          const next = { ...current, [field.name]: value };
+          // Aynı gruptaki onay kutuları seçenek düğmesi gibi: biri işaretlenince diğerleri kalkar.
+          if (field.kind === "CheckBox" && value === true && field.groupId && printed) {
+            for (const p of printed.pages)
+              for (const e of p.elements)
+                if (e.field?.kind === "CheckBox" && e.field.groupId === field.groupId && e.field.name !== field.name) next[e.field.name] = false;
+          }
+          return next;
+        }),
+    }),
+    [fieldValues, highlightFields, printed],
+  );
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ReportRenderProgress | null>(null);
   // Sayfa yapısı: uygulanan (çalıştırmaya giden) ve formdaki taslak.
@@ -496,7 +520,13 @@ export function DocumentViewer({
       if (interaction.sort) parameters.$sort = interaction.sort;
       if (interaction.toggled.length > 0) parameters.$expand = interaction.toggled;
       if (pageSetup) parameters.$page = JSON.stringify(pageSetup);
-      const file = await client.exportDocument(name, { format, parameters, culture: culture || null, options: exportOptions });
+      const file = await client.exportDocument(name, {
+        format,
+        parameters,
+        culture: culture || null,
+        options: exportOptions,
+        fields: Object.keys(fieldValues).length > 0 ? fieldValues : undefined,
+      });
       if (open) {
         const url = URL.createObjectURL(file.blob);
         const opened = window.open(url, "_blank");
@@ -731,6 +761,11 @@ export function DocumentViewer({
         </div>
 
         <div className="cr-toolbar-group">
+          {hasFields && (
+            <button type="button" className={"cr-icon" + (highlightFields ? " cr-primary" : "")} title={labels.highlightFields} aria-label={labels.highlightFields} aria-pressed={highlightFields} onClick={() => setHighlightFields(!highlightFields)}>
+              ✎
+            </button>
+          )}
           <button type="button" className={"cr-icon" + (marginLines ? " cr-primary" : "")} title={labels.marginLines} aria-label={labels.marginLines} aria-pressed={marginLines} onClick={() => setMarginLines(!marginLines)}>
             ⬚
           </button>
@@ -1045,6 +1080,7 @@ export function DocumentViewer({
                 label={labels.pageNumber(p.number, pageCount)}
                 rtl={printed.rightToLeft}
                 margins={marginLines ? printed.margins : null}
+                fields={hasFields ? fieldEditing : undefined}
               />
             ))}
           </div>
@@ -1101,6 +1137,7 @@ function PageView({
   gap = GAP,
   rtl,
   margins,
+  fields,
 }: {
   page: PrintedPage;
   width: number;
@@ -1117,6 +1154,8 @@ function PageView({
   rtl?: boolean;
   /** Kenar çizgileri (pt; DevExpress'teki ShowPreviewMarginLines). */
   margins?: { left: number; top: number; right: number; bottom: number } | null;
+  /** Düzenlenebilir alanlar: değerler, değişiklik, vurgu. */
+  fields?: FieldEditing;
 }) {
   const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: gap };
   const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
@@ -1131,9 +1170,16 @@ function PageView({
     >
       {render && (
         <div className="cr-doc-sheet" style={inner} dir={rtl ? "rtl" : undefined}>
-          {page.elements.map((element, i) => (
-            <Element key={i} element={element} highlight={matcher !== null && element.type === "text" && matcher(element)} />
-          ))}
+          {page.elements.map((element, i) =>
+            fields && element.fieldPart ? null : (
+              <Element
+                key={i}
+                element={fields && element.field && element.type === "text" ? { ...element, lines: [] } : element}
+                highlight={matcher !== null && element.type === "text" && matcher(element)}
+              />
+            ),
+          )}
+          {fields && page.elements.map((element, i) => (element.field ? <FieldInput key={`f${i}`} element={element} editing={fields} /> : null))}
           {onLink && page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
           {margins && (
             <div
@@ -1145,6 +1191,52 @@ function PageView({
         </div>
       )}
     </div>
+  );
+}
+
+/** Düzenlenebilir alanların durumu (DocumentViewer → PageView). */
+interface FieldEditing {
+  values: Record<string, string | boolean>;
+  onChange: (field: PrintedField, value: string | boolean) => void;
+  highlight: boolean;
+}
+
+/** Alan girdisi: metin alanı (çok satırlıda textarea) ya da onay kutusu; öğenin kutusunda. */
+function FieldInput({ element, editing }: { element: PrintedElement; editing: FieldEditing }) {
+  const field = element.field!;
+  const style: CSSProperties = { left: `${element.x}pt`, top: `${element.y}pt`, width: `${element.width}pt`, height: `${element.height}pt` };
+  const className = "cr-doc-field" + (editing.highlight ? " cr-doc-field-highlight" : "");
+  if (field.kind === "CheckBox") {
+    const checked = (editing.values[field.name] as boolean | undefined) ?? field.checked ?? false;
+    return (
+      <input
+        type="checkbox"
+        className={className}
+        style={style}
+        checked={checked}
+        disabled={field.readOnly}
+        aria-label={element.alt ?? field.name}
+        onChange={(e) => editing.onChange(field, e.target.checked)}
+      />
+    );
+  }
+  const text = element.type === "text" ? element : null;
+  const value = (editing.values[field.name] as string | undefined) ?? field.value ?? "";
+  const textStyle: CSSProperties = {
+    ...style,
+    fontSize: text ? `${text.fontSize}pt` : undefined,
+    lineHeight: text ? `${text.lineHeight}pt` : undefined,
+    padding: text ? `${text.padding}pt` : undefined,
+    fontWeight: text?.bold ? "bold" : undefined,
+    fontStyle: text?.italic ? "italic" : undefined,
+    textAlign: text?.align === "Center" ? "center" : text?.align === "Right" ? "right" : "left",
+    color: color(text?.color),
+  };
+  const multiline = (text?.lines.length ?? 1) > 1 || value.includes("\n");
+  return multiline ? (
+    <textarea className={className} style={textStyle} value={value} readOnly={field.readOnly} aria-label={element.alt ?? field.name} onChange={(e) => editing.onChange(field, e.target.value)} />
+  ) : (
+    <input type="text" className={className} style={textStyle} value={value} readOnly={field.readOnly} aria-label={element.alt ?? field.name} onChange={(e) => editing.onChange(field, e.target.value)} />
   );
 }
 

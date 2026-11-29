@@ -107,6 +107,8 @@ public sealed class ReportDocumentEngine
         private readonly double _top;
         private double _bottom;
         private readonly double _fullPageHeight; // rulo kağıtta her geçiş bu yükseklikle başlar
+        private readonly Run _root; // ana rapor (alt raporlar alan adlarını onunla sıralar)
+        private int _fieldSequence; // düzenlenebilir alanların sırası (ana raporda; basılırken baştan)
         private readonly double _fullBottom;
 
         /// <summary>Rulo kağıt: sayfa içeriğe göre uzar (yalnızca ana rapor).</summary>
@@ -117,6 +119,7 @@ public sealed class ReportDocumentEngine
             ReportDocumentSources sources, ReportFontCollection fonts, int depth = 0, double? contentWidth = null, Run? parent = null)
         {
             _fonts = fonts;
+            _root = parent?._root ?? this;
             if (depth > ReportDocumentSources.MaxDepth)
                 throw new ReportDefinitionException(ReportText.Format("Alt raporlar çok derin iç içe (sınır {0}): rapor kendini çağırıyor olabilir.", ReportDocumentSources.MaxDepth));
             _sources = sources;
@@ -176,6 +179,13 @@ public sealed class ReportDocumentEngine
 
             static IEnumerable<(string, int, int)> Flatten(IReadOnlyList<PrintedBookmark> marks, int level) =>
                 marks.SelectMany(m => new[] { (m.Text, level, m.Page) }.Concat(Flatten(m.Children, level + 1)));
+        }
+
+        /// <summary>PDF alan adına uygun kimlik: harf, rakam, alt çizgi.</summary>
+        private static string FieldId(string? id)
+        {
+            string clean = string.Concat((id ?? "alan").Select(c => char.IsAsciiLetterOrDigit(c) || c == '_' ? c : '_'));
+            return clean.Length == 0 ? "alan" : clean;
         }
 
         private PrintedDocument ExecuteOnce()
@@ -861,11 +871,34 @@ public sealed class ReportDocumentEngine
         private static PrintedElement Leveled(PrintedElement element, int autoLevel) =>
             element.Bookmark is not null && element.BookmarkLevel < 0 ? element with { BookmarkLevel = autoLevel } : element;
 
-        /// <summary>Dışa aktarılmayan öğenin parçaları işaretlenir; erişilebilir açıklama ilk parçaya.</summary>
-        private static void Unpublish(List<PrintedElement> elements, int first, CompiledItem item)
+        /// <summary>
+        /// Dışa aktarılmayan öğenin parçaları işaretlenir; erişilebilir açıklama ilk parçaya. Düzenlenebilir öğenin ilk parçası
+        /// (metin ya da onay kutusunun kutusu) alan olur, onay işareti alanın parçası.
+        /// </summary>
+        private void Unpublish(List<PrintedElement> elements, int first, CompiledItem item)
         {
             if (item.Alt is { Length: > 0 } alt && first < elements.Count)
                 elements[first] = elements[first] with { Alt = alt };
+            if (item.EditOptions is { Enabled: true } edit && first < elements.Count)
+            {
+                string name = string.Create(CultureInfo.InvariantCulture, $"{FieldId(edit.Id ?? item.Name)}_{++_root._fieldSequence}");
+                PrintedElement head = elements[first];
+                if (item.IsCheckBox)
+                {
+                    bool isChecked = elements.Skip(first + 1).Any(e => e is PrintedPath);
+                    elements[first] = head with { Field = new PrintedField(name, PrintedFieldKind.CheckBox) { GroupId = edit.GroupId, ReadOnly = edit.ReadOnly, Checked = isChecked } };
+                    for (int k = first + 1; k < elements.Count; k++)
+                    {
+                        if (elements[k] is not PrintedText)
+                            elements[k] = elements[k] with { FieldPart = name };
+                    }
+                }
+                else if (head is PrintedText text)
+                {
+                    elements[first] = text with { Field = new PrintedField(name, PrintedFieldKind.Text) { ReadOnly = edit.ReadOnly, Value = string.Join('\n', text.Lines) } };
+                }
+            }
+
             if (item.CanPublish)
                 return;
             for (int k = first; k < elements.Count; k++)
@@ -1246,6 +1279,10 @@ public sealed class ReportDocumentEngine
             public bool CanPublish => _item.CanPublish;
 
             public string? Alt => _item.AccessibleDescription;
+
+            public ReportEditOptions? EditOptions => (_item as TextItem)?.EditOptions ?? (_item as CheckBoxItem)?.EditOptions;
+
+            public bool IsCheckBox => _item is CheckBoxItem;
 
             public string? Name => _item.Name;
 
@@ -2308,6 +2345,7 @@ public sealed class ReportDocumentEngine
                 }
 
                 int total = _pages.Count;
+                _run._root._fieldSequence = 0; // alan adları basılış sırasıyla
                 CrossBands();
                 int depth = _pages.Max(p => p.GroupKeys?.Length ?? 0);
                 var printed = new List<PrintedPage>(total);

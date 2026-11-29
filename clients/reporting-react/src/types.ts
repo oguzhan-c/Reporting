@@ -349,6 +349,8 @@ export interface ReportDocumentExportRequest extends ReportDocumentRunRequest {
   format: ReportDocumentFormat;
   /** Bu aktarmanın seçenekleri (raporun seçeneklerinin üstüne yazılır; parola saklanmaz). */
   options?: ReportExportOptions;
+  /** Görüntüleyicide düzenlenen alanlar (ad → metin / işaret): dosyaya bu değerler basılır. */
+  fields?: Record<string, string | boolean>;
 }
 
 /** Dışa aktarma seçenekleri (boş alanlar varsayılan). */
@@ -409,11 +411,25 @@ export interface ReportFontQuery {
 export type PrintedTextAlign = "Left" | "Center" | "Right";
 export type PrintedVerticalAlign = "Top" | "Middle" | "Bottom";
 
+/** Düzenlenebilir alan (rapordaki EditOptions): görüntüleyicide girdi, PDF'te form alanı. */
+export interface PrintedField {
+  name: string;
+  kind: "Text" | "CheckBox";
+  groupId?: string | null;
+  readOnly?: boolean;
+  value?: string | null;
+  checked?: boolean;
+}
+
 interface PrintedBox {
   x: number;
   y: number;
   width: number;
   height: number;
+  /** Düzenlenebilir alan. */
+  field?: PrintedField | null;
+  /** Düzenlenebilir onay kutusunun işareti (alanın adı): girdi gösterilince çizilmez. */
+  fieldPart?: string | null;
   /** Bağlantı: https://…, mailto:…, #çapa ya da report:Ad?p=değer (ayrıntı raporu). */
   link?: string | null;
   /** Çapa adı (#ad bağlantılarının hedefi). */
