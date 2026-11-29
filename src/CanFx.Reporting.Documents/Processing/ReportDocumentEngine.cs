@@ -2005,6 +2005,7 @@ public sealed class ReportDocumentEngine
                     _pages.RemoveAt(_pages.Count - 1);
 
                 int total = _pages.Count;
+                CrossBands();
                 int depth = _pages.Max(p => p.GroupKeys?.Length ?? 0);
                 var printed = new List<PrintedPage>(total);
                 for (int i = 0; i < total; i++)
@@ -2375,6 +2376,8 @@ public sealed class ReportDocumentEngine
 
                 foreach ((Instance instance, double y, Slice? slice, double x) in page.Bands)
                     AddBand(elements, instance, y, number, total, slice, x);
+                if (_crossBands.TryGetValue(page, out List<PrintedElement>? crossing))
+                    elements.AddRange(crossing);
                 if (!behind)
                     elements.AddRange(watermark);
 
@@ -2385,6 +2388,60 @@ public sealed class ReportDocumentEngine
                 }
 
                 return new PrintedPage(number, elements);
+            }
+
+            private readonly Dictionary<PageState, List<PrintedElement>> _crossBands = new(ReferenceEqualityComparer.Instance);
+
+            /// <summary>
+            /// Çapraz bant öğelerinin sayfa parçaları: başlangıç bandı görülünce açılır, bitiş bandında kapanır; sayfa açıkken
+            /// biterse gövdenin altına kadar çizilir ve sonraki sayfada gövdenin üstünden devam eder.
+            /// </summary>
+            private void CrossBands()
+            {
+                if (_run._document.CrossBandItems.Count == 0)
+                    return;
+                var names = new Dictionary<ReportBand, string>(ReferenceEqualityComparer.Instance);
+                foreach ((string bandName, ReportBand band) in _run._document.Bands)
+                    names.TryAdd(band, bandName);
+                foreach (CrossBandItem item in _run._document.CrossBandItems)
+                {
+                    double? open = null;
+                    foreach (PageState page in _pages)
+                    {
+                        if (open is not null)
+                            open = BodyTop; // önceki sayfadan devam
+                        foreach ((Instance instance, double y, Slice? slice, double _) in page.Bands.OrderBy(b => b.Y))
+                        {
+                            if (instance.Band is null || !names.TryGetValue(instance.Band.Band, out string? name))
+                                continue;
+                            if (open is null && string.Equals(name, item.StartBand, StringComparison.OrdinalIgnoreCase))
+                                open = y + TextLayout.Millimeters(item.StartOffset);
+                            if (open is not null && string.Equals(name, item.EndBand, StringComparison.OrdinalIgnoreCase))
+                            {
+                                double height = item.EndOffset is { } offset
+                                    ? TextLayout.Millimeters(offset)
+                                    : slice is null ? _run.Measure(instance, Context(instance.Rows, 999, 999)).Height : 0;
+                                Segment(page, item, open.Value, y + height);
+                                open = null;
+                            }
+                        }
+
+                        if (open is not null)
+                            Segment(page, item, open.Value, BodyBottom);
+                    }
+                }
+            }
+
+            private void Segment(PageState page, CrossBandItem item, double top, double bottom)
+            {
+                if (bottom - top < 0.01)
+                    return;
+                if (!_crossBands.TryGetValue(page, out List<PrintedElement>? list))
+                    _crossBands[page] = list = [];
+                double x = _run._left + TextLayout.Millimeters(item.X);
+                list.Add(item.Kind == CrossBandKind.Box
+                    ? new PrintedRectangle(x, top, TextLayout.Millimeters(item.Width), bottom - top) { BorderColor = item.Color, BorderWidth = item.Thickness, Dash = item.Dash }
+                    : new PrintedLine(x, top, 0, bottom - top) { Color = item.Color, Thickness = item.Thickness, Dash = item.Dash });
             }
 
             private TextTemplate? _watermarkText;

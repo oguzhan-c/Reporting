@@ -377,6 +377,17 @@ public static class ReportDocumentJson
         for (int d = 0; d < document.DetailReports.Count; d++)
             CheckDetail($"DetailReports[{d}]{(document.DetailReports[d].Name is { Length: > 0 } n ? $" ({n})" : string.Empty)}", document.DetailReports[d]);
 
+        var bandNames = document.Bands.Select(b => b.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        for (int c = 0; c < document.CrossBandItems.Count; c++)
+        {
+            CrossBandItem cross = document.CrossBandItems[c];
+            foreach (string band in new[] { cross.StartBand, cross.EndBand })
+            {
+                if (!bandNames.Contains(band))
+                    errors.Add(ReportText.Format("{0}: '{1}' bandı raporda yok.", $"CrossBandItems[{c}]", band));
+            }
+        }
+
         if (document.ExportOptions is { } exportOptions)
             errors.AddRange(exportOptions.Errors());
 

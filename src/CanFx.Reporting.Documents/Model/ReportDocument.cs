@@ -102,6 +102,12 @@ public sealed class ReportDocument
     public ReportExportOptions? ExportOptions { get; set; }
 
     /// <summary>
+    /// Çapraz bant öğeleri (DevExpress'teki XRCrossBandLine / XRCrossBandBox): bir bandın başından başka bandın sonuna
+    /// uzanan dikey çizgi ya da kutu; sayfa değişirse her sayfada gövdenin üstüne / altına kadar bölünür.
+    /// </summary>
+    public List<CrossBandItem> CrossBandItems { get; set; } = [];
+
+    /// <summary>
     /// Stil sayfası (DevExpress'teki StyleSheet): kayıtlı ortak biçimler (<c>AddStyleSheet</c>, gömülü <c>.cfxstyles</c>).
     /// Raporun kendi <see cref="Styles"/>'ındaki aynı adlı biçim sayfadakinin önüne geçer.
     /// </summary>
@@ -715,6 +721,47 @@ public sealed record LineItem : ReportItem
     public double Thickness { get; init; } = 0.5;
 
     /// <summary>Çizgi biçimi (DevExpress'teki LineStyle / BorderDashStyle).</summary>
+    public LineDash Dash { get; init; }
+}
+
+/// <summary>Çapraz bant öğesinin türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<CrossBandKind>))]
+public enum CrossBandKind
+{
+    Line,
+    Box,
+}
+
+/// <summary>
+/// Çapraz bant çizgisi / kutusu: <see cref="StartBand"/>'ın her örneğinden sonraki <see cref="EndBand"/> örneğine kadar.
+/// Bant adları <see cref="ReportDocument.Bands"/>'teki gibi: <c>ReportHeader</c>, <c>Groups[0].Header</c>, <c>Detail</c>,
+/// <c>Groups[0].Footer</c>, <c>ReportFooter</c>.
+/// </summary>
+public sealed record CrossBandItem
+{
+    public CrossBandKind Kind { get; init; } = CrossBandKind.Line;
+
+    public string StartBand { get; init; } = "ReportHeader";
+
+    public string EndBand { get; init; } = "ReportFooter";
+
+    /// <summary>Soldan konum (mm).</summary>
+    public double X { get; init; }
+
+    /// <summary>Kutunun genişliği (mm; çizgide kullanılmaz).</summary>
+    public double Width { get; init; } = 20;
+
+    /// <summary>Başlangıç bandının üstünden uzaklık (mm).</summary>
+    public double StartOffset { get; init; }
+
+    /// <summary>Bitiş bandının üstünden uzaklık (mm); boşsa bandın altı.</summary>
+    public double? EndOffset { get; init; }
+
+    public string Color { get; init; } = "#000000";
+
+    /// <summary>Kalınlık (pt).</summary>
+    public double Thickness { get; init; } = 0.5;
+
     public LineDash Dash { get; init; }
 }
 
