@@ -267,6 +267,16 @@ public static class ReportDocumentJson
                         errors.Add(ReportText.Format("{0}: Maximum, Minimum'dan büyük olmalı.", owner));
                 }
 
+                if (item is CharacterCombItem comb)
+                {
+                    CheckTemplate($"{owner}.Text", comb.Text);
+                    if (comb.CellWidth <= 0 || comb.CellHeight <= 0 || comb.Spacing < 0)
+                        errors.Add(ReportText.Format("{0}: kutu ölçüleri pozitif olmalı.", owner));
+                }
+
+                if (item is ShapeItem { Sides: < 3 or > 24 })
+                    errors.Add(ReportText.Format("{0}: Sides 3 ile 24 arasında olmalı.", owner));
+
                 if (item is BarcodeItem barcode)
                 {
                     try

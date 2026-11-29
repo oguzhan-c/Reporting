@@ -906,6 +906,8 @@ public sealed class ReportDocumentEngine
 
                 if (item is PanelItem panel)
                     _children = panel.Items.Select(i => new CompiledItem(i is PageInfoItem info ? info.ToText() : i, run, odd, even)).ToArray();
+                if (item is CharacterCombItem comb)
+                    _template = TextTemplate.Parse(comb.Text, run._scope.Full);
                 if (item is BarcodeItem code)
                     _template = TextTemplate.Parse(code.Text, run._scope.Full);
                 if (item is CheckBoxItem box)
@@ -1020,7 +1022,7 @@ public sealed class ReportDocumentEngine
                     case LineItem line:
                     {
                         ReportStyle bound = Ruled(row, context);
-                        return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = bound.Color ?? line.Color, Thickness = bound.BorderWidth ?? line.Thickness }, null, DesignHeight);
+                        return new ItemLayout(new PrintedLine(X, Y, Width, DesignHeight) { Color = bound.Color ?? line.Color, Thickness = bound.BorderWidth ?? line.Thickness, Dash = line.Dash }, null, DesignHeight);
                     }
 
                     case RectangleItem rectangle:
@@ -1032,6 +1034,7 @@ public sealed class ReportDocumentEngine
                                 Fill = bound.Background ?? rectangle.Fill,
                                 BorderColor = bound.BorderColor ?? rectangle.BorderColor,
                                 BorderWidth = bound.BorderWidth ?? rectangle.BorderWidth,
+                                Dash = rectangle.Dash,
                             },
                             null,
                             DesignHeight);
@@ -1071,6 +1074,24 @@ public sealed class ReportDocumentEngine
                         return new ItemLayout(null, IndicatorLayout.Gauge(gauge, gaugeValue, gaugeTarget, gaugeText, Width, DesignHeight, gaugeSize), DesignHeight);
                     }
 
+                    case ShapeItem shape:
+                    {
+                        ReportStyle bound = Ruled(row, context);
+                        double shapeBorder = bound.BorderWidth ?? shape.BorderWidth;
+                        string? stroke = shapeBorder > 0 ? bound.BorderColor ?? shape.BorderColor : null;
+                        return new ItemLayout(null, [new PrintedPath(0, 0, Width, DesignHeight)
+                        {
+                            Points = ShapeLayout.Points(shape, Width, DesignHeight),
+                            Closed = true,
+                            Fill = bound.Background ?? shape.Fill,
+                            Stroke = stroke,
+                            StrokeWidth = stroke is null ? 0 : shapeBorder,
+                            Dash = shape.Dash,
+                        }], DesignHeight);
+                    }
+
+                    case CharacterCombItem comb:
+                        return Comb(comb, row, context);
                     case PageBreakItem:
                         return new ItemLayout(new PrintedPageBreak(X, Y, 0, 0), null, 0);
                 }
@@ -1135,6 +1156,9 @@ public sealed class ReportDocumentEngine
                     BorderRight = borderWidth > 0 && Side("Right"),
                     BorderBottom = borderWidth > 0 && Side("Bottom") && !continues,
                     BorderLeft = borderWidth > 0 && Side("Left"),
+                    BorderDash = text.BorderDash,
+                    Underline = text.Underline,
+                    Strikeout = text.Strikeout,
                     Angle = angle,
                 };
                 return new ItemLayout(element, null, height);
@@ -1144,6 +1168,57 @@ public sealed class ReportDocumentEngine
             /// Panel: içindeki öğeler panelin köşesine göre basılır (görünürlükleri ayrı ayrı); panel en alttaki öğeye kadar
             /// uzar (<see cref="PanelItem.CanGrow"/>). Önce arka plan ve kenarlık.
             /// </summary>
+            /// <summary>Karakter tarağı: kutular soldan sağa, satır satır; her karakter kendi kutusunun ortasında.</summary>
+            private ItemLayout Comb(CharacterCombItem comb, object?[] row, ReportEvaluationContext context)
+            {
+                ReportStyle rule = StyleBindings.Overlay(Bound(row, context), StyleRules.Match(_rules, row, context));
+                string value = _template!.Evaluate(row, context, (v, f) => _run.Format(v, f));
+                double cellWidth = TextLayout.Millimeters(Math.Max(1, comb.CellWidth)), cellHeight = TextLayout.Millimeters(Math.Max(1, comb.CellHeight));
+                double spacing = TextLayout.Millimeters(Math.Max(0, comb.Spacing));
+                int columns = Math.Max(1, (int)Math.Floor((Width + spacing + 0.01) / (cellWidth + spacing)));
+                int rows = Math.Max(1, (int)Math.Floor((DesignHeight + spacing + 0.01) / (cellHeight + spacing)));
+                double size = rule.FontSize ?? comb.FontSize ?? _style.FontSize ?? 10;
+                bool bold = rule.Bold ?? comb.Bold ?? _style.Bold ?? false;
+                (_, string? family) = _run.Measurer(rule.FontFamily ?? comb.FontFamily ?? _style.FontFamily, bold, false, size);
+                string color = rule.Color ?? comb.Color ?? _style.Color ?? "#000000";
+                double borderWidth = rule.BorderWidth ?? comb.BorderWidth;
+                string? border = borderWidth > 0 ? rule.BorderColor ?? comb.BorderColor : null;
+
+                // Metin öğeleri (grafem): birleşik karakterler (ör. İ + nokta) tek kutuda.
+                var characters = new List<string>();
+                System.Globalization.TextElementEnumerator elements = System.Globalization.StringInfo.GetTextElementEnumerator(value);
+                while (elements.MoveNext())
+                    characters.Add(elements.GetTextElement());
+
+                var parts = new List<PrintedElement>();
+                for (int r = 0; r < rows; r++)
+                {
+                    for (int c = 0; c < columns; c++)
+                    {
+                        int index = (r * columns) + c;
+                        double x = c * (cellWidth + spacing), y = r * (cellHeight + spacing);
+                        if (border is not null)
+                            parts.Add(new PrintedRectangle(x, y, cellWidth, cellHeight) { BorderColor = border, BorderWidth = borderWidth, Fill = rule.Background });
+                        if (index < characters.Count && characters[index] != " ")
+                        {
+                            parts.Add(new PrintedText(x, y, cellWidth, cellHeight, [characters[index]])
+                            {
+                                FontFamily = family,
+                                FontSize = size,
+                                Bold = bold,
+                                Color = color,
+                                Align = TextAlign.Center,
+                                VerticalAlign = VerticalAlign.Middle,
+                                LineHeight = size * TextLayout.LineFactor,
+                                Padding = 0,
+                            });
+                        }
+                    }
+                }
+
+                return new ItemLayout(null, parts, DesignHeight);
+            }
+
             private ItemLayout Panel(PanelItem panel, object?[] row, ReportEvaluationContext context)
             {
                 var inner = new List<PrintedElement>();

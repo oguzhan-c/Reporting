@@ -4,6 +4,7 @@ import { missingParameters, ParameterForm } from "./ParameterForm";
 import { parseDrillLink } from "./types";
 import type {
   PrintedBookmark,
+  PrintedLineDash,
   PrintedDocument,
   PrintedElement,
   PrintedPage,
@@ -655,13 +656,25 @@ function Link({ element, onLink }: { element: PrintedElement; onLink: (link: str
   );
 }
 
+/** CSS kenarlık biçimi (DashDot CSS'te yok: noktalı). */
+const cssDash = (dash: PrintedLineDash | undefined) => (dash === "Dash" ? "dashed" : dash === "Dot" || dash === "DashDot" ? "dotted" : "solid");
+
+/** SVG kesik çizgi deseni (PDF'teki gibi kalınlıkla orantılı). */
+function svgDash(dash: PrintedLineDash | undefined, width: number): string | undefined {
+  const w = Math.max(0.5, width);
+  if (dash === "Dash") return `${w * 3} ${w * 2}`;
+  if (dash === "Dot") return `${w} ${w * 1.5}`;
+  if (dash === "DashDot") return `${w * 3} ${w * 1.5} ${w} ${w * 1.5}`;
+  return undefined;
+}
+
 const color = (value: string | null | undefined) => (value && /^#[0-9a-fA-F]{6}$/.test(value) ? value : undefined);
 
 function Element({ element, highlight }: { element: PrintedElement; highlight: boolean }) {
   const box: CSSProperties = { left: `${element.x}pt`, top: `${element.y}pt`, width: `${element.width}pt`, height: `${element.height}pt` };
   switch (element.type) {
     case "text": {
-      const border = `${element.borderWidth}pt solid ${color(element.borderColor) ?? "#000"}`;
+      const border = `${element.borderWidth}pt ${cssDash(element.borderDash)} ${color(element.borderColor) ?? "#000"}`;
       const style: CSSProperties = {
         ...box,
         fontFamily: element.fontFamily ? `"${element.fontFamily}", Helvetica, Arial, sans-serif` : undefined,
@@ -680,6 +693,7 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
         borderRight: element.borderWidth > 0 && element.borderRight ? border : undefined,
         borderBottom: element.borderWidth > 0 && element.borderBottom ? border : undefined,
         borderLeft: element.borderWidth > 0 && element.borderLeft ? border : undefined,
+        textDecoration: [element.underline ? "underline" : "", element.strikeout ? "line-through" : ""].filter(Boolean).join(" ") || undefined,
       };
       const text = element.lines.join("\n");
       const angle = element.angle ?? 0;
@@ -740,7 +754,7 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
             top: `${element.y}pt`,
             width: `${length}pt`,
             height: 0,
-            borderTop: `${element.thickness}pt solid ${color(element.color) ?? "#000"}`,
+            borderTop: `${element.thickness}pt ${cssDash(element.dash)} ${color(element.color) ?? "#000"}`,
             transformOrigin: "0 0",
             transform: `rotate(${angle}deg)`,
           }}
@@ -754,7 +768,7 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
           style={{
             ...box,
             background: color(element.fill),
-            border: element.borderWidth > 0 && color(element.borderColor) ? `${element.borderWidth}pt solid ${color(element.borderColor)}` : undefined,
+            border: element.borderWidth > 0 && color(element.borderColor) ? `${element.borderWidth}pt ${cssDash(element.dash)} ${color(element.borderColor)}` : undefined,
           }}
         />
       );
@@ -793,6 +807,7 @@ function Element({ element, highlight }: { element: PrintedElement; highlight: b
             fill={color(element.fill) ?? "none"}
             stroke={element.stroke && element.strokeWidth > 0 ? color(element.stroke) : undefined}
             strokeWidth={element.strokeWidth}
+            strokeDasharray={svgDash(element.dash, element.strokeWidth)}
             strokeLinejoin="round"
           />
         </svg>

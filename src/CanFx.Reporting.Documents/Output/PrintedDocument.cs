@@ -142,6 +142,12 @@ public sealed record PrintedText(double X, double Y, double Width, double Height
     public bool BorderBottom { get; init; }
 
     public bool BorderLeft { get; init; }
+
+    public LineDash BorderDash { get; init; }
+
+    public bool Underline { get; init; }
+
+    public bool Strikeout { get; init; }
 }
 
 /// <summary>Çizgi: (X, Y) → (X + Width, Y + Height).</summary>
@@ -150,6 +156,8 @@ public sealed record PrintedLine(double X, double Y, double Width, double Height
     public string Color { get; init; } = "#000000";
 
     public double Thickness { get; init; } = 0.5;
+
+    public LineDash Dash { get; init; }
 }
 
 public sealed record PrintedRectangle(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
@@ -159,6 +167,8 @@ public sealed record PrintedRectangle(double X, double Y, double Width, double H
     public string? BorderColor { get; init; }
 
     public double BorderWidth { get; init; }
+
+    public LineDash Dash { get; init; }
 }
 
 /// <summary>Noktası (pt), yolun kutusuna göre.</summary>
@@ -177,6 +187,8 @@ public sealed record PrintedPath(double X, double Y, double Width, double Height
     public string? Stroke { get; init; }
 
     public double StrokeWidth { get; init; } = 1;
+
+    public LineDash Dash { get; init; }
 }
 
 /// <summary>Sayfa sonu işareti (<see cref="PageBreakItem"/>): yalnızca motorun içinde; çıktıya yazılmaz.</summary>

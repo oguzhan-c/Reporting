@@ -391,12 +391,19 @@ export interface PrintedTextElement extends PrintedBox {
   borderLeft: boolean;
   /** Döndürme (derece, saat yönünün tersine: 90, 180, 270); yoksa 0. */
   angle?: number;
+  borderDash?: PrintedLineDash;
+  underline?: boolean;
+  strikeout?: boolean;
 }
+
+/** Çizgi / kenarlık biçimi. */
+export type PrintedLineDash = "Solid" | "Dash" | "Dot" | "DashDot";
 
 export interface PrintedLineElement extends PrintedBox {
   type: "line";
   color: string;
   thickness: number;
+  dash?: PrintedLineDash;
 }
 
 export interface PrintedRectangleElement extends PrintedBox {
@@ -404,6 +411,7 @@ export interface PrintedRectangleElement extends PrintedBox {
   fill?: string | null;
   borderColor?: string | null;
   borderWidth: number;
+  dash?: PrintedLineDash;
 }
 
 /** Grafik yolu: noktalar kutunun sol üst köşesine göre. */
@@ -414,6 +422,7 @@ export interface PrintedPathElement extends PrintedBox {
   fill?: string | null;
   stroke?: string | null;
   strokeWidth: number;
+  dash?: PrintedLineDash;
 }
 
 /** Görüntü: kutuya kesilir; çizim dikdörtgeni kutuya göre (pt). `data` base64. */

@@ -110,14 +110,14 @@ public static class ReportDocumentWord
                     Text(body, text);
                     break;
                 case PrintedRectangle rectangle:
-                    Shape(body, rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height, "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>", rectangle.Fill, rectangle.BorderWidth > 0 ? rectangle.BorderColor : null, rectangle.BorderWidth);
+                    Shape(body, rectangle.X, rectangle.Y, rectangle.Width, rectangle.Height, "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>", rectangle.Fill, rectangle.BorderWidth > 0 ? rectangle.BorderColor : null, rectangle.BorderWidth, dash: rectangle.Dash);
                     break;
                 case PrintedLine line:
                 {
                     // Çizgi: kutu sol üstten; ters yönler çevirme (flipH / flipV) ile.
                     double x = Math.Min(line.X, line.X + line.Width), y = Math.Min(line.Y, line.Y + line.Height);
                     string flip = (line.Width < 0 ? " flipH=\"1\"" : string.Empty) + (line.Height < 0 ? " flipV=\"1\"" : string.Empty);
-                    Shape(body, x, y, Math.Abs(line.Width), Math.Abs(line.Height), "<a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>", null, line.Color, line.Thickness, flip);
+                    Shape(body, x, y, Math.Abs(line.Width), Math.Abs(line.Height), "<a:prstGeom prst=\"line\"><a:avLst/></a:prstGeom>", null, line.Color, line.Thickness, flip, dash: line.Dash);
                     break;
                 }
 
@@ -135,7 +135,7 @@ public static class ReportDocumentWord
                     if (path.Closed)
                         geometry.Append("<a:close/>");
                     geometry.Append("</a:path></a:pathLst></a:custGeom>");
-                    Shape(body, path.X, path.Y, path.Width, path.Height, geometry.ToString(), path.Fill, path.StrokeWidth > 0 ? path.Stroke : null, path.StrokeWidth);
+                    Shape(body, path.X, path.Y, path.Width, path.Height, geometry.ToString(), path.Fill, path.StrokeWidth > 0 ? path.Stroke : null, path.StrokeWidth, dash: path.Dash);
                     break;
                 }
 
@@ -174,7 +174,7 @@ public static class ReportDocumentWord
             long inset = E(text.Padding);
             string? all = text.BorderWidth > 0 && text.BorderTop && text.BorderRight && text.BorderBottom && text.BorderLeft ? text.BorderColor : null; // dört kenar: şeklin çizgisi
             string box = $"<wps:txbx><w:txbxContent>{content}</w:txbxContent></wps:txbx><wps:bodyPr rot=\"0\" wrap=\"none\" lIns=\"{inset}\" tIns=\"{inset}\" rIns=\"{inset}\" bIns=\"{inset}\" anchor=\"{anchorV}\"{vertical}><a:noAutofit/></wps:bodyPr>";
-            Shape(body, text.X, text.Y, text.Width, text.Height, "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>", text.Background, all, text.BorderWidth, string.Empty, rotation, box);
+            Shape(body, text.X, text.Y, text.Width, text.Height, "<a:prstGeom prst=\"rect\"><a:avLst/></a:prstGeom>", text.Background, all, text.BorderWidth, string.Empty, rotation, box, text.BorderDash);
 
             // Kenarların bir kısmı: ayrı çizgiler.
             if (text.BorderWidth > 0 && all is null)
@@ -182,7 +182,7 @@ public static class ReportDocumentWord
                 void Side(bool on, double x1, double y1, double x2, double y2)
                 {
                     if (on)
-                        Element(body, new PrintedLine(x1, y1, x2 - x1, y2 - y1) { Color = text.BorderColor, Thickness = text.BorderWidth });
+                        Element(body, new PrintedLine(x1, y1, x2 - x1, y2 - y1) { Color = text.BorderColor, Thickness = text.BorderWidth, Dash = text.BorderDash });
                 }
 
                 double r = text.X + text.Width, b = text.Y + text.Height;
@@ -201,8 +201,12 @@ public static class ReportDocumentWord
                 run.Append("<w:b/>");
             if (text.Italic)
                 run.Append("<w:i/>");
+            if (text.Strikeout)
+                run.Append("<w:strike/>");
             run.Append("<w:color w:val=\"").Append(Hex(text.Color) ?? "000000").Append("\"/>")
-                .Append(CultureInfo.InvariantCulture, $"<w:sz w:val=\"{Math.Max(2, (int)Math.Round(text.FontSize * 2))}\"/></w:rPr>")
+                .Append(CultureInfo.InvariantCulture, $"<w:sz w:val=\"{Math.Max(2, (int)Math.Round(text.FontSize * 2))}\"/>")
+                .Append(text.Underline ? "<w:u w:val=\"single\"/>" : string.Empty)
+                .Append("</w:rPr>")
                 .Append("<w:t xml:space=\"preserve\">").Append(Xml(line)).Append("</w:t></w:r>");
             return run.ToString();
         }
@@ -234,7 +238,7 @@ public static class ReportDocumentWord
 
         private void Shape(
             StringBuilder body, double x, double y, double width, double height, string geometry, string? fill, string? stroke, double strokeWidth,
-            string flip = "", int rotation = 0, string? textBox = null)
+            string flip = "", int rotation = 0, string? textBox = null, LineDash dash = LineDash.Solid)
         {
             int id = ++_shape;
             body.Append(Anchor(id, x, y, width, height))
@@ -244,7 +248,7 @@ public static class ReportDocumentWord
                 .Append(geometry)
                 .Append(Hex(fill) is { } fillHex ? $"<a:solidFill><a:srgbClr val=\"{fillHex}\"/></a:solidFill>" : "<a:noFill/>")
                 .Append(Hex(stroke) is { } strokeHex
-                    ? $"<a:ln w=\"{E(strokeWidth)}\"><a:solidFill><a:srgbClr val=\"{strokeHex}\"/></a:solidFill></a:ln>"
+                    ? $"<a:ln w=\"{E(strokeWidth)}\"><a:solidFill><a:srgbClr val=\"{strokeHex}\"/></a:solidFill>{dash switch { LineDash.Dash => "<a:prstDash val=\"dash\"/>", LineDash.Dot => "<a:prstDash val=\"sysDot\"/>", LineDash.DashDot => "<a:prstDash val=\"dashDot\"/>", _ => string.Empty }}</a:ln>"
                     : "<a:ln><a:noFill/></a:ln>")
                 .Append("</wps:spPr>")
                 .Append(textBox ?? "<wps:bodyPr/>")

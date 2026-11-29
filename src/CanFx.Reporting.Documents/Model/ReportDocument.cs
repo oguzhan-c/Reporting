@@ -528,6 +528,8 @@ public sealed record ReportStyle
 [JsonDerivedType(typeof(PanelItem), "panel")]
 [JsonDerivedType(typeof(SparklineItem), "sparkline")]
 [JsonDerivedType(typeof(GaugeItem), "gauge")]
+[JsonDerivedType(typeof(ShapeItem), "shape")]
+[JsonDerivedType(typeof(CharacterCombItem), "comb")]
 public abstract record ReportItem
 {
     public string? Name { get; init; }
@@ -626,6 +628,15 @@ public sealed record TextItem : ReportItem
 {
     public string Text { get; init; } = string.Empty;
 
+    /// <summary>Altı çizili.</summary>
+    public bool Underline { get; init; }
+
+    /// <summary>Üstü çizili.</summary>
+    public bool Strikeout { get; init; }
+
+    /// <summary>Kenarlık çizgisinin biçimi.</summary>
+    public LineDash BorderDash { get; init; }
+
     /// <summary>
     /// Etkileşimli sıralama (DevExpress'teki InteractiveSorting): görüntüleyicide başlığa tıklanınca detay bu ifadeyle
     /// (yeniden tıklanınca azalan) sıralanır, ör. <c>[amount]</c>.
@@ -689,6 +700,98 @@ public sealed record LineItem : ReportItem
 
     /// <summary>Kalınlık (pt).</summary>
     public double Thickness { get; init; } = 0.5;
+
+    /// <summary>Çizgi biçimi (DevExpress'teki LineStyle / BorderDashStyle).</summary>
+    public LineDash Dash { get; init; }
+}
+
+/// <summary>Çizgi ve kenarlık biçimi.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<LineDash>))]
+public enum LineDash
+{
+    Solid,
+    Dash,
+    Dot,
+    DashDot,
+}
+
+/// <summary>Şeklin türü.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ShapeKind>))]
+public enum ShapeKind
+{
+    Ellipse,
+    RoundedRectangle,
+    Triangle,
+    Diamond,
+
+    /// <summary>Düzgün çokgen (<see cref="ShapeItem.Sides"/> kenar).</summary>
+    Polygon,
+
+    /// <summary>Yıldız (<see cref="ShapeItem.Sides"/> köşe).</summary>
+    Star,
+
+    /// <summary>Sağa ok (<see cref="ShapeItem.Angle"/> ile döndürülür).</summary>
+    Arrow,
+    Cross,
+}
+
+/// <summary>
+/// Şekil (DevExpress'teki XRShape): elips, yuvarlak köşeli dikdörtgen, üçgen, eşkenar dörtgen, çokgen, yıldız, ok, artı.
+/// Kutuya sığdırılır; <see cref="Angle"/> derece (saat yönünün tersine) döndürür.
+/// </summary>
+public sealed record ShapeItem : ReportItem
+{
+    public ShapeKind Kind { get; init; } = ShapeKind.Ellipse;
+
+    public string? Fill { get; init; }
+
+    public string? BorderColor { get; init; } = "#000000";
+
+    /// <summary>Kenarlık kalınlığı (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; } = 0.5;
+
+    public LineDash Dash { get; init; }
+
+    /// <summary>Çokgenin kenar, yıldızın köşe sayısı (3-24).</summary>
+    public int Sides { get; init; } = 5;
+
+    /// <summary>Yuvarlak köşe yarıçapı (mm).</summary>
+    public double Radius { get; init; } = 3;
+
+    /// <summary>Döndürme (derece, saat yönünün tersine).</summary>
+    public int Angle { get; init; }
+}
+
+/// <summary>
+/// Karakter tarağı (DevExpress'teki XRCharacterComb): her karakter ayrı kutuda (form alanları: T.C. no, IBAN, posta
+/// kodu). Kutular soldan sağa, sığmazsa alt satıra; sığmayan karakterler atılır.
+/// </summary>
+public sealed record CharacterCombItem : ReportItem
+{
+    /// <summary>Metin şablonu (ör. <c>{[taxNumber]}</c>).</summary>
+    public string Text { get; init; } = string.Empty;
+
+    /// <summary>Kutu genişliği (mm).</summary>
+    public double CellWidth { get; init; } = 5;
+
+    /// <summary>Kutu yüksekliği (mm).</summary>
+    public double CellHeight { get; init; } = 6;
+
+    /// <summary>Kutular arası boşluk (mm).</summary>
+    public double Spacing { get; init; }
+
+    public double? FontSize { get; init; }
+
+    public bool? Bold { get; init; }
+
+    public string? Color { get; init; }
+
+    public string? BorderColor { get; init; } = "#000000";
+
+    /// <summary>Kutu kenarlığı (pt); 0 yok.</summary>
+    public double BorderWidth { get; init; } = 0.5;
+
+    public string? FontFamily { get; init; }
 }
 
 /// <summary>Dikdörtgen (dolgu ve kenarlık).</summary>
@@ -700,6 +803,8 @@ public sealed record RectangleItem : ReportItem
 
     /// <summary>Kenarlık kalınlığı (pt); 0 yok.</summary>
     public double BorderWidth { get; init; } = 0.5;
+
+    public LineDash Dash { get; init; }
 }
 
 /// <summary>

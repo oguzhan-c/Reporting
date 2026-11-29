@@ -162,7 +162,9 @@ public static class ReportDocumentExporter
                         .Append(text.VerticalAlign == VerticalAlign.Middle ? "center" : "flex-end");
                 }
 
-                string border = $"{N(text.BorderWidth)}pt solid {Color(text.BorderColor)}";
+                string border = $"{N(text.BorderWidth)}pt {CssDash(text.BorderDash)} {Color(text.BorderColor)}";
+                if (text.Underline || text.Strikeout)
+                    style.Append(";text-decoration:").Append(text.Underline && text.Strikeout ? "underline line-through" : text.Underline ? "underline" : "line-through");
                 if (text.BorderTop)
                     outer.Append(";border-top:").Append(border);
                 if (text.BorderRight)
@@ -186,7 +188,7 @@ public static class ReportDocumentExporter
                 double length = Math.Sqrt((line.Width * line.Width) + (line.Height * line.Height));
                 double angle = Math.Atan2(line.Height, line.Width) * 180 / Math.PI;
                 html.Append(CultureInfo.InvariantCulture,
-                    $"<div style=\"left:{N(line.X)}pt;top:{N(line.Y)}pt;width:{N(length)}pt;height:0;border-top:{N(line.Thickness)}pt solid {Color(line.Color)};transform-origin:0 0;transform:rotate({N(angle)}deg)\"></div>");
+                    $"<div style=\"left:{N(line.X)}pt;top:{N(line.Y)}pt;width:{N(length)}pt;height:0;border-top:{N(line.Thickness)}pt {CssDash(line.Dash)} {Color(line.Color)};transform-origin:0 0;transform:rotate({N(angle)}deg)\"></div>");
                 break;
 
             case PrintedPath path when path.Points.Count > 1:
@@ -198,7 +200,12 @@ public static class ReportDocumentExporter
                     html.Append('Z');
                 html.Append("\" fill=\"").Append(path.Fill is null ? "none" : Color(path.Fill)).Append('"');
                 if (path.Stroke is not null && path.StrokeWidth > 0)
+                {
                     html.Append(" stroke=\"").Append(Color(path.Stroke)).Append(CultureInfo.InvariantCulture, $"\" stroke-width=\"{N(path.StrokeWidth)}\" stroke-linejoin=\"round\"");
+                    if (path.Dash != LineDash.Solid)
+                        html.Append(" stroke-dasharray=\"").Append(DashPattern(path.Dash, path.StrokeWidth)[1..^5]).Append('"');
+                }
+
                 html.Append("/></svg>");
                 break;
 
@@ -213,7 +220,7 @@ public static class ReportDocumentExporter
                 if (rectangle.Fill is { } fill)
                     html.Append(";background:").Append(Color(fill));
                 if (rectangle.BorderWidth > 0 && rectangle.BorderColor is { } borderColor)
-                    html.Append(CultureInfo.InvariantCulture, $";border:{N(rectangle.BorderWidth)}pt solid {Color(borderColor)}");
+                    html.Append(CultureInfo.InvariantCulture, $";border:{N(rectangle.BorderWidth)}pt {CssDash(rectangle.Dash)} {Color(borderColor)}");
                 html.Append("\"></div>");
                 break;
         }
@@ -371,7 +378,7 @@ public static class ReportDocumentExporter
                 if (rectangle.Fill is { } fill)
                     Rect(pdf, rectangle.X, Flip(rectangle.Y + rectangle.Height), rectangle.Width, rectangle.Height, fill, fillOnly: true, 0);
                 if (rectangle.BorderWidth > 0 && rectangle.BorderColor is { } border)
-                    Rect(pdf, rectangle.X, Flip(rectangle.Y + rectangle.Height), rectangle.Width, rectangle.Height, border, fillOnly: false, rectangle.BorderWidth);
+                    Rect(pdf, rectangle.X, Flip(rectangle.Y + rectangle.Height), rectangle.Width, rectangle.Height, border, fillOnly: false, rectangle.BorderWidth, rectangle.Dash);
                 break;
 
             case PrintedPath path when path.Points.Count > 1:
@@ -393,7 +400,7 @@ public static class ReportDocumentExporter
                 }
 
                 if (stroked)
-                    Stroke(pdf, path.Stroke!, path.StrokeWidth);
+                    Stroke(pdf, path.Stroke!, path.StrokeWidth, path.Dash);
                 pdf.Append(d).Append(filled && stroked ? "B" : filled ? "f" : "S").Append(" Q\n");
                 break;
             }
@@ -405,7 +412,7 @@ public static class ReportDocumentExporter
                 break;
 
             case PrintedLine line:
-                Stroke(pdf, line.Color, line.Thickness);
+                Stroke(pdf, line.Color, line.Thickness, line.Dash);
                 pdf.Append(CultureInfo.InvariantCulture, $"{N(line.X)} {N(Flip(line.Y))} m {N(line.X + line.Width)} {N(Flip(line.Y + line.Height))} l S\n");
                 break;
 
@@ -450,7 +457,7 @@ public static class ReportDocumentExporter
 
                 if (text.BorderWidth > 0)
                 {
-                    Stroke(pdf, text.BorderColor, text.BorderWidth);
+                    Stroke(pdf, text.BorderColor, text.BorderWidth, text.BorderDash);
                     double left = text.X, right = text.X + text.Width, top2 = Flip(text.Y), bottom = Flip(text.Y + text.Height);
                     if (text.BorderTop)
                         pdf.Append(CultureInfo.InvariantCulture, $"{N(left)} {N(top2)} m {N(right)} {N(top2)} l S\n");
@@ -508,25 +515,57 @@ public static class ReportDocumentExporter
             double baseline = top + (i * text.LineHeight) + ((text.LineHeight - text.FontSize) / 2) + (text.FontSize * ascent);
             pdf.Append(CultureInfo.InvariantCulture, $"BT /{font} {N(text.FontSize)} Tf {N(r)} {N(g)} {N(b)} rg {N(x)} {N(Flip(baseline))} Td ")
                 .Append(embedded is null ? PdfString(content) : embedded.Encode(content)).Append(" Tj ET\n");
+
+            // Altı / üstü çizili: satırın genişliğinde, yazı rengiyle.
+            if ((text.Underline || text.Strikeout) && width > 0)
+            {
+                double thickness = Math.Max(0.4, text.FontSize * 0.06);
+                pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} RG {N(thickness)} w [] 0 d\n");
+                if (text.Underline)
+                    pdf.Append(CultureInfo.InvariantCulture, $"{N(x)} {N(Flip(baseline + (text.FontSize * 0.12)))} m {N(x + width)} {N(Flip(baseline + (text.FontSize * 0.12)))} l S\n");
+                if (text.Strikeout)
+                    pdf.Append(CultureInfo.InvariantCulture, $"{N(x)} {N(Flip(baseline - (text.FontSize * 0.28)))} m {N(x + width)} {N(Flip(baseline - (text.FontSize * 0.28)))} l S\n");
+            }
         }
 
         pdf.Append("Q\n");
     }
 
-    private static void Rect(StringBuilder pdf, double x, double y, double width, double height, string color, bool fillOnly, double lineWidth)
+    private static void Rect(StringBuilder pdf, double x, double y, double width, double height, string color, bool fillOnly, double lineWidth, LineDash dash = LineDash.Solid)
     {
         (double r, double g, double b) = TextLayout.Rgb(color);
         if (fillOnly)
             pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} rg {N(x)} {N(y)} {N(width)} {N(height)} re f\n");
         else
-            pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} RG {N(lineWidth)} w {N(x)} {N(y)} {N(width)} {N(height)} re S\n");
+            pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} RG {N(lineWidth)} w {DashPattern(dash, lineWidth)} {N(x)} {N(y)} {N(width)} {N(height)} re S\n");
     }
 
-    private static void Stroke(StringBuilder pdf, string color, double width)
+    private static void Stroke(StringBuilder pdf, string color, double width, LineDash dash = LineDash.Solid)
     {
         (double r, double g, double b) = TextLayout.Rgb(color);
-        pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} RG {N(width)} w\n");
+        pdf.Append(CultureInfo.InvariantCulture, $"{N(r)} {N(g)} {N(b)} RG {N(width)} w {DashPattern(dash, width)}\n");
     }
+
+    /// <summary>PDF kesik çizgi deseni (d işleci; düz çizgide sıfırlanır), kalınlıkla orantılı.</summary>
+    private static string DashPattern(LineDash dash, double width)
+    {
+        double w = Math.Max(0.5, width);
+        return dash switch
+        {
+            LineDash.Dash => $"[{N(w * 3)} {N(w * 2)}] 0 d",
+            LineDash.Dot => $"[{N(w)} {N(w * 1.5)}] 0 d",
+            LineDash.DashDot => $"[{N(w * 3)} {N(w * 1.5)} {N(w)} {N(w * 1.5)}] 0 d",
+            _ => "[] 0 d",
+        };
+    }
+
+    /// <summary>HTML / CSS kenarlık biçimi.</summary>
+    private static string CssDash(LineDash dash) => dash switch
+    {
+        LineDash.Dash => "dashed",
+        LineDash.Dot or LineDash.DashDot => "dotted",
+        _ => "solid",
+    };
 
     /// <summary>PDF metin dizesi: ( ) \ kaçışlı, ASCII dışı baytlar sekizli (\ooo).</summary>
     private static string PdfString(string text)
