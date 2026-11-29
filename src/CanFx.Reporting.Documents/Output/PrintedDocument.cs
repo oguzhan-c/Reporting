@@ -54,6 +54,24 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
     {
         if (values is not { Count: > 0 })
             return this;
+
+        // Seçenek düğmesi grupları (aynı GroupId): işaretlenen kutu grubun diğer kutularını boşaltır.
+        var groups = Pages.SelectMany(p => p.Elements).Select(e => e.Field)
+            .Where(f => f is { Kind: PrintedFieldKind.CheckBox, ReadOnly: false, GroupId.Length: > 0 }).Select(f => f!).ToList();
+        if (groups.Count > 0)
+        {
+            var merged = new Dictionary<string, object?>(values, StringComparer.Ordinal);
+            foreach (PrintedField chosen in groups.Where(f => values.TryGetValue(f.Name, out object? v) && IsTrue(v)))
+            {
+                foreach (PrintedField other in groups.Where(f => f.GroupId == chosen.GroupId && f.Name != chosen.Name))
+                    merged[other.Name] = false;
+            }
+
+            foreach (PrintedField chosen in groups.Where(f => values.TryGetValue(f.Name, out object? v) && IsTrue(v)))
+                merged[chosen.Name] = true; // aynı grupta birden çok kutu işaretli verildiyse verilenler işaretli kalır
+            values = merged;
+        }
+
         var pages = new List<PrintedPage>(Pages.Count);
         foreach (PrintedPage page in Pages)
         {
@@ -78,7 +96,7 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
                 }
                 else if (field.Kind == PrintedFieldKind.CheckBox)
                 {
-                    bool isChecked = value is true || (value is string s && bool.TryParse(s, out bool parsed) && parsed);
+                    bool isChecked = IsTrue(value);
                     elements.Add(element with { Field = field with { Checked = isChecked } });
                     if (isChecked && element is PrintedRectangle box)
                         elements.Add(CheckMark(box, field.Name));
@@ -94,6 +112,8 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
 
         return this with { Pages = pages };
     }
+
+    private static bool IsTrue(object? value) => value is true || (value is string s && bool.TryParse(s, out bool parsed) && parsed);
 
     /// <summary>Onay işareti (motordaki çizimle aynı oranlar).</summary>
     internal static PrintedPath CheckMark(PrintedRectangle box, string? field)
@@ -325,8 +345,8 @@ public sealed record PrintedPath(double X, double Y, double Width, double Height
 }
 
 /// <summary>
-/// Başka bir PDF'in sayfası (<see cref="PdfContentItem"/>): kutuya oranı korunarak sığdırılır. PDF'te form nesnesi, diğer
-/// çıktılarda yer tutucu.
+/// Başka bir PDF'in sayfası (<see cref="PdfContentItem"/>): kutuya oranı korunarak sığdırılır. PDF'te form nesnesi,
+/// PNG / JPEG'de (CanFx.Reporting.Skia) çizilir, diğer çıktılarda yer tutucu.
 /// </summary>
 public sealed record PrintedPdfPage(double X, double Y, double Width, double Height) : PrintedElement(X, Y, Width, Height)
 {

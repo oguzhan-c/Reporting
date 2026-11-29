@@ -34,6 +34,7 @@ export interface DocumentViewerLabels {
   print: string;
   pdf: string;
   excel: string;
+  excel97: string;
   csv: string;
   html: string;
   word: string;
@@ -150,6 +151,7 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   print: "Yazdır",
   pdf: "PDF",
   excel: "Excel",
+  excel97: "Excel 97-2003",
   csv: "CSV",
   html: "HTML",
   word: "Word",
@@ -259,6 +261,7 @@ export const englishViewerLabels: DocumentViewerLabels = {
   print: "Print",
   pdf: "PDF",
   excel: "Excel",
+  excel97: "Excel 97-2003",
   csv: "CSV",
   html: "HTML",
   word: "Word",

@@ -216,7 +216,7 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
   const body = (value: unknown) => JSON.stringify(value);
 
   async function file(response: Response, format: ReportExportFormat | ReportDocumentFormat): Promise<ExportedFile> {
-    const extensions: Record<string, string> = { Xlsx: ".xlsx", Pdf: ".pdf", Html: ".html", Docx: ".docx", Png: ".png", Jpeg: ".jpg", Rtf: ".rtf", Mht: ".mht", Text: ".txt" };
+    const extensions: Record<string, string> = { Xlsx: ".xlsx", Pdf: ".pdf", Html: ".html", Docx: ".docx", Png: ".png", Jpeg: ".jpg", Rtf: ".rtf", Mht: ".mht", Text: ".txt", Xls: ".xls" };
     const zipped = response.headers.get("Content-Type")?.startsWith("application/zip") ?? false;
     const extension = zipped ? ".zip" : (extensions[format] ?? ".csv");
     return {

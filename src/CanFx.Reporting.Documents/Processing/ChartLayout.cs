@@ -169,10 +169,7 @@ internal static class ChartLayout
     /// <summary>Değer ekseninin aralığı: yığılmışta birikmiş toplamlar; <see cref="ChartItem.ValueMin"/> / <see cref="ChartItem.ValueMax"/> ezer.</summary>
     private static (double Min, double Max, double Step) Axis(ChartItem chart, IReadOnlyList<Series> series, int n)
     {
-        IEnumerable<double> values = Stacked(chart.Kind)
-            ? Stack(series, n).SelectMany(s => s).OfType<(double Low, double High)>().SelectMany(p => new[] { p.Low, p.High })
-            : series.SelectMany(s => s.Values).Where(v => v.HasValue).Select(v => v!.Value);
-        double[] all = values.ToArray();
+        double[] all = AxisValues(chart, series, n);
         double min = chart.ValueMin ?? Math.Min(0, all.DefaultIfEmpty(0).Min());
         double max = chart.ValueMax ?? Math.Max(0, all.DefaultIfEmpty(0).Max());
         if (chart.Kind is ChartKind.FullStackedColumn or ChartKind.FullStackedBar)
@@ -181,6 +178,92 @@ internal static class ChartLayout
             max = min + 1;
         double step = NiceStep((max - min) / 5);
         return (chart.ValueMin ?? Math.Floor(min / step) * step, chart.ValueMax ?? Math.Ceiling(max / step) * step, step);
+    }
+
+    /// <summary>Eksene giren değerler: yığılmışta birikmiş alt / üst uçlar.</summary>
+    private static double[] AxisValues(ChartItem chart, IReadOnlyList<Series> series, int n) => Stacked(chart.Kind)
+        ? [.. Stack(series, n).SelectMany(s => s).OfType<(double Low, double High)>().SelectMany(p => new[] { p.Low, p.High })]
+        : [.. series.SelectMany(s => s.Values).Where(v => v.HasValue).Select(v => v!.Value)];
+
+    /// <summary>
+    /// Eksen kırılmaları (sıralı, birleştirilmiş, eksen içine kırpılmış). Elle verilmemişse ve otomatikse: değerler (ve 0)
+    /// arasındaki en büyük boşluk eksenin yarısından büyükse o boşluğun %90'ı.
+    /// </summary>
+    private static List<(double From, double To)> Breaks(ChartItem chart, IReadOnlyList<Series> series, int n, double min, double max)
+    {
+        List<(double From, double To)> breaks = [.. chart.ScaleBreaks.Where(b => b.To > b.From).Select(b => (Math.Max(b.From, min), Math.Min(b.To, max))).Where(b => b.Item2 > b.Item1)];
+        if (breaks.Count == 0 && chart.AutoScaleBreaks)
+        {
+            List<double> points = [.. AxisValues(chart, series, n).Append(Math.Clamp(0, min, max)).Distinct().Order()];
+            (double low, double high) = (0, 0);
+            for (int i = 0; i + 1 < points.Count; i++)
+            {
+                if (points[i + 1] - points[i] > high - low)
+                    (low, high) = (points[i], points[i + 1]);
+            }
+
+            if (high - low >= (max - min) * 0.5)
+                breaks.Add((low + ((high - low) * 0.05), high - ((high - low) * 0.05)));
+        }
+
+        breaks.Sort();
+        var merged = new List<(double From, double To)>();
+        foreach ((double from, double to) in breaks)
+        {
+            if (merged.Count > 0 && from <= merged[^1].To)
+                merged[^1] = (merged[^1].From, Math.Max(merged[^1].To, to));
+            else
+                merged.Add((from, to));
+        }
+
+        // Görünür aralık kalmalı.
+        return merged.Sum(b => b.To - b.From) < (max - min) * 0.98 ? merged : [];
+    }
+
+    /// <summary>Kırık eksenin tikleri: her görünür parça kendi adımıyla (payına göre en az bir aralık).</summary>
+    private static (List<double> Ticks, double Step) BrokenTicks(List<(double From, double To)> breaks, double min, double max)
+    {
+        var edges = new List<(double Low, double High)>();
+        double start = min;
+        foreach ((double from, double to) in breaks)
+        {
+            edges.Add((start, from));
+            start = to;
+        }
+
+        edges.Add((start, max));
+        double visible = edges.Sum(e => e.High - e.Low);
+        var ticks = new List<double>();
+        double smallest = double.MaxValue;
+        foreach ((double low, double high) in edges)
+        {
+            if (high - low <= 0)
+                continue;
+            int count = Math.Max(1, (int)Math.Round(5 * (high - low) / visible));
+            double step = NiceStep((high - low) / count);
+            smallest = Math.Min(smallest, step);
+            for (double tick = Math.Ceiling((low - 1e-9) / step) * step; tick <= high + 1e-9 && ticks.Count < 60; tick += step)
+                ticks.Add(Math.Round(tick, 10));
+        }
+
+        return (ticks.Distinct().ToList(), smallest == double.MaxValue ? 1 : smallest);
+    }
+
+    /// <summary>Kırılma işareti: aralığın boşluğu beyaz bant, iki kenarında zikzak çizgi.</summary>
+    private static void BreakMarks(List<PrintedElement> parts, List<(double From, double To)> breaks, double left, double right, Func<double, double> y)
+    {
+        foreach ((double from, double to) in breaks)
+        {
+            double a = y(from), b = y(to), top = Math.Min(a, b), bottom = Math.Max(a, b);
+            parts.Add(new PrintedRectangle(left - 2, top, right - left + 4, bottom - top) { Fill = "#FFFFFF", IsDecoration = true });
+            foreach (double edge in new[] { top, bottom })
+            {
+                var zigzag = new List<PrintedPoint>();
+                for (double x = left - 2, k = 0; x <= right + 2.01; x += 3, k++)
+                    zigzag.Add(new PrintedPoint(x, edge + (k % 2 == 0 ? -1 : 1)));
+                parts.Add(Path(zigzag, closed: false, fill: null, stroke: AxisColor, 0.6));
+            }
+        }
     }
 
     /// <summary>Kategori ortalarından geçen yumuşak eğri (Catmull-Rom; uçlar sabit).</summary>
@@ -257,10 +340,16 @@ internal static class ChartLayout
                 max = min * 10;
         }
 
+        // Eksen kırılmaları: birincil, logaritmik olmayan eksende; her görünür parça kendi tikleriyle.
+        List<(double From, double To)> breaks = log ? [] : Breaks(chart, primary, n, min, max);
+        List<double>? brokenTicks = null;
+        if (breaks.Count > 0)
+            (brokenTicks, step) = BrokenTicks(breaks, min, max);
+
         string valueFormat = chart.Format ?? (chart.Kind == ChartKind.FullStackedColumn ? "0'%'" : log ? "#,##0.###" : AutoFormat(step));
         List<double> ticks = log
             ? Enumerable.Range((int)Math.Floor(Math.Log10(min)), (int)Math.Ceiling(Math.Log10(max)) - (int)Math.Floor(Math.Log10(min)) + 1).Select(e => Math.Pow(10, e)).Where(t => t >= min - 1e-12 && t <= max + 1e-9).ToList()
-            : Ticks(min, max, step);
+            : brokenTicks ?? Ticks(min, max, step);
         double labelWidth = ticks.Max(t => TextLayout.Width(format(t, valueFormat), false, size)) + 3;
         double titleWidth = string.IsNullOrWhiteSpace(chart.ValueAxisTitle) ? 0 : line + 2;
         double categoryTitle = string.IsNullOrWhiteSpace(chart.CategoryAxisTitle) ? 0 : line + 1;
@@ -274,10 +363,40 @@ internal static class ChartLayout
         double plotBottom = categoryLabels ? bottom - line - 2 - categoryTitle : bottom;
         if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
             return;
-        // Eksen oranı (0 altta, 1 üstte); ters eksende yukarıdan aşağı.
+        // Eksen oranı (0 altta, 1 üstte); ters eksende yukarıdan aşağı. Kırılmalar eksende sabit boşluk (8 pt) kaplar.
+        double gapFraction = breaks.Count == 0 ? 0 : Math.Min(0.3 / breaks.Count, 8 / (plotBottom - plotTop));
+        double visibleSpan = (max - min) - breaks.Sum(b => b.To - b.From);
+        double Linear(double value)
+        {
+            value = Math.Clamp(value, min, max);
+            if (breaks.Count == 0)
+                return (value - min) / (max - min);
+            double below = value - min, extra = 0;
+            foreach ((double from, double to) in breaks)
+            {
+                if (value >= to)
+                {
+                    below -= to - from;
+                    extra += gapFraction;
+                }
+                else if (value > from)
+                {
+                    below -= value - from;
+                    extra += gapFraction / 2; // kırılmanın içindeki değer boşluğun ortasında
+                    break;
+                }
+                else
+                {
+                    break;
+                }
+            }
+
+            return (below / visibleSpan * (1 - (breaks.Count * gapFraction))) + extra;
+        }
+
         double Fraction(double value) => log
             ? (value <= 0 ? 0 : (Math.Log10(Math.Clamp(value, min, max)) - Math.Log10(min)) / (Math.Log10(max) - Math.Log10(min)))
-            : (Math.Clamp(value, min, max) - min) / (max - min);
+            : Linear(value);
         double Y(double value) => chart.ValueReversed
             ? plotTop + (Fraction(value) * (plotBottom - plotTop))
             : plotBottom - (Fraction(value) * (plotBottom - plotTop));
@@ -349,6 +468,7 @@ internal static class ChartLayout
                 }
             }
 
+            BreakMarks(parts, breaks, plotLeft, plotRight, Y);
             ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
             Annotations(parts, chart, categories, series, c => plotLeft + ((c + 0.5) * slot), AxisOf, size);
             return;
@@ -423,6 +543,7 @@ internal static class ChartLayout
             }
         }
 
+        BreakMarks(parts, breaks, plotLeft, plotRight, Y);
         ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
         Annotations(parts, chart, categories, series, c => plotLeft + ((c + 0.5) * slot), AxisOf, size);
     }

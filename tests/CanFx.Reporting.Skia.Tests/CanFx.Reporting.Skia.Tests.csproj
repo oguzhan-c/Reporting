@@ -8,4 +8,9 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Gömülü TrueType çizimi için küçük test yazı tipi (kutu glifler) -->
+    <Compile Include="..\CanFx.Reporting.Documents.Tests\TestFont.cs" Link="TestFont.cs" />
+  </ItemGroup>
+
 </Project>

@@ -102,6 +102,19 @@ public static class ReportDocumentSpreadsheet
         return stream.ToArray();
     }
 
+    /// <summary>
+    /// Excel 97-2003 (.xls, BIFF8) dosyası: XLSX ile aynı ızgara ve biçimler (56 renklik palet); sayfa başına en çok
+    /// 65 536 satır (fazlası sonraki çalışma sayfasında) ve 256 sütun. Seçenekler XLSX'inkiler.
+    /// </summary>
+    /// <param name="document">Belge.</param>
+    /// <param name="sheetName">Sayfa adı (boşsa başlık).</param>
+    /// <param name="options">Belge sayfası başına çalışma sayfası, köprüler, ızgara çizgileri.</param>
+    public static byte[] ToXls(PrintedDocument document, string? sheetName = null, XlsxExportOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return ReportDocumentXls.Write(document, SheetName(sheetName ?? options?.SheetName ?? document.Title), options, CultureOf(document));
+    }
+
     /// <summary>Çalışma sayfası XML'i; <paramref name="hyperlinks"/> verilirse dış bağlantılı hücreler köprü olur (adresler listeye eklenir).</summary>
     private static string Sheet(DocumentGrid grid, CultureInfo culture, Styles styles, bool gridLines, List<string>? hyperlinks)
     {

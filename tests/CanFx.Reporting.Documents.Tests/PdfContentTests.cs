@@ -1,4 +1,4 @@
-// PdfContentTests.cs: PDF içeriği: okuyucu (klasik xref, xref / nesne akışı, şifreli PDF), sayfa seçimi, ayrı sayfalar, form nesnesi.
+// PdfContentTests.cs: PDF içeriği: okuyucu (klasik xref, xref / nesne akışı, süzgeçler, şifreli PDF, döndürme), sayfa seçimi, ayrı sayfalar, form nesnesi.
 using System.Globalization;
 using System.IO.Compression;
 using System.Text;
@@ -36,6 +36,64 @@ public sealed class PdfContentTests
         PdfPageInfo page = Assert.Single(reader.Pages);
         Assert.Equal(new double[] { 0, 0, 200, 100 }, page.Box); // kalıtılan MediaBox
         Assert.Equal("BT ET\n", Encoding.Latin1.GetString(reader.Content(page)));
+    }
+
+    [Fact]
+    public void Permission_only_encryption_is_decrypted()
+    {
+        // Yalnızca sahip parolası (izin kısıtı): açma parolası yok, içerik çözülür.
+        byte[] restricted = ReportDocumentExporter.ToPdf(
+            new PrintedDocument(595, 842, [new PrintedPage(1, [new PrintedText(40, 40, 200, 12, ["Gizli değil"]) { LineHeight = 12 }])]),
+            options: new PdfExportOptions { OwnerPassword = "sahip", AllowCopy = false });
+        Assert.Contains("/Encrypt", Encoding.Latin1.GetString(restricted), StringComparison.Ordinal);
+
+        var reader = new PdfDocumentReader(restricted);
+        Assert.Contains("Tj", Encoding.Latin1.GetString(reader.Content(reader.Pages[0])), StringComparison.Ordinal);
+
+        PrintedDocument printed = Report(new PdfContentItem { Data = Convert.ToBase64String(restricted) });
+        byte[] pdf = ReportDocumentExporter.ToPdf(printed);
+        Assert.DoesNotContain("/Encrypt", Encoding.Latin1.GetString(pdf), StringComparison.Ordinal); // çözülmüş kopya
+        Assert.Contains("Tj", Encoding.Latin1.GetString(new PdfDocumentReader(pdf).Decode(FirstForm(pdf))), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Rotated_pages_keep_their_display_size_and_orientation()
+    {
+        byte[] source = Classic(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 4 0 R /Resources << >> >>",
+            StreamObject(string.Empty, "1 0 0 rg 0 0 50 100 re f"));
+
+        PdfPageInfo page = Assert.Single(new PdfDocumentReader(source).Pages);
+        Assert.Equal(90, page.Rotate); // sayfa ağacından kalıtıldı
+        Assert.Equal(100, page.Width);
+        Assert.Equal(200, page.Height);
+        Assert.Equal(new double[] { 0, -1, 1, 0, 0, 200 }, page.Matrix);
+
+        PrintedDocument printed = Report(new PdfContentItem { Data = Convert.ToBase64String(source) });
+        PrintedPdfPage placed = printed.Pages.SelectMany(p => p.Elements.OfType<PrintedPdfPage>()).Single();
+        Assert.Equal(100, placed.PageWidth);
+        Assert.Equal(200, placed.PageHeight);
+        Assert.Contains("/Matrix [0 -1 1 0 0 200]", Encoding.Latin1.GetString(ReportDocumentExporter.ToPdf(printed)), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Content_streams_with_other_filters_are_decoded()
+    {
+        byte[] source = Classic(
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents [4 0 R 5 0 R] >>",
+            StreamObject("/Filter /ASCIIHexDecode", "4254 2045 54>"),
+            StreamObject("/Filter [/ASCII85Decode]", "<~87cURD]i,\"Ebo7~>"));
+
+        var reader = new PdfDocumentReader(source);
+        Assert.Equal("BT ET\nHello World\n", Encoding.Latin1.GetString(reader.Content(reader.Pages[0])));
+
+        // PDF başvurusundaki LZW örneği ve uzunluk kodlaması.
+        Assert.Equal("-----A---B", Encoding.ASCII.GetString(PdfFilters.Lzw(Convert.FromHexString("800B6050220C0C8501"), 1)));
+        Assert.Equal("abcxxx", Encoding.ASCII.GetString(PdfFilters.RunLength([2, (byte)'a', (byte)'b', (byte)'c', 254, (byte)'x', 128])));
     }
 
     [Fact]
@@ -87,6 +145,42 @@ public sealed class PdfContentTests
         Assert.Contains(errors, e => e.Contains("PDF kaynağı", StringComparison.Ordinal));
         Assert.Contains(errors, e => e.Contains("PageRange", StringComparison.Ordinal));
     }
+
+    /// <summary>İlk form nesnesi (içe aktarılan sayfa).</summary>
+    private static PdfStreamValue FirstForm(byte[] pdf)
+    {
+        var reader = new PdfDocumentReader(pdf);
+        for (int number = 1; number < 200; number++)
+        {
+            if (reader.Get(number) is PdfStreamValue { } stream && (stream.Dictionary["Subtype"] as PdfName)?.Value == "Form" && stream.Dictionary["Matrix"] is not null)
+                return stream;
+        }
+
+        throw new InvalidOperationException("form yok");
+    }
+
+    /// <summary>Klasik çapraz başvuru tablolu PDF: gövdeler sırayla 1, 2, … numaralı nesneler.</summary>
+    private static byte[] Classic(params string[] bodies)
+    {
+        var output = new MemoryStream();
+        void Write(string text) => output.Write(Encoding.Latin1.GetBytes(text));
+        Write("%PDF-1.4\n");
+        var offsets = new List<long>();
+        for (int i = 0; i < bodies.Length; i++)
+        {
+            offsets.Add(output.Position);
+            Write($"{i + 1} 0 obj\n{bodies[i]}\nendobj\n");
+        }
+
+        long xref = output.Position;
+        Write($"xref\n0 {bodies.Length + 1}\n0000000000 65535 f \n");
+        foreach (long offset in offsets)
+            Write($"{offset:D10} 00000 n \n");
+        Write($"trailer\n<< /Size {bodies.Length + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n");
+        return output.ToArray();
+    }
+
+    private static string StreamObject(string dictionary, string data) => $"<< {dictionary} /Length {data.Length} >>\nstream\n{data}\nendstream";
 
     /// <summary>PDF 1.5: nesneler nesne akışında, çapraz başvuru akışı (sıkıştırılmış).</summary>
     private static byte[] CompressedPdf()

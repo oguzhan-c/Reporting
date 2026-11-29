@@ -1941,9 +1941,27 @@ public sealed record ChartItem : ReportItem
     /// <summary>Paneller arası boşluk (pt; <see cref="ChartSeries.Pane"/>).</summary>
     public double PaneDistance { get; init; } = 6;
 
+    /// <summary>
+    /// Değer ekseni kırılmaları (DevExpress'teki ScaleBreaks): her aralık eksende dar bir boşluğa iner, iki yanı kendi
+    /// tikleriyle; çok küçük ve çok büyük değerler aynı grafikte okunur. Sütun, çizgi, alan ve nokta türlerinde birincil,
+    /// logaritmik olmayan eksende.
+    /// </summary>
+    public List<ChartScaleBreak> ScaleBreaks { get; init; } = [];
+
+    /// <summary>
+    /// Otomatik kırılma (DevExpress'teki AutoScaleBreaks): değerler arasındaki en büyük boşluk eksenin yarısından büyükse
+    /// orası kırılır (<see cref="ScaleBreaks"/> verilmişse onlar kullanılır).
+    /// </summary>
+    public bool AutoScaleBreaks { get; init; }
+
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;
 }
+
+/// <summary>Değer ekseni kırılması: <paramref name="From"/> ile <paramref name="To"/> arası eksende gösterilmez.</summary>
+/// <param name="From">Kırılmanın başı (alt değer).</param>
+/// <param name="To">Kırılmanın sonu (üst değer).</param>
+public sealed record ChartScaleBreak(double From, double To);
 
 /// <summary>Grafik serisi.</summary>
 public sealed record ChartSeries

@@ -410,6 +410,14 @@ public static class ReportDocumentJson
                         Check($"{owner}.SeriesField", chart.SeriesField, scope.Plain);
                     if (chart.ValueMin is { } low && chart.ValueMax is { } high && high <= low)
                         errors.Add(ReportText.Format("{0}: ValueMax, ValueMin'den büyük olmalı.", owner));
+                    for (int b = 0; b < chart.ScaleBreaks.Count; b++)
+                    {
+                        if (!(chart.ScaleBreaks[b].To > chart.ScaleBreaks[b].From))
+                            errors.Add(ReportText.Format("{0}: kırılmanın sonu (To) başından (From) büyük olmalı.", $"{owner}.ScaleBreaks[{b}]"));
+                    }
+
+                    if ((chart.ScaleBreaks.Count > 0 || chart.AutoScaleBreaks) && chart.ValueLogarithmic)
+                        errors.Add(ReportText.Format("{0}: eksen kırılması logaritmik eksenle kullanılamaz.", owner));
                 }
 
                 if (item is MatrixItem matrix)

@@ -23,6 +23,8 @@ public enum ReportDocumentFormat
     Mht,
     /// <summary>Düz metin.</summary>
     Text,
+    /// <summary>Excel 97-2003 (BIFF8).</summary>
+    Xls,
 }
 
 /// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel, CSV ve Word.</summary>
@@ -47,6 +49,7 @@ public static class ReportDocumentExporter
             ReportDocumentFormat.Pdf => ToPdf(pages, created, fonts, effective.Pdf),
             ReportDocumentFormat.Html => Encoding.UTF8.GetBytes(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html)),
             ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName, effective.Xlsx),
+            ReportDocumentFormat.Xls => ReportDocumentSpreadsheet.ToXls(pages, effective.Xlsx?.SheetName, effective.Xlsx),
             ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
             ReportDocumentFormat.Docx => ReportDocumentWord.ToDocx(pages, effective.Pdf?.Author),
             ReportDocumentFormat.Png or ReportDocumentFormat.Jpeg => ReportDocumentImages.Export(pages, format, images, effective.Image, fonts),
@@ -69,6 +72,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Rtf => "application/rtf",
         ReportDocumentFormat.Mht => "multipart/related",
         ReportDocumentFormat.Text => "text/plain; charset=utf-8",
+        ReportDocumentFormat.Xls => "application/vnd.ms-excel",
         _ => "application/octet-stream",
     };
 
@@ -95,6 +99,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Rtf => ".rtf",
         ReportDocumentFormat.Mht => ".mht",
         ReportDocumentFormat.Text => ".txt",
+        ReportDocumentFormat.Xls => ".xls",
         _ => string.Empty,
     };
 
@@ -467,7 +472,16 @@ public static class ReportDocumentExporter
 
         /// <summary>Nesne sayısı: alan (onay kutusunda + iki görünüm).</summary>
         public int Objects => Field.Kind == PrintedFieldKind.CheckBox ? 3 : 1;
+
+        /// <summary>Seçenek düğmesi grubu (GroupId'li onay kutusu); yoksa <see langword="null"/>.</summary>
+        public string? Group => Field is { Kind: PrintedFieldKind.CheckBox, GroupId: { Length: > 0 } id } ? id : null;
     }
+
+    /// <summary>PDF ad sözdizimi (ayraçlar ve ASCII dışı karakterler #XX).</summary>
+    private static string NameToken(string value) => string.Concat(Encoding.UTF8.GetBytes(value).Select(b =>
+        b is > (byte)' ' and < 127 and not (byte)'#' and not (byte)'/' and not (byte)'(' and not (byte)')' and not (byte)'<' and not (byte)'>' and not (byte)'[' and not (byte)']' and not (byte)'{' and not (byte)'}' and not (byte)'%'
+            ? ((char)b).ToString()
+            : string.Create(CultureInfo.InvariantCulture, $"#{b:X2}")));
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images, PdfImporter imports)
     {
@@ -829,13 +843,22 @@ public static class ReportDocumentExporter
             }
         }
 
+        // Aynı GroupId'li onay kutuları tek seçenek düğmesi alanı: grup başına üst alan, kutular onun widget'ları.
+        var radioGroups = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach ((_, PdfField field, _) in fieldObjects)
+        {
+            if (field.Group is { } group && !radioGroups.ContainsKey(group))
+                radioGroups[group] = nextObject++;
+        }
+
         string archiveEntries = (archive || tagged ? $" /Metadata {metadataObject} 0 R" : string.Empty)
             + (archive
                 ? $" /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
                 : string.Empty);
         if (signing is not null || fieldObjects.Count > 0)
         {
-            string formFields = string.Join(' ', (signing is not null ? [signatureField] : Array.Empty<int>()).Concat(fieldObjects.Select(f => f.Number)).Select(n => $"{n} 0 R"));
+            string formFields = string.Join(' ', (signing is not null ? [signatureField] : Array.Empty<int>())
+                .Concat(fieldObjects.Where(f => f.Field.Group is null).Select(f => f.Number)).Concat(radioGroups.Values).Select(n => $"{n} 0 R"));
             archiveEntries += $" /AcroForm << /Fields [{formFields}]"
                 + (fieldObjects.Count > 0 ? $" /NeedAppearances true /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv {firstFont} 0 R /ZaDb << /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >> >> >>" : string.Empty)
                 + (signing is not null ? " /SigFlags 3" : string.Empty) + " >>";
@@ -943,6 +966,22 @@ public static class ReportDocumentExporter
                 string value = TextString(field.Field.Value ?? string.Empty);
                 Object(number, $"<< /Type /Annot /Subtype /Widget /FT /Tx /T {TextString(field.Field.Name)} /V {value} /DV {value} /Rect {rect} /F 4 /P {pageRef} /DA (/Helv {N(text?.FontSize ?? 9)} Tf {N(r)} {N(g)} {N(b)} rg) /Q {quadding} /Ff {flags} >>");
             }
+            else if (field.Group is { } group)
+            {
+                // Seçenek düğmesi: açık durumun adı alanın adı; görünüm daire içinde nokta.
+                string on = NameToken(field.Field.Name), state = field.Field.Checked ? on : "Off";
+                double w = field.Element.Width, h = field.Element.Height;
+                (double r, double g, double b) = TextLayout.Rgb((field.Element as PrintedRectangle)?.BorderColor ?? "#000000");
+                Object(number, $"<< /Type /Annot /Subtype /Widget /Parent {radioGroups[group]} 0 R /AS /{state} /Rect {rect} /F 4 /P {pageRef}"
+                    + $" /MK << /CA (l) >> /DA (/ZaDb 0 Tf {N(r)} {N(g)} {N(b)} rg) /AP << /N << /{on} {number + 1} 0 R /Off {number + 2} 0 R >> >> >>");
+                double cx = w / 2, cy = h / 2, radius = Math.Min(w, h) * 0.25, k = radius * 0.5523;
+                string dot = $"q {N(r)} {N(g)} {N(b)} rg {N(cx + radius)} {N(cy)} m {N(cx + radius)} {N(cy + k)} {N(cx + k)} {N(cy + radius)} {N(cx)} {N(cy + radius)} c "
+                    + $"{N(cx - k)} {N(cy + radius)} {N(cx - radius)} {N(cy + k)} {N(cx - radius)} {N(cy)} c {N(cx - radius)} {N(cy - k)} {N(cx - k)} {N(cy - radius)} {N(cx)} {N(cy - radius)} c "
+                    + $"{N(cx + k)} {N(cy - radius)} {N(cx + radius)} {N(cy - k)} {N(cx + radius)} {N(cy)} c f Q";
+                string box = $"/Type /XObject /Subtype /Form /BBox [0 0 {N(w)} {N(h)}]";
+                Raw(number + 1, Encoding.Latin1.GetBytes(dot), box);
+                Raw(number + 2, [], box);
+            }
             else
             {
                 string state = field.Field.Checked ? "Yes" : "Off";
@@ -955,6 +994,15 @@ public static class ReportDocumentExporter
                 Raw(number + 1, Encoding.Latin1.GetBytes(check), box);
                 Raw(number + 2, [], box);
             }
+        }
+
+        // Seçenek düğmesi grupları: değer işaretli kutunun durumu (yoksa Off); hepsi salt okunursa grup da.
+        foreach ((string group, int parent) in radioGroups)
+        {
+            var members = fieldObjects.Where(f => f.Field.Group == group).ToList();
+            string value = members.FirstOrDefault(f => f.Field.Field.Checked) is { Field: not null } chosen ? NameToken(chosen.Field.Field.Name) : "Off";
+            int flags = 32768 | 16384 | (members.All(f => f.Field.Field.ReadOnly) ? 1 : 0); // Radio, NoToggleToOff
+            Object(parent, $"<< /FT /Btn /T {TextString(group)} /Ff {flags} /V /{value} /DV /{value} /Kids [{string.Join(' ', members.Select(f => $"{f.Number} 0 R"))}] >>");
         }
 
         if (bookmarks.Count > 0)

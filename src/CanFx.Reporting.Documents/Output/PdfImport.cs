@@ -33,8 +33,10 @@ internal sealed record PdfDictionary(Dictionary<string, PdfValue> Entries) : Pdf
 internal sealed record PdfStreamValue(PdfDictionary Dictionary, byte[] Data) : PdfValue;
 
 /// <summary>
-/// PDF okuyucu (yalnızca içe aktarma için): klasik çapraz başvuru tablosu ve çapraz başvuru akışları (PDF 1.5), nesne
-/// akışları, artımlı güncellemeler (<c>/Prev</c>), FlateDecode ve PNG tahmin ediciler. Şifreli PDF desteklenmez.
+/// PDF okuyucu (içe aktarma ve görüntüye çizim için): klasik çapraz başvuru tablosu ve çapraz başvuru akışları (PDF 1.5),
+/// nesne akışları, artımlı güncellemeler (<c>/Prev</c>); FlateDecode, LZWDecode (PNG / TIFF tahmin edicileriyle),
+/// ASCIIHexDecode, ASCII85Decode, RunLengthDecode. Açma parolası olmayan şifreli PDF'ler (yalnızca izin kısıtlı: RC4,
+/// AES-128, AES-256) çözülür; açma parolası isteyen PDF okunmaz.
 /// </summary>
 internal sealed class PdfDocumentReader
 {
@@ -43,6 +45,8 @@ internal sealed class PdfDocumentReader
     private readonly Dictionary<int, (int Stream, int Index)> _compressed = [];
     private readonly Dictionary<int, PdfValue> _cache = [];
     private readonly Dictionary<int, List<(int Number, PdfValue Value)>> _objectStreams = [];
+    private readonly PdfDecryptor? _decryptor;
+    private readonly int _encryptObject = -1;
 
     public PdfDocumentReader(byte[] data)
     {
@@ -55,16 +59,27 @@ internal sealed class PdfDocumentReader
         var lexer = new Lexer(data, start + 9);
         long xref = (long)((PdfNumber)lexer.Next()!).Value;
         Trailer = ReadXref(xref, 0);
-        if (Trailer["Encrypt"] is not null)
-            throw new InvalidDataException(ReportText.Get("Şifreli PDF içe aktarılamaz."));
+        if (Trailer["Encrypt"] is { } encrypt)
+        {
+            // Şifreleme sözlüğü ve belge kimliği şifresizdir; anahtar boş kullanıcı parolasıyla bulunur.
+            if (encrypt is PdfReference reference)
+                _encryptObject = reference.Number;
+            byte[] id = Resolve(Trailer["ID"]) is PdfArray { Items.Count: > 0 } ids && Resolve(ids.Items[0]) is PdfBytes first ? first.Value : [];
+            _decryptor = Resolve(encrypt) is PdfDictionary dictionary ? PdfDecryptor.Create(dictionary, id, v => Resolve(v)) : null;
+            if (_decryptor is null)
+                throw new InvalidDataException(ReportText.Get("Parola korumalı PDF içe aktarılamaz (yalnızca açma parolası olmayan şifreli PDF'ler okunur)."));
+            _cache.Clear();
+            _objectStreams.Clear();
+        }
+
         Pages = [];
         if (Resolve(Resolve(Trailer["Root"]) is PdfDictionary root ? root["Pages"] : null) is PdfDictionary tree)
-            CollectPages(tree, null, null, null, 0);
+            CollectPages(tree, null, null, null, null, 0);
     }
 
     public PdfDictionary Trailer { get; }
 
-    /// <summary>Sayfalar: sözlük ve kalıtılan kaynaklar / ölçü (Resources, MediaBox, CropBox, Rotate).</summary>
+    /// <summary>Sayfalar: sözlük ve kalıtılan kaynaklar / ölçü / döndürme (Resources, MediaBox, CropBox, Rotate).</summary>
     public List<PdfPageInfo> Pages { get; }
 
     public PdfValue? Resolve(PdfValue? value, int depth = 0)
@@ -83,9 +98,11 @@ internal sealed class PdfDocumentReader
         {
             var lexer = new Lexer(_data, (int)offset);
             lexer.Next(); // nesne numarası
-            lexer.Next(); // kuşak
+            int generation = lexer.Next() is PdfNumber g ? (int)g.Value : 0;
             lexer.Keyword("obj");
             value = ReadObject(lexer);
+            if (_decryptor is not null && number != _encryptObject && value is not null)
+                value = _decryptor.Decrypt(value, number, generation);
         }
         else if (_compressed.TryGetValue(number, out (int Stream, int Index) location))
         {
@@ -96,9 +113,21 @@ internal sealed class PdfDocumentReader
         return value;
     }
 
-    /// <summary>Akışın çözülmüş verisi (FlateDecode; filtresiz).</summary>
-    public byte[] Decode(PdfStreamValue stream)
+    /// <summary>Akışın çözülmüş verisi.</summary>
+    /// <exception cref="InvalidDataException">Görüntü filtresi (DCTDecode vb.) ya da bilinmeyen filtre.</exception>
+    public byte[] Decode(PdfStreamValue stream) => Decode(stream, false, out _);
+
+    /// <summary>
+    /// Görüntü akışı: genel filtreler çözülür; son filtre görüntü sıkıştırmasıysa (DCTDecode, JPXDecode, CCITTFaxDecode,
+    /// JBIG2Decode) veri o hâliyle kalır ve adı <paramref name="imageFilter"/>'da döner.
+    /// </summary>
+    public byte[] DecodeImage(PdfStreamValue stream, out string? imageFilter) => Decode(stream, true, out imageFilter);
+
+    private static readonly HashSet<string> ImageFilters = new(StringComparer.Ordinal) { "DCTDecode", "DCT", "JPXDecode", "CCITTFaxDecode", "CCF", "JBIG2Decode" };
+
+    private byte[] Decode(PdfStreamValue stream, bool keepImage, out string? imageFilter)
     {
+        imageFilter = null;
         PdfValue? filter = Resolve(stream.Dictionary["Filter"]);
         PdfValue? parameters = Resolve(stream.Dictionary["DecodeParms"]);
         List<PdfValue> filters = filter switch
@@ -112,9 +141,20 @@ internal sealed class PdfDocumentReader
         {
             string name = (Resolve(filters[i]) as PdfName)?.Value ?? string.Empty;
             PdfDictionary? decode = (parameters is PdfArray list ? (i < list.Items.Count ? Resolve(list.Items[i]) : null) : parameters) as PdfDictionary;
+            if (keepImage && ImageFilters.Contains(name))
+            {
+                imageFilter = name switch { "DCT" => "DCTDecode", "CCF" => "CCITTFaxDecode", _ => name };
+                return data;
+            }
+
             data = name switch
             {
                 "FlateDecode" or "Fl" => Predict(Inflate(data), decode),
+                "LZWDecode" or "LZW" => Predict(PdfFilters.Lzw(data, Resolve(decode?["EarlyChange"]) is PdfNumber early ? (int)early.Value : 1), decode),
+                "ASCIIHexDecode" or "AHx" => PdfFilters.AsciiHex(data),
+                "ASCII85Decode" or "A85" => PdfFilters.Ascii85(data),
+                "RunLengthDecode" or "RL" => PdfFilters.RunLength(data),
+                "Crypt" => data, // kimlik şifre süzgeci (nesne şifresi zaten çözüldü)
                 _ => throw new InvalidDataException(ReportText.Format("Desteklenmeyen PDF filtresi: {0}", name)),
             };
         }
@@ -223,16 +263,20 @@ internal sealed class PdfDocumentReader
 
     // ------------------------------------------------------------------ sayfalar
 
-    private void CollectPages(PdfDictionary node, PdfValue? resources, PdfValue? mediaBox, PdfValue? cropBox, int depth)
+    private void CollectPages(PdfDictionary node, PdfValue? resources, PdfValue? mediaBox, PdfValue? cropBox, PdfValue? rotate, int depth)
     {
         if (depth > 64)
             return;
         resources = node["Resources"] ?? resources;
         mediaBox = node["MediaBox"] ?? mediaBox;
         cropBox = node["CropBox"] ?? cropBox;
+        rotate = node["Rotate"] ?? rotate;
         if ((Resolve(node["Type"]) as PdfName)?.Value == "Page" || node["Kids"] is null)
         {
-            Pages.Add(new PdfPageInfo(node, Resolve(resources) as PdfDictionary, Box(Resolve(cropBox)) ?? Box(Resolve(mediaBox)) ?? [0, 0, 612, 792]));
+            // Döndürme 90'ın katına yuvarlanır (saat yönünde, 0-270).
+            int degrees = Resolve(rotate) is PdfNumber r ? (int)(Math.Round(r.Value / 90) * 90) : 0;
+            degrees = ((degrees % 360) + 360) % 360;
+            Pages.Add(new PdfPageInfo(node, Resolve(resources) as PdfDictionary, Box(Resolve(cropBox)) ?? Box(Resolve(mediaBox)) ?? [0, 0, 612, 792], degrees));
             return;
         }
 
@@ -241,15 +285,19 @@ internal sealed class PdfDocumentReader
             foreach (PdfValue kid in kids.Items)
             {
                 if (Resolve(kid) is PdfDictionary child)
-                    CollectPages(child, resources, mediaBox, cropBox, depth + 1);
+                    CollectPages(child, resources, mediaBox, cropBox, rotate, depth + 1);
             }
         }
     }
 
-    private double[]? Box(PdfValue? value) =>
-        value is PdfArray { Items.Count: 4 } array && array.Items.Select(i => Resolve(i)).All(i => i is PdfNumber)
-            ? [.. array.Items.Select(i => ((PdfNumber)Resolve(i)!).Value)]
-            : null;
+    /// <summary>Dikdörtgen (sol, alt, sağ, üst; köşeler sıralanır).</summary>
+    private double[]? Box(PdfValue? value)
+    {
+        if (value is not PdfArray { Items.Count: 4 } array || !array.Items.Select(i => Resolve(i)).All(i => i is PdfNumber))
+            return null;
+        double[] v = [.. array.Items.Select(i => ((PdfNumber)Resolve(i)!).Value)];
+        return [Math.Min(v[0], v[2]), Math.Min(v[1], v[3]), Math.Max(v[0], v[2]), Math.Max(v[1], v[3])];
+    }
 
     /// <summary>Sayfanın içeriği: içerik akışları çözülüp birleştirilir.</summary>
     public byte[] Content(PdfPageInfo page)
@@ -296,7 +344,7 @@ internal sealed class PdfDocumentReader
         return value;
     }
 
-    private static PdfValue? ReadValue(Lexer lexer)
+    internal static PdfValue? ReadValue(Lexer lexer)
     {
         PdfValue? token = lexer.Next();
         switch (token)
@@ -399,18 +447,33 @@ internal sealed class PdfDocumentReader
         }
     }
 
-    /// <summary>PDF sözcük çözümleyici.</summary>
-    private sealed class Lexer(byte[] data, int position)
+    /// <summary>PDF sözcük çözümleyici (içerik akışları da).</summary>
+    internal sealed class Lexer(byte[] data, int position)
     {
         private int _position = position;
         private PdfValue? _peeked;
         private bool _hasPeeked;
 
+        /// <summary>Çözümlenen veri.</summary>
+        public byte[] Data => data;
+
+        /// <summary>Konum (bakılan sözcük atılır).</summary>
+        public int Position
+        {
+            get => _hasPeeked ? throw new InvalidOperationException() : _position;
+            set
+            {
+                _position = value;
+                _hasPeeked = false;
+            }
+        }
+
         public sealed record Open(string Kind) : PdfValue;
 
         public sealed record Close(string Kind) : PdfValue;
 
-        private sealed record Keyword_(string Value) : PdfValue;
+        /// <summary>Anahtar sözcük (içerik akışında işleç).</summary>
+        public sealed record Operator(string Value) : PdfValue;
 
         public PdfValue? Peek()
         {
@@ -434,15 +497,15 @@ internal sealed class PdfDocumentReader
             return Read();
         }
 
-        public bool PeekKeyword(string keyword) => Peek() is Keyword_ k && k.Value == keyword;
+        public bool PeekKeyword(string keyword) => Peek() is Operator k && k.Value == keyword;
 
         public void Keyword(string keyword)
         {
-            if (Next() is not Keyword_ k || k.Value != keyword)
+            if (Next() is not Operator k || k.Value != keyword)
                 throw new InvalidDataException(ReportText.Format("PDF bozuk: '{0}' bekleniyordu.", keyword));
         }
 
-        public string Word() => Next() is Keyword_ k ? k.Value : string.Empty;
+        public string Word() => Next() is Operator k ? k.Value : string.Empty;
 
         /// <summary>Sıradaki iki sözcük "kuşak R" mi (dolaylı başvuru)?</summary>
         public bool PeekReference()
@@ -452,7 +515,7 @@ internal sealed class PdfDocumentReader
                 return false;
             PdfValue? generation = Read(), r = Read();
             _position = saved;
-            return generation is PdfNumber { IsInteger: true } && r is Keyword_ { Value: "R" };
+            return generation is PdfNumber { IsInteger: true } && r is Operator { Value: "R" };
         }
 
         /// <summary>"stream" sözcüğünden sonra veri başlangıcı (CRLF ya da LF atlanır).</summary>
@@ -531,7 +594,7 @@ internal sealed class PdfDocumentReader
                 "true" => new PdfBoolean(true),
                 "false" => new PdfBoolean(false),
                 "null" => PdfNull.Instance,
-                _ => new Keyword_(word),
+                _ => new Operator(word),
             };
         }
 
@@ -627,8 +690,24 @@ internal sealed class PdfDocumentReader
     }
 }
 
-/// <summary>İçe aktarılacak sayfa: sözlüğü, kalıtılan kaynakları ve görünür kutusu (pt).</summary>
-internal sealed record PdfPageInfo(PdfDictionary Dictionary, PdfDictionary? Resources, double[] Box);
+/// <summary>İçe aktarılacak sayfa: sözlüğü, kalıtılan kaynakları, görünür kutusu (pt) ve döndürmesi (saat yönünde derece).</summary>
+internal sealed record PdfPageInfo(PdfDictionary Dictionary, PdfDictionary? Resources, double[] Box, int Rotate = 0)
+{
+    /// <summary>Görünen genişlik (döndürme uygulanmış).</summary>
+    public double Width => Rotate is 90 or 270 ? Box[3] - Box[1] : Box[2] - Box[0];
+
+    /// <summary>Görünen yükseklik (döndürme uygulanmış).</summary>
+    public double Height => Rotate is 90 or 270 ? Box[2] - Box[0] : Box[3] - Box[1];
+
+    /// <summary>Sayfa uzayından görünen sayfaya (sol alt köşe 0, 0; döndürülmüş) dönüşüm: <c>[a b c d e f]</c>.</summary>
+    public double[] Matrix => Rotate switch
+    {
+        90 => [0, -1, 1, 0, -Box[1], Box[2]],
+        180 => [-1, 0, 0, -1, Box[2], Box[3]],
+        270 => [0, 1, -1, 0, Box[3], -Box[0]],
+        _ => [1, 0, 0, 1, -Box[0], -Box[1]],
+    };
+}
 
 /// <summary>
 /// İçe aktarma: sayfa bir form nesnesi (XObject) olur, kaynakları (yazı tipleri, görüntüler, iç içe formlar) dolaylı
@@ -650,7 +729,10 @@ internal sealed class PdfImporter
 
     private int _next;
 
-    /// <summary>Sayfanın form nesnesinin kaynak adı ve kutusu (kopyalama <see cref="Build"/>'de); sayfa yoksa <see langword="null"/>.</summary>
+    /// <summary>
+    /// Sayfanın form nesnesinin kaynak adı ve görünen kutusu (0, 0, genişlik, yükseklik; döndürme form matrisinde; kopyalama
+    /// <see cref="Build"/>'de); sayfa yoksa <see langword="null"/>.
+    /// </summary>
     /// <exception cref="InvalidDataException">PDF okunamadı.</exception>
     public (string Resource, double[] Box)? Register(byte[] pdf, int pageIndex)
     {
@@ -670,7 +752,8 @@ internal sealed class PdfImporter
             _forms[(key, pageIndex)] = resource;
         }
 
-        return (resource, source.Reader.Pages[pageIndex].Box);
+        PdfPageInfo page = source.Reader.Pages[pageIndex];
+        return (resource, [0, 0, page.Width, page.Height]);
     }
 
     /// <summary>İstenen sayfaları <paramref name="first"/>'ten başlayan numaralarla kopyalar; sonraki boş numarayı döner.</summary>
@@ -683,9 +766,9 @@ internal sealed class PdfImporter
             PdfPageInfo page = reader.Pages[pageIndex];
             int number = _next++;
             string resources = page.Resources is null ? "<< >>" : Write(page.Resources, reader, copied);
-            double[] box = page.Box;
+            double[] box = page.Box, m = page.Matrix;
             Objects.Add((number, string.Create(CultureInfo.InvariantCulture,
-                $"/Type /XObject /Subtype /Form /BBox [{N(box[0])} {N(box[1])} {N(box[2])} {N(box[3])}] /Resources {resources} /Filter /FlateDecode"), Compress(reader.Content(page))));
+                $"/Type /XObject /Subtype /Form /BBox [{N(box[0])} {N(box[1])} {N(box[2])} {N(box[3])}] /Matrix [{N(m[0])} {N(m[1])} {N(m[2])} {N(m[3])} {N(m[4])} {N(m[5])}] /Resources {resources} /Filter /FlateDecode"), Compress(reader.Content(page))));
             Forms.Add((resource, number));
         }
 
@@ -743,7 +826,7 @@ internal sealed class PdfImporter
         return target;
     }
 
-    private static string N(double value) => value.ToString("0.###", CultureInfo.InvariantCulture);
+    private static string N(double value) => (value + 0.0).ToString("0.###", CultureInfo.InvariantCulture); // -0 → 0
 
     private static byte[] Compress(byte[] data)
     {
@@ -751,5 +834,418 @@ internal sealed class PdfImporter
         using (var zlib = new ZLibStream(output, CompressionLevel.Optimal, leaveOpen: true))
             zlib.Write(data);
         return output.ToArray();
+    }
+}
+
+/// <summary>PDF akış süzgeçleri (FlateDecode dışındakiler).</summary>
+internal static class PdfFilters
+{
+    /// <summary>LZW (değişken kod uzunluğu 9-12 bit, 256 temizle, 257 son).</summary>
+    public static byte[] Lzw(byte[] data, int earlyChange)
+    {
+        var output = new MemoryStream();
+        var table = new List<byte[]>(4096);
+
+        void Reset()
+        {
+            table.Clear();
+            for (int i = 0; i < 256; i++)
+                table.Add([(byte)i]);
+            table.Add([]); // 256 temizle
+            table.Add([]); // 257 son
+        }
+
+        Reset();
+        int codeLength = 9, bits = 0, buffer = 0, at = 0;
+        byte[]? previous = null;
+        while (true)
+        {
+            while (bits < codeLength && at < data.Length)
+            {
+                buffer = (buffer << 8) | data[at++];
+                bits += 8;
+            }
+
+            if (bits < codeLength)
+                break;
+            int code = (buffer >> (bits - codeLength)) & ((1 << codeLength) - 1);
+            bits -= codeLength;
+            if (code == 257)
+                break;
+            if (code == 256)
+            {
+                Reset();
+                codeLength = 9;
+                previous = null;
+                continue;
+            }
+
+            byte[] entry;
+            if (code < table.Count)
+                entry = table[code];
+            else if (code == table.Count && previous is not null)
+                entry = [.. previous, previous[0]];
+            else
+                break; // bozuk veri
+
+            output.Write(entry);
+            if (previous is not null && table.Count < 4096)
+                table.Add([.. previous, entry[0]]);
+            previous = entry;
+            if (table.Count + earlyChange >= 1 << codeLength && codeLength < 12)
+                codeLength++;
+        }
+
+        return output.ToArray();
+    }
+
+    /// <summary>Onaltılık (boşluklar atlanır, <c>&gt;</c> sonu, tek hane 0 ile tamamlanır).</summary>
+    public static byte[] AsciiHex(byte[] data)
+    {
+        var output = new List<byte>(data.Length / 2);
+        int high = -1;
+        foreach (byte b in data)
+        {
+            if (b == '>')
+                break;
+            int digit = b switch
+            {
+                >= (byte)'0' and <= (byte)'9' => b - '0',
+                >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
+                >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
+                _ => -1,
+            };
+            if (digit < 0)
+                continue;
+            if (high < 0)
+            {
+                high = digit;
+            }
+            else
+            {
+                output.Add((byte)((high << 4) | digit));
+                high = -1;
+            }
+        }
+
+        if (high >= 0)
+            output.Add((byte)(high << 4));
+        return [.. output];
+    }
+
+    /// <summary>ASCII85 (<c>z</c> dört sıfır, <c>~&gt;</c> sonu, eksik son grup <c>u</c> ile tamamlanır).</summary>
+    public static byte[] Ascii85(byte[] data)
+    {
+        var output = new List<byte>(data.Length);
+        int start = data.Length > 1 && data[0] == '<' && data[1] == '~' ? 2 : 0;
+        Span<int> group = stackalloc int[5];
+        int count = 0;
+        for (int i = start; i < data.Length; i++)
+        {
+            byte b = data[i];
+            if (b == '~')
+                break;
+            if (b == 'z' && count == 0)
+            {
+                output.AddRange([0, 0, 0, 0]);
+                continue;
+            }
+
+            if (b is < (byte)'!' or > (byte)'u')
+                continue;
+            group[count++] = b - '!';
+            if (count == 5)
+            {
+                Emit(group, 4);
+                count = 0;
+            }
+        }
+
+        if (count > 1)
+        {
+            for (int k = count; k < 5; k++)
+                group[k] = 84;
+            Emit(group, count - 1);
+        }
+
+        return [.. output];
+
+        void Emit(Span<int> digits, int bytes)
+        {
+            uint value = 0;
+            foreach (int d in digits)
+                value = unchecked((value * 85) + (uint)d);
+            for (int k = 0; k < bytes; k++)
+                output.Add((byte)(value >> (24 - (k * 8))));
+        }
+    }
+
+    /// <summary>Uzunluk kodlaması: 0-127 sonraki n+1 bayt, 129-255 sonraki bayt 257-n kez, 128 son.</summary>
+    public static byte[] RunLength(byte[] data)
+    {
+        var output = new MemoryStream();
+        int at = 0;
+        while (at < data.Length)
+        {
+            int length = data[at++];
+            if (length == 128)
+                break;
+            if (length < 128)
+            {
+                int count = Math.Min(length + 1, data.Length - at);
+                output.Write(data, at, count);
+                at += count;
+            }
+            else if (at < data.Length)
+            {
+                byte value = data[at++];
+                for (int k = 0; k < 257 - length; k++)
+                    output.WriteByte(value);
+            }
+        }
+
+        return output.ToArray();
+    }
+}
+
+/// <summary>
+/// Standart güvenlik işleyicisiyle şifrelenmiş PDF'in çözücüsü (ISO 32000-2, 7.6.4): boş kullanıcı parolasıyla (ya da boş
+/// sahip parolasıyla) belge anahtarı bulunur. RC4 (V1, V2), AES-128 (V4 AESV2), AES-256 (V5 AESV3, R5 / R6).
+/// </summary>
+internal sealed class PdfDecryptor
+{
+    private static readonly byte[] Padding = Convert.FromHexString("28BF4E5E4E758A4164004E56FFFA01082E2E00B6D0683E802F0CA9FE6453697A");
+
+    private readonly byte[] _key;
+    private readonly string _streams, _strings; // RC4, AESV2, AESV3, None
+    private readonly bool _metadata;
+
+    private PdfDecryptor(byte[] key, string streams, string strings, bool metadata)
+    {
+        _key = key;
+        _streams = streams;
+        _strings = strings;
+        _metadata = metadata;
+    }
+
+    /// <summary>Çözücü; parola gerekiyorsa ya da işleyici tanınmıyorsa <see langword="null"/>.</summary>
+    public static PdfDecryptor? Create(PdfDictionary encrypt, byte[] id, Func<PdfValue?, PdfValue?> resolve)
+    {
+        if ((resolve(encrypt["Filter"]) as PdfName)?.Value != "Standard")
+            return null;
+        int Int(string key, int fallback) => resolve(encrypt[key]) is PdfNumber n ? (int)n.Value : fallback;
+        byte[] Bytes(string key) => resolve(encrypt[key]) is PdfBytes b ? b.Value : [];
+        int v = Int("V", 0), r = Int("R", 2), length = Int("Length", 40);
+        bool metadata = resolve(encrypt["EncryptMetadata"]) is not PdfBoolean { Value: false };
+        string Method(string filterKey)
+        {
+            if (v < 4)
+                return "RC4";
+            string name = (resolve(encrypt[filterKey]) as PdfName)?.Value ?? "Identity";
+            if (name == "Identity")
+                return "None";
+            PdfDictionary? filters = resolve(encrypt["CF"]) as PdfDictionary;
+            string? cfm = (resolve((resolve(filters?[name]) as PdfDictionary)?["CFM"]) as PdfName)?.Value;
+            return cfm switch { "V2" => "RC4", "AESV2" => "AESV2", "AESV3" => "AESV3", "None" => "None", _ => v >= 5 ? "AESV3" : "AESV2" };
+        }
+
+        byte[] o = Bytes("O"), u = Bytes("U");
+        byte[]? key = r >= 5
+            ? ModernKey(r, o, u, Bytes("OE"), Bytes("UE"))
+            : LegacyKey(r, r == 2 ? 5 : Math.Clamp(length / 8, 5, 16), o, u, Int("P", 0), id, metadata);
+        return key is null ? null : new PdfDecryptor(key, Method("StmF"), Method("StrF"), metadata);
+    }
+
+    /// <summary>Değerdeki dizeler ve akış verisi çözülür (çapraz başvuru akışı ve şifresiz bırakılan üst veri hariç).</summary>
+    public PdfValue Decrypt(PdfValue value, int number, int generation, int depth = 0)
+    {
+        if (depth > 64)
+            return value;
+        switch (value)
+        {
+            case PdfBytes bytes:
+                return new PdfBytes(Apply(_strings, bytes.Value, number, generation));
+            case PdfArray array:
+                return new PdfArray([.. array.Items.Select(i => Decrypt(i, number, generation, depth + 1))]);
+            case PdfDictionary dictionary:
+                return new PdfDictionary(dictionary.Entries.ToDictionary(e => e.Key, e => Decrypt(e.Value, number, generation, depth + 1), StringComparer.Ordinal));
+            case PdfStreamValue stream:
+            {
+                var decrypted = (PdfDictionary)Decrypt(stream.Dictionary, number, generation, depth + 1);
+                string? type = (decrypted["Type"] as PdfName)?.Value;
+                if (type == "XRef" || (type == "Metadata" && !_metadata))
+                    return stream with { Dictionary = decrypted };
+                return new PdfStreamValue(decrypted, Apply(_streams, stream.Data, number, generation));
+            }
+
+            default:
+                return value;
+        }
+    }
+
+    private byte[] Apply(string method, byte[] data, int number, int generation)
+    {
+        switch (method)
+        {
+            case "RC4":
+                return Rc4(ObjectKey(number, generation, false), data);
+            case "AESV2":
+                return Aes(ObjectKey(number, generation, true), data);
+            case "AESV3":
+                return Aes(_key, data);
+            default:
+                return data;
+        }
+    }
+
+    private byte[] ObjectKey(int number, int generation, bool aes)
+    {
+        byte[] input = [.. _key, (byte)number, (byte)(number >> 8), (byte)(number >> 16), (byte)generation, (byte)(generation >> 8), .. aes ? "sAlT"u8.ToArray() : []];
+        return System.Security.Cryptography.MD5.HashData(input)[..Math.Min(_key.Length + 5, 16)];
+    }
+
+    private static byte[] Aes(byte[] key, byte[] data)
+    {
+        if (data.Length < 32 || data.Length % 16 != 0)
+            return data.Length < 16 ? [] : data[16..];
+        using var aes = System.Security.Cryptography.Aes.Create();
+        aes.Key = key;
+        try
+        {
+            return aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), System.Security.Cryptography.PaddingMode.PKCS7);
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            return aes.DecryptCbc(data.AsSpan(16), data.AsSpan(0, 16), System.Security.Cryptography.PaddingMode.None);
+        }
+    }
+
+    // ------------------------------------------------------------------ R2-R4 (algoritma 2, 4, 5, 7)
+
+    private static byte[]? LegacyKey(int r, int n, byte[] o, byte[] u, int p, byte[] id, bool metadata)
+    {
+        // Önce boş kullanıcı parolası; olmazsa boş sahip parolasıyla O'dan kullanıcı parolası.
+        if (LegacyUserKey(r, n, [], o, u, p, id, metadata) is { } key)
+            return key;
+        byte[] hash = System.Security.Cryptography.MD5.HashData(Padding);
+        if (r >= 3)
+        {
+            for (int i = 0; i < 50; i++)
+                hash = System.Security.Cryptography.MD5.HashData(hash.AsSpan(0, n));
+        }
+
+        byte[] ownerKey = hash[..n];
+        byte[] user = o.Length >= 32 ? o[..32] : o;
+        if (r == 2)
+        {
+            user = Rc4(ownerKey, user);
+        }
+        else
+        {
+            for (int i = 19; i >= 0; i--)
+                user = Rc4(Xor(ownerKey, i), user);
+        }
+
+        return LegacyUserKey(r, n, user, o, u, p, id, metadata);
+    }
+
+    private static byte[]? LegacyUserKey(int r, int n, byte[] password, byte[] o, byte[] u, int p, byte[] id, bool metadata)
+    {
+        byte[] padded = [.. password.Take(32), .. Padding.Take(32 - Math.Min(32, password.Length))];
+        byte[] permissions = [(byte)p, (byte)(p >> 8), (byte)(p >> 16), (byte)(p >> 24)];
+        byte[] hash = System.Security.Cryptography.MD5.HashData([.. padded, .. o.Take(32), .. permissions, .. id, .. r >= 4 && !metadata ? new byte[] { 255, 255, 255, 255 } : []]);
+        if (r >= 3)
+        {
+            for (int i = 0; i < 50; i++)
+                hash = System.Security.Cryptography.MD5.HashData(hash.AsSpan(0, n));
+        }
+
+        byte[] key = hash[..n];
+        if (r == 2)
+            return u.Length >= 32 && Rc4(key, Padding).AsSpan().SequenceEqual(u.AsSpan(0, 32)) ? key : null;
+        byte[] check = Rc4(key, System.Security.Cryptography.MD5.HashData([.. Padding, .. id]));
+        for (int i = 1; i <= 19; i++)
+            check = Rc4(Xor(key, i), check);
+        return u.Length >= 16 && check.AsSpan(0, 16).SequenceEqual(u.AsSpan(0, 16)) ? key : null;
+    }
+
+    // ------------------------------------------------------------------ R5 / R6 (AES-256)
+
+    private static byte[]? ModernKey(int r, byte[] o, byte[] u, byte[] oe, byte[] ue)
+    {
+        if (u.Length < 48 || o.Length < 48)
+            return null;
+        byte[] Hash(byte[] salt, byte[] userData) => r == 6
+            ? Hash2B([], salt, userData)
+            : System.Security.Cryptography.SHA256.HashData([.. salt, .. userData]);
+
+        if (Hash(u[32..40], []).AsSpan().SequenceEqual(u.AsSpan(0, 32)) && ue.Length >= 32)
+            return Unwrap(Hash(u[40..48], []), ue);
+        if (Hash(o[32..40], u[..48]).AsSpan().SequenceEqual(o.AsSpan(0, 32)) && oe.Length >= 32)
+            return Unwrap(Hash(o[40..48], u[..48]), oe);
+        return null;
+
+        static byte[] Unwrap(byte[] intermediate, byte[] wrapped)
+        {
+            using var aes = System.Security.Cryptography.Aes.Create();
+            aes.Key = intermediate;
+            return aes.DecryptCbc(wrapped.AsSpan(0, 32), new byte[16], System.Security.Cryptography.PaddingMode.None);
+        }
+    }
+
+    /// <summary>Algoritma 2.B (R6): SHA-256 / 384 / 512 ve AES-128 ile en az 64 tur.</summary>
+    private static byte[] Hash2B(byte[] password, byte[] salt, byte[] userData)
+    {
+        byte[] k = System.Security.Cryptography.SHA256.HashData([.. password, .. salt, .. userData]);
+        using var aes = System.Security.Cryptography.Aes.Create();
+        byte[] e;
+        int round = 0;
+        do
+        {
+            byte[] block = [.. password, .. k, .. userData];
+            byte[] k1 = new byte[block.Length * 64];
+            for (int i = 0; i < 64; i++)
+                block.CopyTo(k1, i * block.Length);
+            aes.Key = k[..16];
+            e = aes.EncryptCbc(k1, k.AsSpan(16, 16), System.Security.Cryptography.PaddingMode.None);
+            int sum = 0;
+            for (int i = 0; i < 16; i++)
+                sum += e[i];
+            k = (sum % 3) switch
+            {
+                0 => System.Security.Cryptography.SHA256.HashData(e),
+                1 => System.Security.Cryptography.SHA384.HashData(e),
+                _ => System.Security.Cryptography.SHA512.HashData(e),
+            };
+            round++;
+        }
+        while (round < 64 || e[^1] > round - 32);
+
+        return k[..32];
+    }
+
+    private static byte[] Xor(byte[] key, int value) => [.. key.Select(b => (byte)(b ^ value))];
+
+    private static byte[] Rc4(byte[] key, byte[] data)
+    {
+        byte[] s = new byte[256];
+        for (int i = 0; i < 256; i++)
+            s[i] = (byte)i;
+        for (int i = 0, j = 0; i < 256; i++)
+        {
+            j = (j + s[i] + key[i % key.Length]) & 255;
+            (s[i], s[j]) = (s[j], s[i]);
+        }
+
+        byte[] output = new byte[data.Length];
+        for (int k = 0, i = 0, j = 0; k < data.Length; k++)
+        {
+            i = (i + 1) & 255;
+            j = (j + s[i]) & 255;
+            (s[i], s[j]) = (s[j], s[i]);
+            output[k] = (byte)(data[k] ^ s[(s[i] + s[j]) & 255]);
+        }
+
+        return output;
     }
 }

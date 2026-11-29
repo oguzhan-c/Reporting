@@ -311,7 +311,7 @@ export function cellValue(result: ReportResult, row: number, column: number, mea
 // ---------------------------------------------------------------------- belge raporları (.cfxreport)
 
 /** Png / Jpeg yalnızca sunucuda görüntü çizici (AddSkiaImageExport) kayıtlıysa; birden çok sayfa ZIP olarak gelir. */
-export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv" | "Docx" | "Png" | "Jpeg" | "Rtf" | "Mht" | "Text";
+export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv" | "Docx" | "Png" | "Jpeg" | "Rtf" | "Mht" | "Text" | "Xls";
 
 /** Belge raporu (<c>GET /documents</c>): parametreleri istenen dilde. */
 export interface ReportDocumentInfo {

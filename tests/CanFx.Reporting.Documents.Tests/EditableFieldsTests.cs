@@ -66,12 +66,37 @@ public sealed class EditableFieldsTests
         Assert.Contains("/AcroForm << /Fields [", pdf, StringComparison.Ordinal);
         Assert.Contains("/NeedAppearances true", pdf, StringComparison.Ordinal);
         Assert.Equal(2, CountOf(pdf, "/FT /Tx"));
-        Assert.Equal(2, CountOf(pdf, "/FT /Btn"));
-        Assert.Contains("/V /Yes /AS /Yes", pdf, StringComparison.Ordinal);
-        Assert.Contains("/V /Off /AS /Off", pdf, StringComparison.Ordinal);
+
+        // Aynı GroupId'li kutular tek seçenek düğmesi alanı: üst alan ve iki widget (açık durum adı alanın adı).
+        Assert.Equal(1, CountOf(pdf, "/FT /Btn"));
+        Assert.Contains("/T <FEFF0064007500720075006D> /Ff 49152 /V /Bitti_2", pdf, StringComparison.Ordinal); // "durum"
+        Assert.Contains("/AS /Bitti_2", pdf, StringComparison.Ordinal);
+        Assert.Contains("/AS /Off", pdf, StringComparison.Ordinal);
+        Assert.Equal(2, CountOf(pdf, "/Subtype /Widget /Parent "));
 
         string tagged = Encoding.Latin1.GetString(ReportDocumentExporter.ToPdf(Render(), fonts: new ReportFontCollection().Add("Test Sans", TestFont.Build()), options: new PdfExportOptions { Tagged = false, PdfA = false, UserPassword = "x" }));
         Assert.Contains("/FT /Tx", tagged, StringComparison.Ordinal); // şifreli PDF'te de alanlar var
+    }
+
+    [Fact]
+    public void Checking_a_grouped_box_clears_the_others()
+    {
+        PrintedDocument edited = Render().WithFieldValues(new Dictionary<string, object?> { ["Bitti_4"] = true });
+
+        List<PrintedField> boxes = [.. edited.Pages[0].Elements.Select(e => e.Field).OfType<PrintedField>().Where(f => f.Kind == PrintedFieldKind.CheckBox)];
+        Assert.False(boxes.Single(f => f.Name == "Bitti_2").Checked); // verilmedi ama grupta başkası işaretlendi
+        Assert.True(boxes.Single(f => f.Name == "Bitti_4").Checked);
+        Assert.DoesNotContain(edited.Pages[0].Elements, e => e.FieldPart == "Bitti_2");
+
+        // Grupsuz kutular bağımsız onay kutusu kalır.
+        PrintedDocument single = new ReportDocumentEngine(new ReportEngineOptions { Culture = CultureInfo.GetCultureInfo("tr-TR") }).Render(new ReportDocument
+        {
+            Detail = new ReportBand { Height = 8, Items = [new CheckBoxItem { Name = "Tek", Checked = "[done]", Width = 5, Height = 5, EditOptions = new ReportEditOptions() }] },
+        }, ReportDataSet.From(Jobs));
+        string pdf = Encoding.Latin1.GetString(ReportDocumentExporter.ToPdf(single));
+        Assert.Equal(2, CountOf(pdf, "/FT /Btn"));
+        Assert.Contains("/V /Yes /AS /Yes", pdf, StringComparison.Ordinal);
+        Assert.DoesNotContain("/Ff 49152", pdf, StringComparison.Ordinal);
     }
 
     private static int CountOf(string text, string part) => (text.Length - text.Replace(part, string.Empty, StringComparison.Ordinal).Length) / part.Length;

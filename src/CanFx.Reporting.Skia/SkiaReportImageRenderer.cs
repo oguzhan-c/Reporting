@@ -22,7 +22,7 @@ public sealed class SkiaImageExportOptions
 
 /// <summary>
 /// <see cref="IReportImageRenderer"/>'ın SkiaSharp uygulaması: metin (döndürme, altı / üstü çizili, kenarlık), çizgi, kutu,
-/// çokgen (grafikler) ve görüntüler. Raporun TrueType yazı tipleri (<see cref="ReportFontCollection"/>) kullanılır; yoksa
+/// çokgen (grafikler), görüntüler ve PDF içeriği (kaynak sayfa <see cref="PdfPagePainter"/> ile çizilir). Raporun TrueType yazı tipleri (<see cref="ReportFontCollection"/>) kullanılır; yoksa
 /// sistemdeki Helvetica eşdeğeri. Yazı tipleri çizici boyunca önbellekte tutulur (tekil kayıt).
 /// </summary>
 public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
@@ -57,8 +57,9 @@ public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
         SKCanvas canvas = surface.Canvas;
         canvas.Clear(transparent ? SKColors.Transparent : SKColors.White);
 
-        // Aynı görüntü (logo) her sayfada bir kez çözülür.
+        // Aynı görüntü (logo) ve aynı PDF içeriği her sayfada bir kez çözülür.
         var images = new Dictionary<byte[], SKImage?>(ReferenceEqualityComparer.Instance);
+        var pdfs = new Dictionary<byte[], PdfPagePainter?>(ReferenceEqualityComparer.Instance);
         try
         {
             for (int i = 0; i < pages.Count; i++)
@@ -68,7 +69,7 @@ public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
                 canvas.Scale(scale);
                 canvas.ClipRect(SKRect.Create((float)document.PageWidth, (float)document.PageHeight));
                 foreach (PrintedElement element in pages[i].Elements)
-                    Draw(canvas, element, fonts, images);
+                    Draw(canvas, element, fonts, images, pdfs);
                 canvas.Restore();
             }
 
@@ -81,6 +82,8 @@ public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
         {
             foreach (SKImage? image in images.Values)
                 image?.Dispose();
+            foreach (PdfPagePainter? painter in pdfs.Values)
+                painter?.Dispose();
         }
     }
 
@@ -93,10 +96,14 @@ public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
         _system.Clear();
     }
 
-    private void Draw(SKCanvas canvas, PrintedElement element, ReportFontCollection? fonts, Dictionary<byte[], SKImage?> images)
+    private void Draw(SKCanvas canvas, PrintedElement element, ReportFontCollection? fonts, Dictionary<byte[], SKImage?> images, Dictionary<byte[], PdfPagePainter?> pdfs)
     {
         switch (element)
         {
+            case PrintedPdfPage pdfPage when pdfPage.Data.Length > 0:
+                DrawPdfPage(canvas, pdfPage, pdfs);
+                break;
+
             case PrintedRectangle rectangle:
             {
                 SKRect box = Box(rectangle);
@@ -174,6 +181,38 @@ public sealed class SkiaReportImageRenderer : IReportImageRenderer, IDisposable
                 DrawText(canvas, text, fonts);
                 break;
         }
+    }
+
+    /// <summary>Başka PDF'in sayfası: kutuya oranı korunarak ortalanır (PDF çıktısıyla aynı yerleşim), kutuya kesilir.</summary>
+    private void DrawPdfPage(SKCanvas canvas, PrintedPdfPage element, Dictionary<byte[], PdfPagePainter?> pdfs)
+    {
+        if (!pdfs.TryGetValue(element.Data, out PdfPagePainter? painter))
+        {
+            try
+            {
+                painter = new PdfPagePainter(new PdfDocumentReader(element.Data), canvas, (bold, italic) => _system.GetOrAdd((bold, italic), key => SystemTypeface(key.Bold, key.Italic)));
+            }
+            catch (Exception e) when (e is InvalidDataException or InvalidCastException or IndexOutOfRangeException or ArgumentException or KeyNotFoundException)
+            {
+                painter = null; // okunamadı: boş
+            }
+
+            pdfs[element.Data] = painter;
+        }
+
+        if (painter is null || element.PageIndex < 0 || element.PageIndex >= painter.Pages.Count)
+            return;
+        PdfPageInfo page = painter.Pages[element.PageIndex];
+        double width = Math.Max(1, page.Width), height = Math.Max(1, page.Height);
+        double zoom = Math.Min(element.Width / width, element.Height / height);
+        double left = element.X + ((element.Width - (width * zoom)) / 2), top = element.Y + ((element.Height - (height * zoom)) / 2);
+
+        // Görünen sayfa (y yukarı, sol alt 0, 0) → tuval (y aşağı).
+        var flip = new SKMatrix((float)zoom, 0, (float)left, 0, (float)-zoom, (float)(top + (height * zoom)), 0, 0, 1);
+        canvas.Save();
+        canvas.ClipRect(Box(element));
+        painter.Paint(page, SKMatrix.Concat(canvas.TotalMatrix, flip));
+        canvas.Restore();
     }
 
     private void DrawText(SKCanvas canvas, PrintedText text, ReportFontCollection? fonts)

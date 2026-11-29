@@ -491,7 +491,6 @@
   "'{0}' temel raporu yok.": "The base report '{0}' does not exist.",
   "Dosya PDF değil.": "The file is not a PDF.",
   "PDF bozuk: startxref yok.": "The PDF is damaged: startxref is missing.",
-  "Şifreli PDF içe aktarılamaz.": "Encrypted PDFs cannot be imported.",
   "Desteklenmeyen PDF filtresi: {0}": "Unsupported PDF filter: {0}",
   "PDF bozuk: çapraz başvuru zinciri çok uzun.": "The PDF is damaged: the cross-reference chain is too long.",
   "PDF bozuk: çapraz başvuru bulunamadı.": "The PDF is damaged: the cross-reference was not found.",
@@ -500,5 +499,8 @@
   "PDF bozuk: '{0}' bekleniyordu.": "The PDF is damaged: '{0}' was expected.",
   "PDF sayfası {0}": "PDF page {0}",
   "{0}: PDF kaynağı (Source ya da Data) gerekli.": "{0}: a PDF source (Source or Data) is required.",
-  "{0}: '{1}' sayfa listesi değil (ör. 1,3-5).": "{0}: '{1}' is not a page list (e.g. 1,3-5)."
+  "{0}: '{1}' sayfa listesi değil (ör. 1,3-5).": "{0}: '{1}' is not a page list (e.g. 1,3-5).",
+  "Parola korumalı PDF içe aktarılamaz (yalnızca açma parolası olmayan şifreli PDF'ler okunur).": "Password-protected PDFs cannot be imported (only encrypted PDFs without an open password can be read).",
+  "{0}: kırılmanın sonu (To) başından (From) büyük olmalı.": "{0}: the end of the break (To) must be greater than its start (From).",
+  "{0}: eksen kırılması logaritmik eksenle kullanılamaz.": "{0}: scale breaks cannot be used with a logarithmic axis."
 }

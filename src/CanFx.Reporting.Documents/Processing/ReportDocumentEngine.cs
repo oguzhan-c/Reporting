@@ -1804,8 +1804,8 @@ public sealed class ReportDocumentEngine
                         {
                             if (string.IsNullOrWhiteSpace(item.PageRange) || PageRanges.Contains(item.PageRange, i + 1))
                             {
-                                double[] box = reader.Pages[i].Box;
-                                pages.Add((i, Math.Abs(box[2] - box[0]), Math.Abs(box[3] - box[1])));
+                                PdfPageInfo page = reader.Pages[i];
+                                pages.Add((i, page.Width, page.Height)); // döndürülmüş sayfada genişlik ↔ yükseklik
                             }
                         }
                     }
