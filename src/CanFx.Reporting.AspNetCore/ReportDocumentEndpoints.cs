@@ -80,7 +80,20 @@ public static partial class ReportingEndpoints
             if (ParseCulture(culture, out CultureInfo? target) is { } invalid)
                 return invalid;
 
-            IReadOnlyList<ReportDocument> list = await service.ListAsync(Context(scope), http.RequestAborted).ConfigureAwait(false);
+            IReadOnlyList<ReportDocument> raw = await service.ListAsync(Context(scope), http.RequestAborted).ConfigureAwait(false);
+            var list = new List<ReportDocument>(raw.Count);
+            foreach (ReportDocument item in raw)
+            {
+                try
+                {
+                    list.Add(await service.InheritAsync(item, Context(scope), http.RequestAborted).ConfigureAwait(false));
+                }
+                catch (ReportDefinitionException)
+                {
+                    // Temeli bulunamayan rapor listede görünmez (açılınca hatası gösterilir).
+                }
+            }
+
             return TypedResults.Ok(list
                 .Where(d => d.Name is { Length: > 0 } && scope.Reports.Find(d.DataSource ?? string.Empty) is { } source && scope.Access.CanUse(source))
                 .Select(d => ToDto(d, target))
@@ -96,9 +109,10 @@ public static partial class ReportingEndpoints
             if (ParseCulture(culture, out CultureInfo? target) is { } invalid)
                 return invalid;
             IReportDocumentService service = DocumentService(http)!;
-            ReportDocument shown = target is null ? document! : document!.Localize(target);
+            ReportDocument inherited = await service.InheritAsync(document!, Context(scope), http.RequestAborted).ConfigureAwait(false);
+            ReportDocument shown = target is null ? inherited : inherited.Localize(target);
             IReadOnlyList<ReportParameter> parameters = await service.ShowParametersAsync(shown, Context(scope), http.RequestAborted).ConfigureAwait(false);
-            return TypedResults.Ok(ToDto(document!, target, parameters) with { ParameterEvents = service.HasParameterEvents });
+            return TypedResults.Ok(ToDto(inherited, target, parameters) with { ParameterEvents = service.HasParameterEvents });
         });
 
         // Parametre olayları (IReportParameterEvents.ValueChangedAsync): bağımlı değerler ve seçenekler.
@@ -283,9 +297,19 @@ public static partial class ReportingEndpoints
             }
 
             document.Name = name;
-            if (Source(scope, document.DataSource, out IReportDataSource? source) is { } sourceError)
+            ReportDocument checkedDocument; // kalıtılan rapor temeliyle birlikte denetlenir, kendisi saklanır
+            try
+            {
+                checkedDocument = await DocumentService(http)!.InheritAsync(document, Context(scope), http.RequestAborted).ConfigureAwait(false);
+            }
+            catch (ReportDefinitionException e)
+            {
+                return Invalid(e.Message, e.Errors);
+            }
+
+            if (Source(scope, checkedDocument.DataSource, out IReportDataSource? source) is { } sourceError)
                 return sourceError;
-            IReadOnlyList<string> errors = ReportDocumentJson.Validate(document, source!.Fields, scope.ReportingOptions.ExpressionLimits, scope.ReportingOptions.Functions);
+            IReadOnlyList<string> errors = ReportDocumentJson.Validate(checkedDocument, source!.Fields, scope.ReportingOptions.ExpressionLimits, scope.ReportingOptions.Functions);
             if (errors.Count > 0)
                 return Invalid(ReportText.Get("Rapor geçersiz."), errors);
 
@@ -343,7 +367,18 @@ public static partial class ReportingEndpoints
 
         if (found is null)
             return (null, null, NotFound(ReportText.Get("Rapor bulunamadı.")));
-        if (Source(scope, found.DataSource, out _) is { } error)
+        // Kalıtılan rapor: veri kaynağı (yetki) temel rapordan gelebilir.
+        ReportDocument effective;
+        try
+        {
+            effective = await service!.InheritAsync(found, Context(scope), http.RequestAborted).ConfigureAwait(false);
+        }
+        catch (ReportDefinitionException e)
+        {
+            return (null, null, Invalid(e.Message, e.Errors));
+        }
+
+        if (Source(scope, effective.DataSource, out _) is { } error)
             return (null, null, error is IStatusCodeHttpResult { StatusCode: StatusCodes.Status404NotFound } ? NotFound(ReportText.Get("Rapor bulunamadı.")) : error);
         return (found, service, null);
     }

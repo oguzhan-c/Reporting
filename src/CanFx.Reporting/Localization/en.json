@@ -485,5 +485,8 @@
   "{0}: panel 0 ile 9 arasında olmalı.": "{0}: the pane must be between 0 and 9.",
   "{0}: işaret boyutu ve çizgi kalınlığı pozitif olmalı.": "{0}: the marker size and line width must be positive.",
   "Parametreler geçersiz.": "The parameters are invalid.",
-  "Değişen parametre verilmedi.": "The changed parameter is missing."
+  "Değişen parametre verilmedi.": "The changed parameter is missing.",
+  "'{0}' raporu kendinden türüyor (kalıtım döngüsü).": "The report '{0}' inherits from itself (inheritance cycle).",
+  "Rapor kalıtımı çok derin (sınır {0}).": "Report inheritance is too deep (limit {0}).",
+  "'{0}' temel raporu yok.": "The base report '{0}' does not exist."
 }

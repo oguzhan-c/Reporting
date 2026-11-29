@@ -61,6 +61,12 @@ public sealed class ReportDocument
     /// <summary>Veri kaynağı (<c>AddSource</c> ile kayıtlı).</summary>
     public string? DataSource { get; set; }
 
+    /// <summary>
+    /// Temel rapor (DevExpress'teki Inherited Report): bu rapor temel raporun kopyasıdır, yalnızca burada değiştirilenler üstüne
+    /// yazılır (ortak antet / altlık tek yerde). Bkz. <see cref="ReportDocumentInheritance"/>.
+    /// </summary>
+    public string? BaseReport { get; set; }
+
     public List<ReportParameter> Parameters { get; set; } = [];
 
     public List<ReportCalculatedField> CalculatedFields { get; set; } = [];

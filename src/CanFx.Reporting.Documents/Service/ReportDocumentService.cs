@@ -57,6 +57,14 @@ public interface IReportDocumentService
     /// <summary>Parametre olayları kayıtlı (<see cref="IReportParameterEvents"/>): form değer değişince sunucuya sorar.</summary>
     bool HasParameterEvents => false;
 
+    /// <summary>
+    /// Temel raporlarla birleştirilmiş rapor (<see cref="ReportDocument.BaseReport"/>; temel raporlar tenant'ın saklananlarından
+    /// ve gömülülerden bulunur); temel yoksa kendisi. Basarken kendiliğinden uygulanır.
+    /// </summary>
+    /// <exception cref="ReportDefinitionException">Temel rapor yok ya da kalıtım döngülü.</exception>
+    Task<ReportDocument> InheritAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default) =>
+        Task.FromResult(document);
+
     /// <summary>Formda gösterilecek parametreler (<see cref="IReportParameterEvents.BeforeShowAsync"/> uygulanmış).</summary>
     Task<IReadOnlyList<ReportParameter>> ShowParametersAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default) =>
         Task.FromResult<IReadOnlyList<ReportParameter>>(document.Parameters);
@@ -179,9 +187,27 @@ internal sealed class ReportDocumentService(
 
     public bool HasParameterEvents => _parameterEvents.Length > 0;
 
+    public async Task<ReportDocument> InheritAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        if (string.IsNullOrWhiteSpace(document.BaseReport))
+            return document;
+        var found = new Dictionary<string, ReportDocument?>(StringComparer.OrdinalIgnoreCase);
+        string? next = document.BaseReport;
+        for (int depth = 0; next is { Length: > 0 } && depth <= ReportDocumentInheritance.MaxDepth && !found.ContainsKey(next); depth++)
+        {
+            ReportDocument? baseDocument = await FindAsync(next, context, cancellationToken).ConfigureAwait(false);
+            found[next] = baseDocument;
+            next = baseDocument?.BaseReport;
+        }
+
+        return ReportDocumentInheritance.Resolve(document, name => found.GetValueOrDefault(name));
+    }
+
     public async Task<IReadOnlyList<ReportParameter>> ShowParametersAsync(ReportDocument document, ReportRenderContext? context = null, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
+        document = await InheritAsync(document, context, cancellationToken).ConfigureAwait(false);
         if (_parameterEvents.Length == 0)
             return document.Parameters;
         var showing = new ReportParametersShowingEvent(document, context);
@@ -195,6 +221,7 @@ internal sealed class ReportDocumentService(
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(values);
+        document = await InheritAsync(document, context, cancellationToken).ConfigureAwait(false);
         IReadOnlyList<ReportParameter> shown = await ShowParametersAsync(document, context, cancellationToken).ConfigureAwait(false);
         if (_parameterEvents.Length == 0)
             return new ReportParameterChange(values, shown);
@@ -258,7 +285,7 @@ internal sealed class ReportDocumentService(
         IProgress<ReportRenderProgress>? progress, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
-        document = document.WithStyleSheet(library.FindStyleSheet);
+        document = (await InheritAsync(document, context, cancellationToken).ConfigureAwait(false)).WithStyleSheet(library.FindStyleSheet);
 
         // Önbellek: yalnızca kimin adına çalıştığı biliniyorsa (anahtarda tenant ve kullanıcı var).
         string? key = null;
