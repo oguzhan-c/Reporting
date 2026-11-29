@@ -328,6 +328,14 @@ export interface ReportDocumentRunRequest {
   culture?: string | null;
 }
 
+/** Görüntüleyiciden e-posta: belge dışa aktarılıp ek olarak gönderilir (en çok 20 alıcı). */
+export interface ReportDocumentEmailRequest extends ReportDocumentRunRequest {
+  recipients: string[];
+  format?: ReportDocumentFormat;
+  subject?: string | null;
+  message?: string | null;
+}
+
 export interface ReportDocumentExportRequest extends ReportDocumentRunRequest {
   format: ReportDocumentFormat;
   /** Bu aktarmanın seçenekleri (raporun seçeneklerinin üstüne yazılır; parola saklanmaz). */
@@ -462,6 +470,8 @@ export interface PrintedDocument {
   culture?: string | null;
   parameters?: Record<string, unknown> | null;
   rowCount: number;
+  /** Kenar boşlukları (pt): görüntüleyicinin kenar çizgileri. */
+  margins?: { left: number; top: number; right: number; bottom: number } | null;
   /** Sağdan sola düzen: konumlar sunucuda aynalanmış; metin dir="rtl" ile. */
   rightToLeft?: boolean;
   /** Belge haritası (yer imleri, iç içe). */

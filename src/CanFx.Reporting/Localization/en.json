@@ -461,5 +461,7 @@
   "Excel dosyasında '{0}' sayfası yok.": "The Excel file has no sheet '{0}'.",
   "Excel dosyası okunamadı.": "The Excel file could not be read.",
   "'{0}' bağlantısı tanımlı değil (AddConnectionStrings).": "Connection '{0}' is not defined (AddConnectionStrings).",
-  "'{0}' bağlantısı açılamadı.": "Connection '{0}' could not be created."
+  "'{0}' bağlantısı açılamadı.": "Connection '{0}' could not be created.",
+  "E-posta gönderimi kayıtlı değil (IEmailSender).": "E-mail sending is not registered (IEmailSender).",
+  "1 ile 20 arasında geçerli e-posta adresi verin.": "Give between 1 and 20 valid e-mail addresses."
 }

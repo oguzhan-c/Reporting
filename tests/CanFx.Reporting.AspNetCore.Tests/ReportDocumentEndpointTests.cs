@@ -104,6 +104,16 @@ public sealed class ReportDocumentEndpointTests
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
 
+    [Fact]
+    public async Task Email_without_a_sender_is_not_found()
+    {
+        await using ReportingHost host = await Start();
+
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/email", new { recipients = new[] { "a@b.com" } }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("Pdf", "application/pdf", ".pdf")]
     [InlineData("Html", "text/html", ".html")]

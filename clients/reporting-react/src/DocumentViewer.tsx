@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
 import { downloadFile, type ReportingClient } from "./client";
 import { missingParameters, ParameterForm } from "./ParameterForm";
 import { parseDrillLink } from "./types";
@@ -52,6 +52,12 @@ export interface DocumentViewerProps {
   pageLayout?: "single" | "facing";
   /** Tema: "auto" uygulamanın .dark sınıfına ya da sistem ayarına uyar; "light" / "dark" zorlar. Kâğıt her zaman beyaz. */
   theme?: "auto" | "light" | "dark";
+  /** Araç çubuğunun sonuna eklenecek düğmeler (DevExpress'teki CustomizeMenuActions). */
+  toolbarExtra?: ReactNode;
+  /** Gizlenecek araç çubuğu grupları. */
+  hideToolbar?: ("navigation" | "zoom" | "search" | "export" | "panels")[];
+  /** "E-posta" düğmesi (sunucuda IEmailSender kayıtlıysa). */
+  allowEmail?: boolean;
   className?: string;
 }
 
@@ -80,6 +86,9 @@ export function DocumentViewer({
   showThumbnails,
   pageLayout = "single",
   theme = "auto",
+  toolbarExtra,
+  hideToolbar = [],
+  allowEmail = false,
   className,
 }: DocumentViewerProps) {
   const labels = useMemo(() => ({ ...turkishViewerLabels, ...overrides }), [overrides]);
@@ -97,6 +106,44 @@ export function DocumentViewer({
   const [setupDraft, setSetupDraft] = useState<ReportPageSetup>({});
   // Dışa aktarma seçenekleri (bu oturumda; parola sunucuda saklanmaz).
   const [exportOptions, setExportOptions] = useState<ReportExportOptions>({});
+  const [marginLines, setMarginLines] = useState(false);
+  const [emailOpen, setEmailOpen] = useState(false);
+  const [email, setEmail] = useState<{ to: string; subject: string; format: ReportDocumentFormat }>({ to: "", subject: "", format: "Pdf" });
+  const [sending, setSending] = useState(false);
+  const root = useRef<HTMLDivElement | null>(null);
+  const [fullScreen, setFullScreen] = useState(false);
+  useEffect(() => {
+    const onChange = () => setFullScreen(typeof document !== "undefined" && document.fullscreenElement === root.current && root.current !== null);
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+  const toggleFullScreen = () => {
+    if (document.fullscreenElement) void document.exitFullscreen?.();
+    else void root.current?.requestFullscreen?.();
+  };
+  const sendEmail = async () => {
+    if (!client.emailDocument || !name) return;
+    setSending(true);
+    try {
+      const parameters: ReportParameterValues = { ...values };
+      if (interaction.sort) parameters.$sort = interaction.sort;
+      if (interaction.toggled.length > 0) parameters.$expand = interaction.toggled;
+      if (pageSetup) parameters.$page = JSON.stringify(pageSetup);
+      await client.emailDocument(name, {
+        recipients: email.to.split(/[;,\s]+/).filter((r) => r.length > 0),
+        format: email.format,
+        subject: email.subject || null,
+        parameters,
+        culture: culture || null,
+      });
+      setEmailOpen(false);
+      onNotifyRef.current?.(labels.emailSent, "success");
+    } catch (e) {
+      failed(e);
+    } finally {
+      setSending(false);
+    }
+  };
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | "fit" | "page">("fit");
@@ -442,7 +489,7 @@ export function DocumentViewer({
   const missing = info ? missingParameters(info.parameters, values) : [];
 
   return (
-    <div className={["cr-viewer", theme !== "auto" && `cr-theme-${theme}`, className].filter(Boolean).join(" ")}>
+    <div ref={root} className={["cr-viewer", theme !== "auto" && `cr-theme-${theme}`, fullScreen && "cr-viewer-full", className].filter(Boolean).join(" ")}>
       <div className="cr-toolbar cr-viewer-toolbar" role="toolbar" aria-label={labels.toolbar}>
         {!report && (
           <label className="cr-inline">
@@ -481,7 +528,7 @@ export function DocumentViewer({
           </label>
         )}
 
-        <div className="cr-toolbar-group">
+        <div className="cr-toolbar-group" hidden={hideToolbar.includes("navigation")}>
           <button type="button" className="cr-icon" title={labels.first} aria-label={labels.first} disabled={page <= 0} onClick={() => goTo(0)}>
             ⏮
           </button>
@@ -509,7 +556,7 @@ export function DocumentViewer({
           </button>
         </div>
 
-        <div className="cr-toolbar-group">
+        <div className="cr-toolbar-group" hidden={hideToolbar.includes("zoom")}>
           <button type="button" className="cr-icon" title={labels.zoomOut} aria-label={labels.zoomOut} onClick={() => zoomStep(-1)}>
             −
           </button>
@@ -553,7 +600,7 @@ export function DocumentViewer({
           </button>
         </div>
 
-        <div className="cr-toolbar-group">
+        <div className="cr-toolbar-group" hidden={hideToolbar.includes("search")}>
           <input
             className="cr-input cr-search"
             type="search"
@@ -579,7 +626,7 @@ export function DocumentViewer({
           {matcher && <span className="cr-small cr-muted">{labels.matches(matchCount)}</span>}
         </div>
 
-        <div className="cr-toolbar-group">
+        <div className="cr-toolbar-group" hidden={hideToolbar.includes("panels")}>
           {history.length > 0 && (
             <button type="button" className="cr-button" onClick={back} title={labels.back}>
               ← {labels.back}
@@ -616,7 +663,7 @@ export function DocumentViewer({
           </button>
         </div>
 
-        <div className="cr-toolbar-group cr-push">
+        <div className="cr-toolbar-group cr-push" hidden={hideToolbar.includes("export")}>
           {formats.map((format) => (
             <button key={format} type="button" className="cr-button" disabled={!printed || exporting !== null} onClick={() => exportAs(format)}>
               {formatLabel[format]}
@@ -628,8 +675,58 @@ export function DocumentViewer({
           <button type="button" className={"cr-icon" + (optionsOpen ? " cr-primary" : "")} title={labels.exportOptions} aria-label={labels.exportOptions} aria-expanded={optionsOpen} onClick={() => setOptionsOpen(!optionsOpen)}>
             ⚙
           </button>
+          {allowEmail && client.emailDocument && (
+            <button type="button" className={"cr-button" + (emailOpen ? " cr-primary" : "")} disabled={!printed} aria-expanded={emailOpen} onClick={() => setEmailOpen(!emailOpen)}>
+              {labels.email}
+            </button>
+          )}
+        </div>
+
+        <div className="cr-toolbar-group">
+          <button type="button" className={"cr-icon" + (marginLines ? " cr-primary" : "")} title={labels.marginLines} aria-label={labels.marginLines} aria-pressed={marginLines} onClick={() => setMarginLines(!marginLines)}>
+            ⬚
+          </button>
+          <button type="button" className={"cr-icon" + (fullScreen ? " cr-primary" : "")} title={labels.fullScreen} aria-label={labels.fullScreen} aria-pressed={fullScreen} onClick={toggleFullScreen}>
+            ⛶
+          </button>
+          {toolbarExtra}
         </div>
       </div>
+
+      {emailOpen && (
+        <form
+          className="cr-viewer-params"
+          aria-label={labels.email}
+          onSubmit={(e) => {
+            e.preventDefault();
+            void sendEmail();
+          }}
+        >
+          <label className="cr-param">
+            <span className="cr-label">{labels.emailTo}</span>
+            <input className="cr-input" type="text" inputMode="email" placeholder="ad@ornek.com; ..." value={email.to} onChange={(e) => setEmail({ ...email, to: e.target.value })} required />
+          </label>
+          <label className="cr-param">
+            <span className="cr-label">{labels.emailSubject}</span>
+            <input className="cr-input" value={email.subject} onChange={(e) => setEmail({ ...email, subject: e.target.value })} />
+          </label>
+          <label className="cr-param cr-param-narrow">
+            <span className="cr-label">{labels.emailFormat}</span>
+            <select className="cr-input" value={email.format} onChange={(e) => setEmail({ ...email, format: e.target.value as ReportDocumentFormat })}>
+              {formats.map((f) => (
+                <option key={f} value={f}>
+                  {formatLabel[f]}
+                </option>
+              ))}
+            </select>
+          </label>
+          <div className="cr-actions">
+            <button type="submit" className="cr-button cr-primary" disabled={sending || email.to.trim().length === 0}>
+              {labels.emailSend}
+            </button>
+          </div>
+        </form>
+      )}
 
       {optionsOpen && (
         <div className="cr-viewer-params cr-export-options" role="group" aria-label={labels.exportOptions}>
@@ -866,6 +963,7 @@ export function DocumentViewer({
                 onLink={followLink}
                 label={labels.pageNumber(p.number, pageCount)}
                 rtl={printed.rightToLeft}
+                margins={marginLines ? printed.margins : null}
               />
             ))}
           </div>
@@ -921,6 +1019,7 @@ function PageView({
   label,
   gap = GAP,
   rtl,
+  margins,
 }: {
   page: PrintedPage;
   width: number;
@@ -935,6 +1034,8 @@ function PageView({
   gap?: number;
   /** Sağdan sola belge: metin yönü (konumlar zaten aynalı). */
   rtl?: boolean;
+  /** Kenar çizgileri (pt; DevExpress'teki ShowPreviewMarginLines). */
+  margins?: { left: number; top: number; right: number; bottom: number } | null;
 }) {
   const outer: CSSProperties = { width: width * PT_TO_PX * scale, height: height * PT_TO_PX * scale, marginBottom: gap };
   const inner: CSSProperties = { width: `${width}pt`, height: `${height}pt`, transform: `scale(${scale})`, transformOrigin: "0 0" };
@@ -953,6 +1054,13 @@ function PageView({
             <Element key={i} element={element} highlight={matcher !== null && element.type === "text" && matcher(element)} />
           ))}
           {onLink && page.elements.map((element, i) => (element.link ? <Link key={`l${i}`} element={element} onLink={onLink} /> : null))}
+          {margins && (
+            <div
+              className="cr-doc-margins"
+              aria-hidden
+              style={{ left: `${margins.left}pt`, top: `${margins.top}pt`, width: `${width - margins.left - margins.right}pt`, height: `${height - margins.top - margins.bottom}pt` }}
+            />
+          )}
         </div>
       )}
     </div>

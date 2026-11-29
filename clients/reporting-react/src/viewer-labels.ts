@@ -80,6 +80,15 @@ export interface DocumentViewerLabels {
   sheetPerPage: string;
   gridLines: string;
   csvSeparator: string;
+  /** Kenar çizgileri, tam ekran, e-posta. */
+  marginLines: string;
+  fullScreen: string;
+  email: string;
+  emailTo: string;
+  emailSubject: string;
+  emailFormat: string;
+  emailSend: string;
+  emailSent: string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -171,6 +180,14 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   sheetPerPage: "Sayfa başına çalışma sayfası",
   gridLines: "Izgara çizgileri",
   csvSeparator: "CSV ayırıcı",
+  marginLines: "Kenar çizgileri",
+  fullScreen: "Tam ekran",
+  email: "E-posta",
+  emailTo: "Alıcılar",
+  emailSubject: "Konu",
+  emailFormat: "Biçim",
+  emailSend: "Gönder",
+  emailSent: "E-posta gönderildi.",
 };
 
 export const englishViewerLabels: DocumentViewerLabels = {
@@ -262,4 +279,12 @@ export const englishViewerLabels: DocumentViewerLabels = {
   sheetPerPage: "Sheet per page",
   gridLines: "Grid lines",
   csvSeparator: "CSV separator",
+  marginLines: "Margin lines",
+  fullScreen: "Full screen",
+  email: "E-mail",
+  emailTo: "Recipients",
+  emailSubject: "Subject",
+  emailFormat: "Format",
+  emailSend: "Send",
+  emailSent: "The e-mail was sent.",
 };

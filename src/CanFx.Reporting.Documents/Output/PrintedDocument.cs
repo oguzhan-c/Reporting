@@ -23,6 +23,10 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
     /// <summary>Veriden kaç satır basıldı.</summary>
     public int RowCount { get; init; }
 
+    /// <summary>Sayfa kenar boşlukları (pt; görüntüleyicinin kenar çizgileri için).</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public PrintedMargins? Margins { get; init; }
+
     /// <summary>Sağdan sola düzen (<see cref="ReportDocument.RightToLeft"/>): konumlar aynalanmış; HTML'de <c>dir="rtl"</c>.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool RightToLeft { get; init; }
@@ -68,6 +72,9 @@ public sealed record PrintedBookmark(string Text, int Page, double Y)
 /// <param name="Number">Sayfa numarası (1'den).</param>
 /// <param name="Elements">Öğeler (çizim sırasıyla).</param>
 public sealed record PrintedPage(int Number, IReadOnlyList<PrintedElement> Elements);
+
+/// <summary>Kenar boşlukları (pt).</summary>
+public sealed record PrintedMargins(double Left, double Top, double Right, double Bottom);
 
 /// <summary>Sayfadaki öğe (pt).</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]

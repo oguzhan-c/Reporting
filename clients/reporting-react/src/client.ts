@@ -3,6 +3,7 @@ import type {
   PrintedDocument,
   ReportRenderProgress,
   ReportDocumentExportRequest,
+  ReportDocumentEmailRequest,
   ReportDocumentFormat,
   ReportDocumentInfo,
   ReportDocumentRunRequest,
@@ -49,6 +50,12 @@ export interface ReportingClientOptions {
    * fetch sarmalayıcını ver. Varsayılan: <c>fetch</c>, cookie'ler gönderilir (<c>credentials: "same-origin"</c>).
    */
   fetch?: (input: string, init: RequestInit) => Promise<Response>;
+  /**
+   * CSRF (çift gönderim): değiştiren isteklerde bu cookie'nin değeri <c>csrfHeader</c> başlığıyla gönderilir (CanFx.WebApi
+   * <c>AddCanCsrfProtection</c> varsayılanları). Boş dize kapatır. Varsayılan <c>XSRF-TOKEN</c> / <c>X-XSRF-TOKEN</c>.
+   */
+  csrfCookie?: string;
+  csrfHeader?: string;
 }
 
 export interface ExportedFile {
@@ -83,6 +90,8 @@ export interface ReportingClient {
    * Aşamalı üretim: sunucu NDJSON akışıyla ilerlemeyi bildirir (<c>onProgress</c>), sonda belge gelir. İptal için
    * <c>signal</c>; sunucu da üretimi bırakır.
    */
+  /** Görüntüleyiciden e-posta (sunucuda IEmailSender kayıtlı olmalı). */
+  emailDocument?(name: string, request: ReportDocumentEmailRequest, signal?: AbortSignal): Promise<void>;
   documentPagesStream?(
     name: string,
     request: ReportDocumentRunRequest | undefined,
@@ -166,11 +175,21 @@ export function downloadFile(file: ExportedFile): void {
 export function createReportingClient(options: ReportingClientOptions = {}): ReportingClient {
   const base = (options.baseUrl ?? "/api/reporting").replace(/\/$/, "");
   const send = options.fetch ?? ((input: string, init: RequestInit) => fetch(input, { credentials: "same-origin", ...init }));
+  const csrfCookie = options.csrfCookie ?? "XSRF-TOKEN";
+  const csrfHeader = options.csrfHeader ?? "X-XSRF-TOKEN";
 
   async function request(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     headers.set("Accept", "application/json");
     if (init.body !== undefined) headers.set("Content-Type", "application/json");
+    const method = (init.method ?? "GET").toUpperCase();
+    if (method !== "GET" && method !== "HEAD" && csrfCookie && csrfHeader && typeof document !== "undefined") {
+      const token = document.cookie
+        .split(";")
+        .map((c) => c.trim())
+        .find((c) => c.startsWith(`${csrfCookie}=`));
+      if (token) headers.set(csrfHeader, decodeURIComponent(token.slice(csrfCookie.length + 1)));
+    }
     const response = await send(base + path, { ...init, headers });
     if (!response.ok) throw await toError(response);
     return response;
@@ -220,6 +239,9 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
       json(`/documents/${encodeURIComponent(name)}${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
     documentPages: (name, runRequest, signal) =>
       json(`/documents/${encodeURIComponent(name)}/pages`, { method: "POST", body: body(runRequest ?? {}), signal }),
+    async emailDocument(name, emailRequest, signal) {
+      await request(`/documents/${encodeURIComponent(name)}/email`, { method: "POST", body: body(emailRequest), signal });
+    },
     async documentPagesStream(name, runRequest, onProgress, signal) {
       const response = await request(`/documents/${encodeURIComponent(name)}/pages/stream`, { method: "POST", body: body(runRequest ?? {}), signal });
       if (!response.body) return (await response.json()) as PrintedDocument;

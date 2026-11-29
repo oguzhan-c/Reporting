@@ -185,8 +185,12 @@ public sealed class ReportDocumentEngine
             if (rightToLeft)
                 pages = pages.ConvertAll(p => p with { Elements = p.Elements.Select(e => Mirrored(e, _pageWidth)).ToList() });
 
+            ReportPage setup = _document.Page;
+            double marginLeft = TextLayout.Millimeters(setup.MarginLeft), marginRight = TextLayout.Millimeters(setup.MarginRight);
             return new PrintedDocument(_pageWidth, _pageHeight, pages)
             {
+                Margins = new PrintedMargins(
+                    rightToLeft ? marginRight : marginLeft, TextLayout.Millimeters(setup.MarginTop), rightToLeft ? marginLeft : marginRight, TextLayout.Millimeters(setup.MarginBottom)),
                 RightToLeft = rightToLeft,
                 Title = _document.Title,
                 Culture = _culture.Name,

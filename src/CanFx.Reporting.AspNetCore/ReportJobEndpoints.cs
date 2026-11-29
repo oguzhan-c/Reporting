@@ -9,6 +9,20 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace CanFx.Reporting.AspNetCore;
 
+/// <summary>Görüntüleyiciden e-posta (DevExpress'teki "E-Mail As"): belge dışa aktarılıp ek olarak gönderilir.</summary>
+public sealed record ReportDocumentEmailRequest(IReadOnlyList<string> Recipients, ReportDocumentFormat Format = ReportDocumentFormat.Pdf)
+{
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+
+    public string? Culture { get; init; }
+
+    /// <summary>Konu; boşsa raporun başlığı.</summary>
+    public string? Subject { get; init; }
+
+    /// <summary>İletinin metni (düz metin).</summary>
+    public string? Message { get; init; }
+}
+
 /// <summary>Kuyruklu dışa aktarma isteği.</summary>
 public sealed record ReportExportJobRequest(string Document, ReportDocumentFormat Format = ReportDocumentFormat.Pdf)
 {
@@ -126,6 +140,45 @@ public static partial class ReportingEndpoints
         });
 
         MapSubscriptions(group.MapGroup("/subscriptions"), options);
+
+        // Görüntüleyiciden e-posta: istek sahibinin yetkisiyle üretilir, dışa aktarılıp ek olarak gönderilir (en çok 20 alıcı).
+        group.MapPost("/documents/{name}/email", async (string name, ReportDocumentEmailRequest? request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            if (http.RequestServices.GetService<CanFx.Mailing.IEmailSender>() is not { } sender)
+                return NotFound(ReportText.Get("E-posta gönderimi kayıtlı değil (IEmailSender)."));
+            List<string> recipients = request?.Recipients?.Select(r => r.Trim()).Where(r => r.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+            if (recipients.Count is 0 or > 20 || recipients.Any(r => !System.Net.Mail.MailAddress.TryCreate(r, out _)))
+                return Invalid(ReportText.Get("1 ile 20 arasında geçerli e-posta adresi verin."), null);
+
+            (PrintedDocument? printed, IReportDocumentService? service, IResult? error) =
+                await RenderDocumentAsync(scope, http, name, request!.Parameters, request.Culture).ConfigureAwait(false);
+            if (error is not null)
+                return error;
+
+            string title = FirstText(printed!.Title, name) ?? name;
+            byte[] file;
+            try
+            {
+                file = ReportDocumentExporter.Export(printed, request.Format, service!.Fonts, scope.Clock.GetUtcNow());
+            }
+            catch (ReportDefinitionException e)
+            {
+                return Invalid(e.Message, e.Errors);
+            }
+
+            var message = new CanFx.Mailing.EmailMessage(string.IsNullOrWhiteSpace(request.Subject) ? title : request.Subject.Trim())
+            {
+                HtmlBody = $"<p>{System.Net.WebUtility.HtmlEncode(request.Message ?? title).Replace("\n", "<br>", StringComparison.Ordinal)}</p>",
+            };
+            if (http.RequestServices.GetService<ReportJobOptions>()?.MailFrom is { Length: > 0 } from)
+                message.From = new CanFx.Mailing.EmailAddress(from);
+            foreach (string recipient in recipients)
+                message.To.Add(new CanFx.Mailing.EmailAddress(recipient));
+            message.Attachments.Add(new CanFx.Mailing.EmailAttachment(FileName(title) + ReportDocumentExporter.FileExtension(request.Format), file, ReportDocumentExporter.ContentType(request.Format)));
+            await sender.SendAsync(message, http.RequestAborted).ConfigureAwait(false);
+            return TypedResults.NoContent();
+        });
     }
 
     /// <summary>İş yoksa ya da başkasınınsa 404.</summary>

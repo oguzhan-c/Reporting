@@ -790,6 +790,9 @@ textarea.cr-input {
 .cr-doc-thumb .cr-doc-page { margin: 0; pointer-events: none; }
 
 .cr-param-narrow { min-width: 90px; max-width: 110px; }
+.cr-viewer-full { position: fixed; inset: 0; z-index: 1000; height: 100vh; }
+.cr-doc-margins { position: absolute; border: 1px dashed rgba(220, 38, 38, 0.6); pointer-events: none; }
+.cr-toolbar-group[hidden] { display: none; }
 .cr-page-setup .cr-actions { align-self: flex-end; }
 
 .cr-viewer-progress {
