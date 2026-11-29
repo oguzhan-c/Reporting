@@ -454,5 +454,6 @@
   "PDF imzası ayrılan yere sığmadı (sertifika zinciri çok uzun).": "The PDF signature did not fit into the reserved space (the certificate chain is too long).",
   "İmzalı PDF parola ya da izin kısıtıyla birlikte kullanılamaz.": "A signed PDF cannot be combined with a password or permission restrictions.",
   "{0}. çeyrek {1}": "Q{0} {1}",
-  "{0}: '{1}' kuralı kural sayfasında yok.": "{0}: rule '{1}' is not in the rule sheet."
+  "{0}: '{1}' kuralı kural sayfasında yok.": "{0}: rule '{1}' is not in the rule sheet.",
+  "Etiketli PDF (PDF/UA) için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts).": "A tagged PDF (PDF/UA) needs all fonts embedded: give the report a TrueType font (Font, AddFonts)."
 }

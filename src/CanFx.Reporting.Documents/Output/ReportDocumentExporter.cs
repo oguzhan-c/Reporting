@@ -326,13 +326,32 @@ public static class ReportDocumentExporter
             }
         }
 
+        options ??= new PdfExportOptions();
+        bool tagged = options.Tagged == true;
+        var structure = new List<List<(string Tag, string? Alt)>>(document.Pages.Count); // sayfa → MCID sırasıyla yapı öğeleri
         foreach (PrintedPage page in document.Pages)
         {
             var content = new StringBuilder();
             var pageLinks = new List<PdfLink>();
+            var marked = new List<(string Tag, string? Alt)>();
+            structure.Add(marked);
             foreach (PrintedElement element in page.Elements)
             {
+                // Etiketli PDF: metin paragraf, resim şekil (alt metinli), diğerleri süs.
+                string? tag = !tagged ? null
+                    : element is PrintedText { Lines.Count: > 0 } && !element.IsDecoration ? "P"
+                    : element is PrintedImage ? "Figure"
+                    : null;
+                if (tagged)
+                {
+                    content.Append(tag is null ? "/Artifact BMC\n" : string.Create(CultureInfo.InvariantCulture, $"/{tag} <</MCID {marked.Count}>> BDC\n"));
+                    if (tag is not null)
+                        marked.Add((tag, element.Alt ?? (element is PrintedText t ? null : string.Empty)));
+                }
+
                 PdfElement(content, element, document.PageHeight, embedded, images);
+                if (tagged)
+                    content.Append("EMC\n");
                 if (element.Link is not { Length: > 0 } link || link.StartsWith("report:", StringComparison.Ordinal) || IsViewerOnly(link))
                     continue; // ayrıntı raporu, sıralama ve açılır grup PDF'te yok
                 double x1 = element.X, y1 = document.PageHeight - element.Y - element.Height, x2 = element.X + element.Width, y2 = document.PageHeight - element.Y;
@@ -361,7 +380,6 @@ public static class ReportDocumentExporter
         var index = new Dictionary<int, int>();
         for (int i = 0; i < document.Pages.Count; i++)
             index.TryAdd(document.Pages[i].Number, i);
-        options ??= new PdfExportOptions();
         if (options.Signature is not null && options.Encrypted)
             throw new ReportDefinitionException(ReportText.Get("İmzalı PDF parola ya da izin kısıtıyla birlikte kullanılamaz."));
         if (options.PdfA == true)
@@ -372,9 +390,12 @@ public static class ReportDocumentExporter
                 throw new ReportDefinitionException(ReportText.Get("PDF/A için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts)."));
         }
 
+        if (tagged && document.Pages.SelectMany(p => p.Elements).OfType<PrintedText>().Any(t => t.Lines.Any(l => l.Length > 0) && embedded.For(t) is null))
+            throw new ReportDefinitionException(ReportText.Get("Etiketli PDF (PDF/UA) için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts)."));
+
         return PdfFile(
             pages, links, document.Bookmarks, number => index.GetValueOrDefault(number), document.PageWidth, document.PageHeight,
-            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options);
+            options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options, tagged ? structure : null, document.Culture);
     }
 
     private static void PdfElement(StringBuilder pdf, PrintedElement element, double pageHeight, PdfFonts fonts, PdfImages images)
@@ -618,7 +639,8 @@ public static class ReportDocumentExporter
     /// <summary>Nesneler, çapraz başvuru tablosu ve trailer.</summary>
     private static byte[] PdfFile(
         List<string> pages, List<List<PdfLink>> links, IReadOnlyList<PrintedBookmark> bookmarks, Func<int, int> pageIndex, double width, double height,
-        string title, DateTimeOffset created, PdfFonts embedded, PdfImages images, PdfExportOptions options)
+        string title, DateTimeOffset created, PdfFonts embedded, PdfImages images, PdfExportOptions options,
+        List<List<(string Tag, string? Alt)>>? structure = null, string? language = null)
     {
         // Belge kimliği: içerikten (aynı girdi aynı kimlik); şifreleme anahtarına da girer.
         byte[] id = System.Security.Cryptography.MD5.HashData(Encoding.UTF8.GetBytes(
@@ -681,16 +703,37 @@ public static class ReportDocumentExporter
 
         // PDF/A: anahattan sonra XMP ve ICC nesneleri.
         static int Marks(IReadOnlyList<PrintedBookmark> list) => list.Sum(b => 1 + Marks(b.Children));
-        int metadataObject = firstOutline + (bookmarks.Count > 0 ? 1 + Marks(bookmarks) : 0), profileObject = metadataObject + 1;
+        // Anahattan sonraki nesneler sırayla: XMP (PDF/A ya da etiketli), ICC (PDF/A), imza alanı ve değeri, yapı ağacı.
         bool archive = options.PdfA == true;
-        string archiveEntries = archive
-            ? $" /Metadata {metadataObject} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
-            : string.Empty;
-        // İmza: arşiv nesnelerinden sonra alan (görünmez pencere öğesi) ve imza sözlüğü.
+        bool tagged = structure is not null;
         PdfSignatureOptions? signing = options.Signature;
-        int signatureField = archive ? profileObject + 1 : metadataObject, signatureValue = signatureField + 1;
+        int nextObject = firstOutline + (bookmarks.Count > 0 ? 1 + Marks(bookmarks) : 0);
+        int metadataObject = archive || tagged ? nextObject++ : 0;
+        int profileObject = archive ? nextObject++ : 0;
+        int signatureField = signing is not null ? nextObject++ : 0;
+        int signatureValue = signing is not null ? nextObject++ : 0;
+        int structRoot = 0, documentElement = 0, parentTree = 0, firstElement = 0;
+        if (structure is not null)
+        {
+            structRoot = nextObject++;
+            documentElement = nextObject++;
+            parentTree = nextObject++;
+            firstElement = nextObject;
+            nextObject += structure.Sum(p => p.Count);
+        }
+
+        string archiveEntries = (archive || tagged ? $" /Metadata {metadataObject} 0 R" : string.Empty)
+            + (archive
+                ? $" /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
+                : string.Empty);
         if (signing is not null)
             archiveEntries += $" /AcroForm << /Fields [{signatureField} 0 R] /SigFlags 3 >>";
+        if (tagged)
+        {
+            archiveEntries += $" /MarkInfo << /Marked true >> /StructTreeRoot {structRoot} 0 R /ViewerPreferences << /DisplayDocTitle true >>";
+            if (!string.IsNullOrWhiteSpace(language))
+                archiveEntries += $" /Lang {TextString(language)}";
+        }
         Object(catalog, bookmarks.Count > 0
             ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R{(options.ShowDocumentMap != false ? " /PageMode /UseOutlines" : string.Empty)}{archiveEntries} >>"
             : $"<< /Type /Catalog /Pages {pagesObject} 0 R{archiveEntries} >>");
@@ -747,7 +790,8 @@ public static class ReportDocumentExporter
 
             if (signing is not null && i == 0)
                 annots.Append(CultureInfo.InvariantCulture, $"{signatureField} 0 R ");
-            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >>{(annots.Length > 0 ? $" /Annots [{annots}]" : string.Empty)} /Contents {page + 1} 0 R >>");
+            string tagging = tagged ? string.Create(CultureInfo.InvariantCulture, $" /StructParents {i} /Tabs /S") : string.Empty;
+            Object(page, $"<< /Type /Page /Parent {pagesObject} 0 R /MediaBox {mediaBox} /Resources << /Font << {resources} >>{(xobjects.Length > 0 ? $" /XObject << {xobjects}>>" : string.Empty)} >>{(annots.Length > 0 ? $" /Annots [{annots}]" : string.Empty)}{tagging} /Contents {page + 1} 0 R >>");
             Stream(page + 1, Compress(Encoding.Latin1.GetBytes(pages[i])));
         }
 
@@ -794,10 +838,36 @@ public static class ReportDocumentExporter
             Object(firstOutline, $"<< /Type /Outlines /First {top} 0 R /Last {bottom} 0 R /Count {Total(bookmarks)} >>");
         }
 
-        if (archive)
-        {
+        if (archive || tagged)
             Raw(metadataObject, Encoding.UTF8.GetBytes(PdfArchive.Metadata(title, options, created, "CanFx.Reporting")), "/Type /Metadata /Subtype /XML");
+        if (archive)
             Raw(profileObject, Compress(PdfArchive.SrgbProfile()), "/N 3 /Filter /FlateDecode");
+
+        // Yapı ağacı: kök → belge → sayfa sırasıyla paragraf / şekil öğeleri (MCID ile içerikteki işaretli bölüme bağlı).
+        if (structure is not null)
+        {
+            var structKids = new StringBuilder();
+            var nums = new StringBuilder();
+            int element = firstElement;
+            for (int p = 0; p < structure.Count; p++)
+            {
+                nums.Append(CultureInfo.InvariantCulture, $"{p} [");
+                for (int m = 0; m < structure[p].Count; m++)
+                {
+                    (string tag, string? alt) = structure[p][m];
+                    string altText = alt is null ? string.Empty : $" /Alt {TextString(alt)}";
+                    Object(element, string.Create(CultureInfo.InvariantCulture, $"<< /Type /StructElem /S /{tag} /P {documentElement} 0 R /Pg {firstPage + (p * 2)} 0 R /K {m}{altText} >>"));
+                    structKids.Append(CultureInfo.InvariantCulture, $"{element} 0 R ");
+                    nums.Append(CultureInfo.InvariantCulture, $"{element} 0 R ");
+                    element++;
+                }
+
+                nums.Append("] ");
+            }
+
+            Object(structRoot, string.Create(CultureInfo.InvariantCulture, $"<< /Type /StructTreeRoot /K [{documentElement} 0 R] /ParentTree {parentTree} 0 R /ParentTreeNextKey {structure.Count} >>"));
+            Object(documentElement, $"<< /Type /StructElem /S /Document /P {structRoot} 0 R /K [{structKids}] >>");
+            Object(parentTree, $"<< /Nums [{nums}] >>");
         }
 
         // İmza sözlüğü: ByteRange ve Contents yer tutucu; dosya bitince doldurulur.

@@ -78,9 +78,13 @@ internal static class PdfArchive
         var xmp = new StringBuilder()
             .Append("<?xpacket begin=\"﻿\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n")
             .Append("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\">")
-            .Append("<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" ")
-            .Append("xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">")
-            .Append("<pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>")
+            .Append("<rdf:Description rdf:about=\"\" xmlns:pdfaid=\"http://www.aiim.org/pdfa/ns/id/\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" ")
+            .Append("xmlns:xmp=\"http://ns.adobe.com/xap/1.0/\" xmlns:pdf=\"http://ns.adobe.com/pdf/1.3/\">");
+        if (options.PdfA == true)
+            xmp.Append("<pdfaid:part>2</pdfaid:part><pdfaid:conformance>B</pdfaid:conformance>");
+        if (options.Tagged == true)
+            xmp.Append("<pdfuaid:part>1</pdfuaid:part>");
+        xmp
             .Append("<dc:format>application/pdf</dc:format>")
             .Append("<dc:title><rdf:Alt><rdf:li xml:lang=\"x-default\">").Append(X(title)).Append("</rdf:li></rdf:Alt></dc:title>");
         if (!string.IsNullOrWhiteSpace(options.Author))

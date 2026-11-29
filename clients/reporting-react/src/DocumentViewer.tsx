@@ -659,6 +659,7 @@ export function DocumentViewer({
                 ["allowPrint", labels.allowPrint, true],
                 ["allowCopy", labels.allowCopy, true],
                 ["pdfA", labels.pdfA, false],
+                ["tagged", labels.pdfTagged, false],
               ] as const
             ).map(([key, text, fallback]) => (
               <label key={key} className="cr-inline cr-small">

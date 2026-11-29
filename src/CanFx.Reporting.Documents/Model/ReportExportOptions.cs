@@ -101,6 +101,12 @@ public sealed record PdfExportOptions
     /// </summary>
     public bool? PdfA { get; init; }
 
+    /// <summary>
+    /// Etiketli PDF / PDF/UA-1 (erişilebilirlik): metinler paragraf, resimler alternatif metinli şekil (<see cref="ReportItem.AccessibleDescription"/>),
+    /// çizgi ve kutular süs olarak işaretlenir; belge dili ve başlığı gösterilir. Bütün yazı tipleri gömülü olmalı.
+    /// </summary>
+    public bool? Tagged { get; init; }
+
     /// <summary>Dijital imza (koddan; rapor JSON'una yazılmaz). Şifrelemeyle birlikte kullanılamaz.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public PdfSignatureOptions? Signature { get; init; }
@@ -126,6 +132,7 @@ public sealed record PdfExportOptions
             ShowDocumentMap = over.ShowDocumentMap ?? baseline.ShowDocumentMap,
             PdfA = over.PdfA ?? baseline.PdfA,
             Signature = over.Signature ?? baseline.Signature,
+            Tagged = over.Tagged ?? baseline.Tagged,
         };
 }
 

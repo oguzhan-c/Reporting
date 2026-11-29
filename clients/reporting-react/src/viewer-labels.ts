@@ -76,6 +76,7 @@ export interface DocumentViewerLabels {
   allowPrint: string;
   allowCopy: string;
   pdfA: string;
+  pdfTagged: string;
   sheetPerPage: string;
   gridLines: string;
   csvSeparator: string;
@@ -166,6 +167,7 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   allowPrint: "Yazdırılabilir",
   allowCopy: "Kopyalanabilir",
   pdfA: "PDF/A (arşiv)",
+  pdfTagged: "Erişilebilir (PDF/UA)",
   sheetPerPage: "Sayfa başına çalışma sayfası",
   gridLines: "Izgara çizgileri",
   csvSeparator: "CSV ayırıcı",
@@ -256,6 +258,7 @@ export const englishViewerLabels: DocumentViewerLabels = {
   allowPrint: "Allow printing",
   allowCopy: "Allow copying",
   pdfA: "PDF/A (archive)",
+  pdfTagged: "Accessible (PDF/UA)",
   sheetPerPage: "Sheet per page",
   gridLines: "Grid lines",
   csvSeparator: "CSV separator",
