@@ -90,6 +90,8 @@ export interface ReportingClient {
    * Aşamalı üretim: sunucu NDJSON akışıyla ilerlemeyi bildirir (<c>onProgress</c>), sonda belge gelir. İptal için
    * <c>signal</c>; sunucu da üretimi bırakır.
    */
+  /** Sunucunun dışa aktarabildiği biçimler (Png / Jpeg yalnızca görüntü çizici kayıtlıysa). */
+  documentFormats?(signal?: AbortSignal): Promise<ReportDocumentFormat[]>;
   /** Görüntüleyiciden e-posta (sunucuda IEmailSender kayıtlı olmalı). */
   emailDocument?(name: string, request: ReportDocumentEmailRequest, signal?: AbortSignal): Promise<void>;
   documentPagesStream?(
@@ -203,7 +205,9 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
   const body = (value: unknown) => JSON.stringify(value);
 
   async function file(response: Response, format: ReportExportFormat | ReportDocumentFormat): Promise<ExportedFile> {
-    const extension = format === "Xlsx" ? ".xlsx" : format === "Pdf" ? ".pdf" : format === "Html" ? ".html" : ".csv";
+    const extensions: Record<string, string> = { Xlsx: ".xlsx", Pdf: ".pdf", Html: ".html", Docx: ".docx", Png: ".png", Jpeg: ".jpg" };
+    const zipped = response.headers.get("Content-Type")?.startsWith("application/zip") ?? false;
+    const extension = zipped ? ".zip" : (extensions[format] ?? ".csv");
     return {
       blob: await response.blob(),
       fileName: fileNameFrom(response.headers.get("Content-Disposition"), `rapor${extension}`),
@@ -234,6 +238,7 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
     async deleteReport(id) {
       await request(`/saved/${encodeURIComponent(id)}`, { method: "DELETE" });
     },
+    documentFormats: (signal) => json("/documents/formats", { signal }),
     documents: (culture, signal) => json(`/documents${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
     document: (name, culture, signal) =>
       json(`/documents/${encodeURIComponent(name)}${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),

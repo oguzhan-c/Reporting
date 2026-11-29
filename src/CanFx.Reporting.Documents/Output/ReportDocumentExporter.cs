@@ -16,6 +16,8 @@ public enum ReportDocumentFormat
     Xlsx,
     Csv,
     Docx,
+    Png,
+    Jpeg,
 }
 
 /// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel, CSV ve Word.</summary>
@@ -27,8 +29,10 @@ public static class ReportDocumentExporter
     /// <param name="fonts">Belgeyi basan motorun yazı tipleri (PDF'e gömülür, HTML'e eklenir).</param>
     /// <param name="created">PDF'in oluşturma zamanı.</param>
     /// <param name="options">Çalışırken verilen seçenekler: raporun seçeneklerinin (<see cref="ReportDocument.ExportOptions"/>) üstüne yazılır.</param>
+    /// <param name="images">PNG / JPEG için görüntü çizici (ör. CanFx.Reporting.Skia); yoksa görüntü biçimleri hata verir.</param>
     public static byte[] Export(
-        PrintedDocument document, ReportDocumentFormat format, ReportFontCollection? fonts = null, DateTimeOffset? created = null, ReportExportOptions? options = null)
+        PrintedDocument document, ReportDocumentFormat format, ReportFontCollection? fonts = null, DateTimeOffset? created = null, ReportExportOptions? options = null,
+        IReportImageRenderer? images = null)
     {
         ArgumentNullException.ThrowIfNull(document);
         ReportExportOptions effective = (document.ExportOptions ?? new ReportExportOptions()).Merge(options);
@@ -40,6 +44,7 @@ public static class ReportDocumentExporter
             ReportDocumentFormat.Xlsx => ReportDocumentSpreadsheet.ToXlsx(pages, effective.Xlsx?.SheetName, effective.Xlsx),
             ReportDocumentFormat.Csv => ReportDocumentSpreadsheet.ToCsv(pages, effective.Csv?.Separator, effective.Csv?.IncludeBom != false),
             ReportDocumentFormat.Docx => ReportDocumentWord.ToDocx(pages, effective.Pdf?.Author),
+            ReportDocumentFormat.Png or ReportDocumentFormat.Jpeg => ReportDocumentImages.Export(pages, format, images, effective.Image, fonts),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -51,8 +56,21 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Xlsx => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         ReportDocumentFormat.Csv => "text/csv; charset=utf-8",
         ReportDocumentFormat.Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        ReportDocumentFormat.Png => "image/png",
+        ReportDocumentFormat.Jpeg => "image/jpeg",
         _ => "application/octet-stream",
     };
+
+    /// <summary>Üretilen dosyanın MIME tipi: sayfa başına görüntüler ZIP içindeyse <c>application/zip</c>.</summary>
+    public static string ContentType(ReportDocumentFormat format, byte[] file) =>
+        IsImage(format) && ReportDocumentImages.IsZip(file) ? "application/zip" : ContentType(format);
+
+    /// <summary>Üretilen dosyanın uzantısı: sayfa başına görüntüler ZIP içindeyse <c>.zip</c>.</summary>
+    public static string FileExtension(ReportDocumentFormat format, byte[] file) =>
+        IsImage(format) && ReportDocumentImages.IsZip(file) ? ".zip" : FileExtension(format);
+
+    /// <summary>Görüntü biçimi (PNG, JPEG): <see cref="IReportImageRenderer"/> gerektirir.</summary>
+    public static bool IsImage(ReportDocumentFormat format) => format is ReportDocumentFormat.Png or ReportDocumentFormat.Jpeg;
 
     public static string FileExtension(ReportDocumentFormat format) => format switch
     {
@@ -61,6 +79,8 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Xlsx => ".xlsx",
         ReportDocumentFormat.Csv => ".csv",
         ReportDocumentFormat.Docx => ".docx",
+        ReportDocumentFormat.Png => ".png",
+        ReportDocumentFormat.Jpeg => ".jpg",
         _ => string.Empty,
     };
 

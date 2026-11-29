@@ -139,6 +139,9 @@ public static partial class ReportingEndpoints
         {
             var scope = new Scope(http, options);
             ReportDocumentFormat format = request?.Format ?? ReportDocumentFormat.Pdf;
+            IReportImageRenderer? images = http.RequestServices.GetService<IReportImageRenderer>();
+            if (ReportDocumentExporter.IsImage(format) && images is null)
+                return NotFound(ReportText.Get("Görüntü dışa aktarma kayıtlı değil (AddSkiaImageExport)."));
             (PrintedDocument? printed, IReportDocumentService? service, IResult? error) =
                 await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture).ConfigureAwait(false);
             if (error is not null)
@@ -152,9 +155,25 @@ public static partial class ReportingEndpoints
                 exportOptions = (exportOptions ?? new ReportExportOptions()) with { Pdf = (exportOptions?.Pdf ?? new PdfExportOptions()) with { Signature = signature } };
             }
 
-            byte[] file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow(), exportOptions);
+            byte[] file;
+            try
+            {
+                file = ReportDocumentExporter.Export(printed!, format, service!.Fonts, scope.Clock.GetUtcNow(), exportOptions, images);
+            }
+            catch (ReportDefinitionException e)
+            {
+                return Invalid(e.Message, e.Errors);
+            }
+
             string title = FirstText(printed!.Title, name) ?? name;
-            return TypedResults.File(file, ReportDocumentExporter.ContentType(format), FileName(title) + ReportDocumentExporter.FileExtension(format));
+            return TypedResults.File(file, ReportDocumentExporter.ContentType(format, file), FileName(title) + ReportDocumentExporter.FileExtension(format, file));
+        });
+
+        // Sunucunun dışa aktarabildiği biçimler (görüntüleyicinin listesi): PNG / JPEG yalnızca görüntü çizici kayıtlıysa.
+        documents.MapGet("/formats", (HttpContext http) =>
+        {
+            bool images = http.RequestServices.GetService<IReportImageRenderer>() is not null;
+            return TypedResults.Ok(Enum.GetValues<ReportDocumentFormat>().Where(f => images || !ReportDocumentExporter.IsImage(f)).ToList());
         });
 
         documents.MapPost("/{name}/parameters/{parameter}/options", async (string name, string parameter, ReportDocumentRunRequest? request, HttpContext http) =>

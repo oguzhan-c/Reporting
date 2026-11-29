@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>CanFx.Reporting.Skia</RootNamespace>
+    <Description>Belge raporları için PNG / JPEG dışa aktarma (SkiaSharp, MIT): sayfa başına görüntü (ZIP) ya da tek görüntü, çözünürlük, JPEG kalitesi, saydam arka plan; raporun gömülü TrueType yazı tipleriyle çizilir. AddSkiaImageExport().</Description>
+    <PackageTags>$(PackageTags);reporting;png;jpeg;skia</PackageTags>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\CanFx.Reporting.Documents\CanFx.Reporting.Documents.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SkiaSharp" />
+    <!-- Linux sunucular (Docker) için yerel kitaplık; yazı tipleri fontconfig ile bulunur. Windows / macOS yerel kitaplıkları SkiaSharp'la gelir. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CanFx.Reporting.Skia.Tests" />
+  </ItemGroup>
+
+</Project>

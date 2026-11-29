@@ -160,7 +160,7 @@ public static partial class ReportingEndpoints
             byte[] file;
             try
             {
-                file = ReportDocumentExporter.Export(printed, request.Format, service!.Fonts, scope.Clock.GetUtcNow());
+                file = ReportDocumentExporter.Export(printed, request.Format, service!.Fonts, scope.Clock.GetUtcNow(), images: http.RequestServices.GetService<IReportImageRenderer>());
             }
             catch (ReportDefinitionException e)
             {
@@ -175,7 +175,7 @@ public static partial class ReportingEndpoints
                 message.From = new CanFx.Mailing.EmailAddress(from);
             foreach (string recipient in recipients)
                 message.To.Add(new CanFx.Mailing.EmailAddress(recipient));
-            message.Attachments.Add(new CanFx.Mailing.EmailAttachment(FileName(title) + ReportDocumentExporter.FileExtension(request.Format), file, ReportDocumentExporter.ContentType(request.Format)));
+            message.Attachments.Add(new CanFx.Mailing.EmailAttachment(FileName(title) + ReportDocumentExporter.FileExtension(request.Format, file), file, ReportDocumentExporter.ContentType(request.Format, file)));
             await sender.SendAsync(message, http.RequestAborted).ConfigureAwait(false);
             return TypedResults.NoContent();
         });

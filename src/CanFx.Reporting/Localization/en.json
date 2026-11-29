@@ -463,5 +463,9 @@
   "'{0}' bağlantısı tanımlı değil (AddConnectionStrings).": "Connection '{0}' is not defined (AddConnectionStrings).",
   "'{0}' bağlantısı açılamadı.": "Connection '{0}' could not be created.",
   "E-posta gönderimi kayıtlı değil (IEmailSender).": "E-mail sending is not registered (IEmailSender).",
-  "1 ile 20 arasında geçerli e-posta adresi verin.": "Give between 1 and 20 valid e-mail addresses."
+  "1 ile 20 arasında geçerli e-posta adresi verin.": "Give between 1 and 20 valid e-mail addresses.",
+  "Görüntü dışa aktarma kayıtlı değil (AddSkiaImageExport).": "Image export is not registered (AddSkiaImageExport).",
+  "Görüntü çok büyük: çözünürlüğü düşürün ya da sayfa başına dosya seçin.": "The image is too large: lower the resolution or export one file per page.",
+  "ExportOptions.Image.Resolution: {0} geçersiz (36-600).": "ExportOptions.Image.Resolution: {0} is invalid (36-600).",
+  "ExportOptions.Image.Quality: {0} geçersiz (1-100).": "ExportOptions.Image.Quality: {0} is invalid (1-100)."
 }

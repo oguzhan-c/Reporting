@@ -310,7 +310,8 @@ export function cellValue(result: ReportResult, row: number, column: number, mea
 
 // ---------------------------------------------------------------------- belge raporları (.cfxreport)
 
-export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv" | "Docx";
+/** Png / Jpeg yalnızca sunucuda görüntü çizici (AddSkiaImageExport) kayıtlıysa; birden çok sayfa ZIP olarak gelir. */
+export type ReportDocumentFormat = "Pdf" | "Html" | "Xlsx" | "Csv" | "Docx" | "Png" | "Jpeg";
 
 /** Belge raporu (<c>GET /documents</c>): parametreleri istenen dilde. */
 export interface ReportDocumentInfo {
@@ -367,6 +368,8 @@ export interface ReportExportOptions {
   html?: { showDocumentMap?: boolean | null; embedFonts?: boolean | null } | null;
   csv?: { separator?: string | null; includeBom?: boolean | null } | null;
   xlsx?: { sheetName?: string | null; sheetPerPage?: boolean | null; exportHyperlinks?: boolean | null; showGridLines?: boolean | null } | null;
+  /** PNG / JPEG: çözünürlük (36-600, varsayılan 96), JPEG kalitesi (1-100), tek görüntü (yoksa sayfa başına ZIP), saydam arka plan. */
+  image?: { resolution?: number | null; quality?: number | null; singleFile?: boolean | null; transparent?: boolean | null } | null;
 }
 
 export type PrintedTextAlign = "Left" | "Center" | "Right";

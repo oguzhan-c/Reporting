@@ -12,6 +12,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CanFx.Reporting.Documents.Tests" />
+    <!-- Görüntü çizici ayrı pakette: yazı tipi verisi ve sağdan sola görsel sıralama paylaşılır -->
+    <InternalsVisibleTo Include="CanFx.Reporting.Skia" />
+    <InternalsVisibleTo Include="CanFx.Reporting.Skia.Tests" />
   </ItemGroup>
 
 </Project>

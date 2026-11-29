@@ -37,6 +37,12 @@ export interface DocumentViewerLabels {
   csv: string;
   html: string;
   word: string;
+  png: string;
+  jpeg: string;
+  image: string;
+  resolution: string;
+  singleImage: string;
+  transparent: string;
   noPages: string;
   rows: (count: number) => string;
   multiHint: string;
@@ -143,6 +149,12 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   csv: "CSV",
   html: "HTML",
   word: "Word",
+  png: "PNG",
+  jpeg: "JPEG",
+  image: "Görüntü",
+  resolution: "Çözünürlük (dpi)",
+  singleImage: "Tek görüntü",
+  transparent: "Saydam arka plan",
   noPages: "Raporda gösterilecek sayfa yok.",
   rows: (count) => `${count} satır`,
   multiHint: "Birden fazla değeri virgülle ayır",
@@ -242,6 +254,12 @@ export const englishViewerLabels: DocumentViewerLabels = {
   csv: "CSV",
   html: "HTML",
   word: "Word",
+  png: "PNG",
+  jpeg: "JPEG",
+  image: "Image",
+  resolution: "Resolution (dpi)",
+  singleImage: "Single image",
+  transparent: "Transparent background",
   noPages: "The report has no pages to show.",
   rows: (count) => `${count} ${count === 1 ? "row" : "rows"}`,
   multiHint: "Separate multiple values with commas",

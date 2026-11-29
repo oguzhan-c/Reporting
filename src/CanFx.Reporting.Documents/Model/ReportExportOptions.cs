@@ -21,6 +21,9 @@ public sealed record ReportExportOptions
 
     public XlsxExportOptions? Xlsx { get; init; }
 
+    /// <summary>PNG / JPEG seçenekleri.</summary>
+    public ImageExportOptions? Image { get; init; }
+
     /// <summary><paramref name="over"/>'daki dolu değerler bunun üstüne yazılır.</summary>
     public ReportExportOptions Merge(ReportExportOptions? over) => over is null ? this : new()
     {
@@ -43,6 +46,13 @@ public sealed record ReportExportOptions
             ExportHyperlinks = over.Xlsx.ExportHyperlinks ?? Xlsx?.ExportHyperlinks,
             ShowGridLines = over.Xlsx.ShowGridLines ?? Xlsx?.ShowGridLines,
         },
+        Image = over.Image is null ? Image : new ImageExportOptions
+        {
+            Resolution = over.Image.Resolution ?? Image?.Resolution,
+            Quality = over.Image.Quality ?? Image?.Quality,
+            SingleFile = over.Image.SingleFile ?? Image?.SingleFile,
+            Transparent = over.Image.Transparent ?? Image?.Transparent,
+        },
     };
 
     /// <summary>Hatalar (doğrulama için).</summary>
@@ -54,6 +64,10 @@ public sealed record ReportExportOptions
             yield return ReportText.Format("ExportOptions.Csv.Separator: '{0}' tek karakter olmalı.", separator);
         if (Xlsx?.SheetName is { } sheet && (sheet.Length is 0 or > 31 || sheet.IndexOfAny(['\\', '/', '?', '*', '[', ']', ':']) >= 0))
             yield return ReportText.Format("ExportOptions.Xlsx.SheetName: '{0}' Excel sayfa adı olamaz (1-31 karakter, \\ / ? * [ ] : yok).", sheet);
+        if (Image?.Resolution is { } dpi && dpi is < ImageExportOptions.MinResolution or > ImageExportOptions.MaxResolution)
+            yield return ReportText.Format("ExportOptions.Image.Resolution: {0} geçersiz (36-600).", dpi);
+        if (Image?.Quality is { } quality && quality is < 1 or > 100)
+            yield return ReportText.Format("ExportOptions.Image.Quality: {0} geçersiz (1-100).", quality);
     }
 }
 
@@ -170,6 +184,37 @@ public sealed record XlsxExportOptions
 
     /// <summary>Excel ızgara çizgileri görünür; boş varsayılan açık, false gizler.</summary>
     public bool? ShowGridLines { get; init; }
+}
+
+/// <summary>
+/// PNG / JPEG seçenekleri. Tek sayfa ya da <see cref="SingleFile"/> bir görüntü verir; birden çok sayfa varsayılan olarak ZIP
+/// içinde sayfa başına bir dosyadır (<c>001.png</c>, <c>002.png</c> …).
+/// </summary>
+public sealed record ImageExportOptions
+{
+    internal const int MinResolution = 36;
+    internal const int MaxResolution = 600;
+
+    /// <summary>Çözünürlük (nokta / inç, 36-600; varsayılan 96).</summary>
+    public int? Resolution { get; init; }
+
+    /// <summary>JPEG kalitesi (1-100; varsayılan 90).</summary>
+    public int? Quality { get; init; }
+
+    /// <summary>Bütün sayfalar alt alta tek görüntüde (varsayılan: hayır, ZIP).</summary>
+    public bool? SingleFile { get; init; }
+
+    /// <summary>PNG'de arka plan saydam (varsayılan beyaz; JPEG her zaman beyaz).</summary>
+    public bool? Transparent { get; init; }
+
+    /// <summary>Boş değerler varsayılanla, aralık dışı değerler sınırla doldurulmuş kopya (çiziciye verilir).</summary>
+    internal ImageExportOptions Resolved() => new()
+    {
+        Resolution = Math.Clamp(Resolution ?? 96, MinResolution, MaxResolution),
+        Quality = Math.Clamp(Quality ?? 90, 1, 100),
+        SingleFile = SingleFile ?? false,
+        Transparent = Transparent ?? false,
+    };
 }
 
 /// <summary>Sayfa listesi: <c>1,3-5</c>, <c>4-</c> (4'ten sona).</summary>

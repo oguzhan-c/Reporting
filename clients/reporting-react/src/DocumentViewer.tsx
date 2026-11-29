@@ -28,7 +28,7 @@ export interface DocumentViewerProps {
   initialParameters?: ReportParameterValues;
   /** Zorunlu parametreler doluysa açılışta çalıştır (varsayılan: evet). */
   autoRun?: boolean;
-  /** Dışa aktarma biçimleri (varsayılan: hepsi). */
+  /** Dışa aktarma biçimleri (varsayılan: sunucunun desteklediği hepsi; Png / Jpeg görüntü çizici kayıtlıysa). */
   formats?: ReportDocumentFormat[];
   labels?: Partial<DocumentViewerLabels>;
   onNotify?: (message: string, kind: "success" | "error") => void;
@@ -76,7 +76,7 @@ export function DocumentViewer({
   culture: initialCulture,
   initialParameters,
   autoRun = true,
-  formats = ["Pdf", "Xlsx", "Docx", "Csv", "Html"],
+  formats: formatsProp,
   labels: overrides,
   onNotify,
   onReportChange,
@@ -110,6 +110,17 @@ export function DocumentViewer({
   const [emailOpen, setEmailOpen] = useState(false);
   const [email, setEmail] = useState<{ to: string; subject: string; format: ReportDocumentFormat }>({ to: "", subject: "", format: "Pdf" });
   const [sending, setSending] = useState(false);
+  // Sunucunun biçimleri (formats verilmediyse); Png / Jpeg yalnızca sunucu destekliyorsa listeye girer.
+  const [serverFormats, setServerFormats] = useState<ReportDocumentFormat[] | null>(null);
+  useEffect(() => {
+    if (formatsProp || !client.documentFormats) return;
+    const controller = new AbortController();
+    client.documentFormats(controller.signal).then(setServerFormats, () => undefined);
+    return () => controller.abort();
+  }, [client, formatsProp]);
+  const order: ReportDocumentFormat[] = ["Pdf", "Xlsx", "Docx", "Csv", "Html", "Png", "Jpeg"];
+  const formats = formatsProp ?? (serverFormats ? order.filter((f) => serverFormats.includes(f)) : ["Pdf", "Xlsx", "Docx", "Csv", "Html"]);
+  const imageFormats = formats.some((f) => f === "Png" || f === "Jpeg");
   const root = useRef<HTMLDivElement | null>(null);
   const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => {
@@ -484,7 +495,15 @@ export function DocumentViewer({
     if (panel !== "pages") return;
     thumbs.current?.querySelector<HTMLElement>('[aria-current="page"]')?.scrollIntoView?.({ block: "nearest" });
   }, [panel, page]);
-  const formatLabel: Record<ReportDocumentFormat, string> = { Pdf: labels.pdf, Xlsx: labels.excel, Csv: labels.csv, Html: labels.html, Docx: labels.word };
+  const formatLabel: Record<ReportDocumentFormat, string> = {
+    Pdf: labels.pdf,
+    Xlsx: labels.excel,
+    Csv: labels.csv,
+    Html: labels.html,
+    Docx: labels.word,
+    Png: labels.png,
+    Jpeg: labels.jpeg,
+  };
   const languages = info?.languages ?? [];
   const missing = info ? missingParameters(info.parameters, values) : [];
 
@@ -787,6 +806,39 @@ export function DocumentViewer({
               </label>
             ))}
           </div>
+          {imageFormats && (
+            <div className="cr-param">
+              <span className="cr-label">{labels.image}</span>
+              <label className="cr-inline cr-small">
+                {labels.resolution}{" "}
+                <input
+                  className="cr-input cr-input-small"
+                  type="number"
+                  min={36}
+                  max={600}
+                  step={1}
+                  placeholder="96"
+                  value={exportOptions.image?.resolution ?? ""}
+                  onChange={(e) => setExportOptions({ ...exportOptions, image: { ...exportOptions.image, resolution: e.target.value ? Number(e.target.value) : null } })}
+                />
+              </label>
+              {(
+                [
+                  ["singleFile", labels.singleImage],
+                  ["transparent", labels.transparent],
+                ] as const
+              ).map(([key, text]) => (
+                <label key={key} className="cr-inline cr-small">
+                  <input
+                    type="checkbox"
+                    checked={exportOptions.image?.[key] ?? false}
+                    onChange={(e) => setExportOptions({ ...exportOptions, image: { ...exportOptions.image, [key]: e.target.checked } })}
+                  />{" "}
+                  {text}
+                </label>
+              ))}
+            </div>
+          )}
           <label className="cr-param cr-param-narrow">
             <span className="cr-label">{labels.csvSeparator}</span>
             <input

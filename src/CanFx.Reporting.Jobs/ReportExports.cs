@@ -264,9 +264,11 @@ internal static class ReportJobRunner
         CultureInfo? target = string.IsNullOrWhiteSpace(culture) ? null : CultureInfo.GetCultureInfo(culture);
 
         PrintedDocument printed = await documents.RenderAsync(document, parameters, target, context, cancellationToken).ConfigureAwait(false);
-        byte[] content = ReportDocumentExporter.Export(printed, format, documents.Fonts, (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow());
+        byte[] content = ReportDocumentExporter.Export(
+            printed, format, documents.Fonts, (services.GetService<TimeProvider>() ?? TimeProvider.System).GetUtcNow(), images: services.GetService<IReportImageRenderer>());
         string title = printed.Title ?? name;
-        return new ReportExportResult(content, FileName(title) + ReportDocumentExporter.FileExtension(format), ReportDocumentExporter.ContentType(format), printed.Pages.Count, title);
+        return new ReportExportResult(
+            content, FileName(title) + ReportDocumentExporter.FileExtension(format, content), ReportDocumentExporter.ContentType(format, content), printed.Pages.Count, title);
     }
 
     /// <summary>Dosya adı: geçersiz karakterler <c>_</c>, en çok 80 karakter.</summary>

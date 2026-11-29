@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
 using CanFx.Reporting.Documents;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CanFx.Reporting.AspNetCore.Tests;
 
@@ -102,6 +103,42 @@ public sealed class ReportDocumentEndpointTests
         HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Yok/pages/stream", new { }, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    private sealed class FakeImages : IReportImageRenderer
+    {
+        public byte[] Render(PrintedDocument document, IReadOnlyList<PrintedPage> pages, ReportDocumentFormat format, ImageExportOptions options, ReportFontCollection? fonts) =>
+            [0x89, (byte)'P', (byte)'N', (byte)'G'];
+    }
+
+    [Fact]
+    public async Task Image_formats_need_a_renderer()
+    {
+        await using ReportingHost host = await Start();
+
+        List<string>? formats = await host.Client.GetFromJsonAsync<List<string>>("/api/reporting/documents/formats", TestContext.Current.CancellationToken);
+        Assert.DoesNotContain("Png", formats!);
+        Assert.Contains("Docx", formats!);
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format = "Png" }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task Registered_renderer_exports_png()
+    {
+        await using ReportingHost host = await ReportingHost.StartAsync(reporting: r =>
+        {
+            r.AddDocument(Sales());
+            r.Services.AddSingleton<IReportImageRenderer, FakeImages>();
+        });
+
+        List<string>? formats = await host.Client.GetFromJsonAsync<List<string>>("/api/reporting/documents/formats", TestContext.Current.CancellationToken);
+        Assert.Contains("Png", formats!);
+        Assert.Contains("Jpeg", formats!);
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", new { format = "Png" }, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("image/png", response.Content.Headers.ContentType!.MediaType);
+        Assert.EndsWith(".png", response.Content.Headers.ContentDisposition!.FileNameStar ?? response.Content.Headers.ContentDisposition.FileName, StringComparison.Ordinal);
     }
 
     [Fact]
