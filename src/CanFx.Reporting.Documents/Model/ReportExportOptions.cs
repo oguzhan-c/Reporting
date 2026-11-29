@@ -89,6 +89,12 @@ public sealed record PdfExportOptions
     /// <summary>Yer imi varsa belge haritası (anahat) açık başlar (varsayılan: evet).</summary>
     public bool? ShowDocumentMap { get; init; }
 
+    /// <summary>
+    /// PDF/A-2b (arşiv): sRGB çıktı amacı ve XMP üst verisi eklenir. Bütün yazı tiplerinin gömülü olması gerekir (rapora
+    /// TrueType yazı tipi verilmeli; Helvetica gömülmez) ve şifrelemeyle birlikte kullanılamaz.
+    /// </summary>
+    public bool? PdfA { get; init; }
+
     internal bool Encrypted =>
         !string.IsNullOrEmpty(UserPassword) || !string.IsNullOrEmpty(OwnerPassword)
         || AllowPrint == false || AllowCopy == false || AllowModify == false || AllowAnnotations == false;
@@ -108,6 +114,7 @@ public sealed record PdfExportOptions
             AllowModify = over.AllowModify ?? baseline.AllowModify,
             AllowAnnotations = over.AllowAnnotations ?? baseline.AllowAnnotations,
             ShowDocumentMap = over.ShowDocumentMap ?? baseline.ShowDocumentMap,
+            PdfA = over.PdfA ?? baseline.PdfA,
         };
 }
 

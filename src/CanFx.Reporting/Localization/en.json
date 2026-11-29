@@ -447,5 +447,7 @@
   "{0}: '{1}' öğesi daha dıştaki bir grubun başlığında yok.": "{0}: item '{1}' is not in the header of an outer group.",
   "{0}: kutu ölçüleri pozitif olmalı.": "{0}: cell sizes must be positive.",
   "{0}: Sides 3 ile 24 arasında olmalı.": "{0}: Sides must be between 3 and 24.",
-  "{0}: '{1}' bandı raporda yok.": "{0}: band '{1}' is not in the report."
+  "{0}: '{1}' bandı raporda yok.": "{0}: band '{1}' is not in the report.",
+  "PDF/A parola ya da izin kısıtıyla birlikte kullanılamaz.": "PDF/A cannot be combined with a password or permission restrictions.",
+  "PDF/A için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts).": "PDF/A requires all fonts to be embedded: give the report a TrueType font (Font, AddFonts)."
 }

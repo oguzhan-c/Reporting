@@ -362,6 +362,14 @@ public static class ReportDocumentExporter
         for (int i = 0; i < document.Pages.Count; i++)
             index.TryAdd(document.Pages[i].Number, i);
         options ??= new PdfExportOptions();
+        if (options.PdfA == true)
+        {
+            if (options.Encrypted)
+                throw new ReportDefinitionException(ReportText.Get("PDF/A parola ya da izin kısıtıyla birlikte kullanılamaz."));
+            if (document.Pages.SelectMany(p => p.Elements).OfType<PrintedText>().Any(t => t.Lines.Any(l => l.Length > 0) && embedded.For(t) is null))
+                throw new ReportDefinitionException(ReportText.Get("PDF/A için bütün yazı tipleri gömülü olmalı: rapora TrueType yazı tipi verin (Font, AddFonts)."));
+        }
+
         return PdfFile(
             pages, links, document.Bookmarks, number => index.GetValueOrDefault(number), document.PageWidth, document.PageHeight,
             options.Title ?? TitleOf(document), created ?? DateTimeOffset.UtcNow, embedded, images, options);
@@ -667,9 +675,17 @@ public static class ReportDocumentExporter
 
         int firstOutline = firstPage + (pages.Count * 2); // anahat kökü, sonra yer imleri (önce-kök sırasıyla)
         string PageRef(int index) => $"{firstPage + (Math.Clamp(index, 0, pages.Count - 1) * 2)} 0 R";
+
+        // PDF/A: anahattan sonra XMP ve ICC nesneleri.
+        static int Marks(IReadOnlyList<PrintedBookmark> list) => list.Sum(b => 1 + Marks(b.Children));
+        int metadataObject = firstOutline + (bookmarks.Count > 0 ? 1 + Marks(bookmarks) : 0), profileObject = metadataObject + 1;
+        bool archive = options.PdfA == true;
+        string archiveEntries = archive
+            ? $" /Metadata {metadataObject} 0 R /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFA1 /OutputConditionIdentifier (sRGB IEC61966-2.1) /Info (sRGB IEC61966-2.1) /DestOutputProfile {profileObject} 0 R >>]"
+            : string.Empty;
         Object(catalog, bookmarks.Count > 0
-            ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R{(options.ShowDocumentMap != false ? " /PageMode /UseOutlines" : string.Empty)} >>"
-            : $"<< /Type /Catalog /Pages {pagesObject} 0 R >>");
+            ? $"<< /Type /Catalog /Pages {pagesObject} 0 R /Outlines {firstOutline} 0 R{(options.ShowDocumentMap != false ? " /PageMode /UseOutlines" : string.Empty)}{archiveEntries} >>"
+            : $"<< /Type /Catalog /Pages {pagesObject} 0 R{archiveEntries} >>");
         Object(pagesObject, $"<< /Type /Pages /Kids [{kids}] /Count {pages.Count} >>");
         var information = new StringBuilder("<< /Title ").Append(TextString(title));
         foreach ((string key, string? value) in new[] { ("Author", options.Author), ("Subject", options.Subject), ("Keywords", options.Keywords), ("Creator", options.Creator) })
@@ -706,7 +722,8 @@ public static class ReportDocumentExporter
         }
 
         string mediaBox = $"[0 0 {N(width)} {N(height)}]";
-        string resources = string.Join(' ', fonts.Select((_, f) => $"/F{f + 1} {firstFont + f} 0 R")
+        // PDF/A'da gömülmeyen standart yazı tipleri kaynaklarda yer almaz (hepsi gömülü olmalı).
+        string resources = string.Join(' ', (archive ? [] : fonts).Select((_, f) => $"/F{f + 1} {firstFont + f} 0 R")
             .Concat(embedded.Used.Select((font, e) => $"/{font.Resource} {firstEmbedded + (e * 5)} 0 R")));
         for (int i = 0; i < pages.Count; i++)
         {
@@ -714,7 +731,7 @@ public static class ReportDocumentExporter
             var annots = new StringBuilder();
             foreach (PdfLink link in links[i])
             {
-                annots.Append(CultureInfo.InvariantCulture, $"<< /Type /Annot /Subtype /Link /Rect [{N(link.X1)} {N(link.Y1)} {N(link.X2)} {N(link.Y2)}] /Border [0 0 0] ");
+                annots.Append(CultureInfo.InvariantCulture, $"<< /Type /Annot /Subtype /Link /F 4 /Rect [{N(link.X1)} {N(link.Y1)} {N(link.X2)} {N(link.Y2)}] /Border [0 0 0] ");
                 annots.Append(link.Uri is { } uri
                     ? $"/A << /S /URI /URI {PdfUri(uri)} >> >> "
                     : $"/Dest [{PageRef(link.Page)} /XYZ 0 {N(link.Top)} null] >> ");
@@ -765,6 +782,12 @@ public static class ReportDocumentExporter
 
             (int top, int bottom) = Outline(bookmarks, firstOutline);
             Object(firstOutline, $"<< /Type /Outlines /First {top} 0 R /Last {bottom} 0 R /Count {Total(bookmarks)} >>");
+        }
+
+        if (archive)
+        {
+            Raw(metadataObject, Encoding.UTF8.GetBytes(PdfArchive.Metadata(title, options, created, "CanFx.Reporting")), "/Type /Metadata /Subtype /XML");
+            Raw(profileObject, Compress(PdfArchive.SrgbProfile()), "/N 3 /Filter /FlateDecode");
         }
 
         if (encryption is not null)
