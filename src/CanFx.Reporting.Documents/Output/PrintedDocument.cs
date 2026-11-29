@@ -33,6 +33,14 @@ public sealed record PrintedDocument(double PageWidth, double PageHeight, IReadO
     /// <summary>Raporun dışa aktarma seçenekleri (<see cref="ReportDocument.ExportOptions"/>); JSON'a yazılmaz (parola içerebilir).</summary>
     internal ReportExportOptions? ExportOptions { get; init; }
 
+    /// <summary>Dışa aktarılmayan öğeler (<see cref="ReportItem.CanPublish"/>) çıkarılmış kopya; yoksa kendisi.</summary>
+    internal PrintedDocument Published()
+    {
+        if (!Pages.Any(p => p.Elements.Any(e => e.IsUnpublished)))
+            return this;
+        return this with { Pages = Pages.Select(p => p with { Elements = p.Elements.Where(e => !e.IsUnpublished).ToList() }).ToList() };
+    }
+
     /// <summary>Yalnızca listedeki sayfalar (<c>1,3-5</c>); yer imleri kalan sayfalarınkiler (silinen üst öğenin altı yukarı çıkar).</summary>
     public PrintedDocument WithPages(string? pageRange)
     {
@@ -85,6 +93,11 @@ public abstract record PrintedElement(double X, double Y, double Width, double H
     [JsonInclude]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     internal bool IsPageBand { get; init; }
+
+    /// <summary>Dışa aktarılmaz (<see cref="ReportItem.CanPublish"/> false): yalnızca görüntüleyicide.</summary>
+    [JsonInclude]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    internal bool IsUnpublished { get; init; }
 
     /// <summary>Grafiğin parçası (eksen etiketi, gösterge): Excel / CSV'ye alınmaz.</summary>
     [JsonInclude]
@@ -152,6 +165,10 @@ public sealed record PrintedText(double X, double Y, double Width, double Height
     public bool Underline { get; init; }
 
     public bool Strikeout { get; init; }
+
+    /// <summary>Excel hücre biçimi (<see cref="TextItem.XlsxFormat"/>); JSON'a yazılmaz.</summary>
+    [JsonIgnore]
+    internal string? XlsxFormat { get; init; }
 }
 
 /// <summary>Çizgi: (X, Y) → (X + Width, Y + Height).</summary>

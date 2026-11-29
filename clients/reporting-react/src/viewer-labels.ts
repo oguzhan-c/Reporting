@@ -69,6 +69,16 @@ export interface DocumentViewerLabels {
   margin: { marginLeft: string; marginTop: string; marginRight: string; marginBottom: string };
   asDesigned: string;
   apply: string;
+  /** Dışa aktarma seçenekleri. */
+  exportOptions: string;
+  pageRange: string;
+  pdfPassword: string;
+  allowPrint: string;
+  allowCopy: string;
+  pdfA: string;
+  sheetPerPage: string;
+  gridLines: string;
+  csvSeparator: string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -150,6 +160,15 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   margin: { marginLeft: "Sol (mm)", marginTop: "Üst (mm)", marginRight: "Sağ (mm)", marginBottom: "Alt (mm)" },
   asDesigned: "Rapordaki gibi",
   apply: "Uygula",
+  exportOptions: "Dışa aktarma seçenekleri",
+  pageRange: "Sayfalar",
+  pdfPassword: "PDF parolası",
+  allowPrint: "Yazdırılabilir",
+  allowCopy: "Kopyalanabilir",
+  pdfA: "PDF/A (arşiv)",
+  sheetPerPage: "Sayfa başına çalışma sayfası",
+  gridLines: "Izgara çizgileri",
+  csvSeparator: "CSV ayırıcı",
 };
 
 export const englishViewerLabels: DocumentViewerLabels = {
@@ -231,4 +250,13 @@ export const englishViewerLabels: DocumentViewerLabels = {
   margin: { marginLeft: "Left (mm)", marginTop: "Top (mm)", marginRight: "Right (mm)", marginBottom: "Bottom (mm)" },
   asDesigned: "As designed",
   apply: "Apply",
+  exportOptions: "Export options",
+  pageRange: "Pages",
+  pdfPassword: "PDF password",
+  allowPrint: "Allow printing",
+  allowCopy: "Allow copying",
+  pdfA: "PDF/A (archive)",
+  sheetPerPage: "Sheet per page",
+  gridLines: "Grid lines",
+  csvSeparator: "CSV separator",
 };

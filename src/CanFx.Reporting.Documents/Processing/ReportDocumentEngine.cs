@@ -717,6 +717,7 @@ public sealed class ReportDocumentEngine
 
                     if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
                         anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
+                    Unpublish(elements, first, layouts[j].Item);
                     continue;
                 }
 
@@ -726,6 +727,7 @@ public sealed class ReportDocumentEngine
                 elements.Add(Leveled(navigation is null ? element : navigation.Apply(element, true), autoLevel));
                 if (layouts[j].Item.Anchor is VerticalAnchor.Bottom or VerticalAnchor.Both)
                     anchored.Add((first, elements.Count, layouts[j].Item.Anchor));
+                Unpublish(elements, first, layouts[j].Item);
             }
 
             double bandHeight = band.Height;
@@ -774,6 +776,15 @@ public sealed class ReportDocumentEngine
         /// <summary>Panel içindeki yer imlerinin düzeyi (bandından) burada belli olur.</summary>
         private static PrintedElement Leveled(PrintedElement element, int autoLevel) =>
             element.Bookmark is not null && element.BookmarkLevel < 0 ? element with { BookmarkLevel = autoLevel } : element;
+
+        /// <summary>Dışa aktarılmayan öğenin parçaları işaretlenir.</summary>
+        private static void Unpublish(List<PrintedElement> elements, int first, CompiledItem item)
+        {
+            if (item.CanPublish)
+                return;
+            for (int k = first; k < elements.Count; k++)
+                elements[k] = elements[k] with { IsUnpublished = true };
+        }
 
         /// <summary>Öğenin bağlantısı, çapası ve yer imi (satıra göre hesaplanmış).</summary>
         private sealed record Navigation(string? Link, string? Anchor, string? Bookmark, int Level)
@@ -1095,6 +1106,8 @@ public sealed class ReportDocumentEngine
 
             public VerticalAnchor Anchor => _item.AnchorVertical;
 
+            public bool CanPublish => _item.CanPublish;
+
             /// <summary>Kurallardan (ya da öğenin adlı biçiminden) gizli mi: birleşik biçimin <see cref="ReportStyle.Visible"/>'ı false.</summary>
             public bool HiddenByRules(object?[] row, ReportEvaluationContext context) =>
                 (_rules.Length > 0 && StyleRules.Match(_rules, row, context).Visible is { } visible ? !visible : _style.Visible == false);
@@ -1262,6 +1275,7 @@ public sealed class ReportDocumentEngine
                     BorderDash = text.BorderDash,
                     Underline = text.Underline,
                     Strikeout = text.Strikeout,
+                    XlsxFormat = text.XlsxFormat,
                     Angle = angle,
                 };
                 return new ItemLayout(element, null, height);

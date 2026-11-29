@@ -9,6 +9,7 @@ import type {
   PrintedElement,
   PrintedPage,
   PrintedTextElement,
+  ReportExportOptions,
   ReportPageSetup,
   ReportRenderProgress,
   ReportDocumentFormat,
@@ -94,6 +95,9 @@ export function DocumentViewer({
   const [pageSetup, setPageSetup] = useState<ReportPageSetup | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
   const [setupDraft, setSetupDraft] = useState<ReportPageSetup>({});
+  // Dışa aktarma seçenekleri (bu oturumda; parola sunucuda saklanmaz).
+  const [exportOptions, setExportOptions] = useState<ReportExportOptions>({});
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | "fit" | "page">("fit");
   const [width, setWidth] = useState(0);
@@ -408,7 +412,7 @@ export function DocumentViewer({
       if (interaction.sort) parameters.$sort = interaction.sort;
       if (interaction.toggled.length > 0) parameters.$expand = interaction.toggled;
       if (pageSetup) parameters.$page = JSON.stringify(pageSetup);
-      const file = await client.exportDocument(name, { format, parameters, culture: culture || null });
+      const file = await client.exportDocument(name, { format, parameters, culture: culture || null, options: exportOptions });
       if (open) {
         const url = URL.createObjectURL(file.blob);
         const opened = window.open(url, "_blank");
@@ -621,8 +625,87 @@ export function DocumentViewer({
           <button type="button" className="cr-button" disabled={!printed || exporting !== null} onClick={() => exportAs("Pdf", true)}>
             {labels.print}
           </button>
+          <button type="button" className={"cr-icon" + (optionsOpen ? " cr-primary" : "")} title={labels.exportOptions} aria-label={labels.exportOptions} aria-expanded={optionsOpen} onClick={() => setOptionsOpen(!optionsOpen)}>
+            ⚙
+          </button>
         </div>
       </div>
+
+      {optionsOpen && (
+        <div className="cr-viewer-params cr-export-options" role="group" aria-label={labels.exportOptions}>
+          <label className="cr-param">
+            <span className="cr-label">{labels.pageRange}</span>
+            <input
+              className="cr-input"
+              placeholder="1,3-5"
+              value={exportOptions.pageRange ?? ""}
+              onChange={(e) => setExportOptions({ ...exportOptions, pageRange: e.target.value || null })}
+            />
+          </label>
+          <label className="cr-param">
+            <span className="cr-label">{labels.pdfPassword}</span>
+            <input
+              className="cr-input"
+              type="password"
+              autoComplete="new-password"
+              value={exportOptions.pdf?.userPassword ?? ""}
+              onChange={(e) => setExportOptions({ ...exportOptions, pdf: { ...exportOptions.pdf, userPassword: e.target.value || null } })}
+            />
+          </label>
+          <div className="cr-param">
+            <span className="cr-label">PDF</span>
+            {(
+              [
+                ["allowPrint", labels.allowPrint, true],
+                ["allowCopy", labels.allowCopy, true],
+                ["pdfA", labels.pdfA, false],
+              ] as const
+            ).map(([key, text, fallback]) => (
+              <label key={key} className="cr-inline cr-small">
+                <input
+                  type="checkbox"
+                  checked={exportOptions.pdf?.[key] ?? fallback}
+                  onChange={(e) => setExportOptions({ ...exportOptions, pdf: { ...exportOptions.pdf, [key]: e.target.checked } })}
+                />{" "}
+                {text}
+              </label>
+            ))}
+          </div>
+          <div className="cr-param">
+            <span className="cr-label">Excel</span>
+            {(
+              [
+                ["sheetPerPage", labels.sheetPerPage, false],
+                ["showGridLines", labels.gridLines, true],
+              ] as const
+            ).map(([key, text, fallback]) => (
+              <label key={key} className="cr-inline cr-small">
+                <input
+                  type="checkbox"
+                  checked={exportOptions.xlsx?.[key] ?? fallback}
+                  onChange={(e) => setExportOptions({ ...exportOptions, xlsx: { ...exportOptions.xlsx, [key]: e.target.checked } })}
+                />{" "}
+                {text}
+              </label>
+            ))}
+          </div>
+          <label className="cr-param cr-param-narrow">
+            <span className="cr-label">{labels.csvSeparator}</span>
+            <input
+              className="cr-input"
+              maxLength={2}
+              placeholder=";"
+              value={exportOptions.csv?.separator ?? ""}
+              onChange={(e) => setExportOptions({ ...exportOptions, csv: { ...exportOptions.csv, separator: e.target.value || null } })}
+            />
+          </label>
+          <div className="cr-actions">
+            <button type="button" className="cr-button" onClick={() => setExportOptions({})}>
+              {labels.reset}
+            </button>
+          </div>
+        </div>
+      )}
 
       {setupOpen && (
         <form

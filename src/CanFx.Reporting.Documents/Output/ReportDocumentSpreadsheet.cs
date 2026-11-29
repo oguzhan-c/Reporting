@@ -158,6 +158,16 @@ public static class ReportDocumentSpreadsheet
                     }
 
                     bool number = DocumentGrid.TryNumber(text, culture, out decimal value, out int decimals, out bool percent);
+                    // Tarih biçimi (d / y var, # / 0 yok) verilmişse Excel tarihi (seri gün sayısı) olarak yazılır.
+                    if (cell.Source.XlsxFormat is { Length: > 0 } cellFormat && cellFormat.IndexOfAny(['d', 'D', 'y', 'Y']) >= 0 && cellFormat.IndexOfAny(['#', '0']) < 0
+                        && DateTime.TryParse(text, culture, DateTimeStyles.AllowWhiteSpaces, out DateTime when))
+                    {
+                        number = true;
+                        value = (decimal)when.ToOADate();
+                        decimals = 0;
+                        percent = false;
+                    }
+
                     int style = styles.Index(cell.Source, number ? (decimals, percent) : null);
                     w.WriteStartElement("c", Main);
                     w.WriteAttributeString("r", reference);
@@ -333,7 +343,9 @@ public static class ReportDocumentSpreadsheet
             int format = 0;
             if (number is { } n)
             {
-                string code = (n.Decimals > 0 ? "#,##0." + new string('0', Math.Min(n.Decimals, 10)) : "#,##0") + (n.Percent ? "%" : string.Empty);
+                string code = text.XlsxFormat is { Length: > 0 } custom
+                    ? custom
+                    : (n.Decimals > 0 ? "#,##0." + new string('0', Math.Min(n.Decimals, 10)) : "#,##0") + (n.Percent ? "%" : string.Empty);
                 int existing = _formats.FindIndex(f => f.Code == code);
                 if (existing < 0)
                 {

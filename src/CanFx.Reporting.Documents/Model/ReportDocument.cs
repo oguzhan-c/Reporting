@@ -577,6 +577,12 @@ public abstract record ReportItem
     /// </summary>
     public VerticalAnchor AnchorVertical { get; init; }
 
+    /// <summary>
+    /// Dışa aktarılır mı (DevExpress'teki CanPublish): false ise öğe görüntüleyicide görünür, PDF / Excel / Word / CSV / HTML'e
+    /// yazılmaz (ör. "Ayrıntı" bağlantısı, ekran notu).
+    /// </summary>
+    public bool CanPublish { get; init; } = true;
+
     /// <summary>Adlı biçim (<see cref="ReportDocument.Styles"/>).</summary>
     public string? Style { get; init; }
 
@@ -659,6 +665,12 @@ public sealed record FormattingRule
 public sealed record TextItem : ReportItem
 {
     public string Text { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Excel hücre sayı biçimi (DevExpress'teki XlsxFormatString), ör. <c>#,##0.00 "₺"</c>, <c>dd.mm.yyyy</c>; sayı ya da tarih
+    /// olan hücrede kullanılır. Boşsa metnin biçiminden çıkarılır.
+    /// </summary>
+    public string? XlsxFormat { get; init; }
 
     /// <summary>Altı çizili.</summary>
     public bool Underline { get; init; }

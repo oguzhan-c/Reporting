@@ -32,7 +32,7 @@ public static class ReportDocumentExporter
     {
         ArgumentNullException.ThrowIfNull(document);
         ReportExportOptions effective = (document.ExportOptions ?? new ReportExportOptions()).Merge(options);
-        PrintedDocument pages = document.WithPages(effective.PageRange);
+        PrintedDocument pages = document.WithPages(effective.PageRange).Published();
         return format switch
         {
             ReportDocumentFormat.Pdf => ToPdf(pages, created, fonts, effective.Pdf),

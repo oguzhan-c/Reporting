@@ -349,6 +349,8 @@ export interface ReportExportOptions {
     allowModify?: boolean | null;
     allowAnnotations?: boolean | null;
     showDocumentMap?: boolean | null;
+    /** PDF/A-2b arşiv (yazı tipleri gömülü olmalı; parolayla birlikte olmaz). */
+    pdfA?: boolean | null;
   } | null;
   html?: { showDocumentMap?: boolean | null; embedFonts?: boolean | null } | null;
   csv?: { separator?: string | null; includeBom?: boolean | null } | null;
