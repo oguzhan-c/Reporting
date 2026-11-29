@@ -51,16 +51,32 @@ internal static class ChartLayout
             List<(string Text, string Color)> entries = pie
                 ? categories.Select((c, i) => (Text: c, Color: palette[i % palette.Length])).ToList()
                 : series.Select(s => (Text: s.Caption, Color: s.Color)).ToList();
+            bool titled = !string.IsNullOrWhiteSpace(chart.LegendTitle);
             switch (chart.LegendPosition)
             {
                 case LegendPosition.Top:
+                    if (titled)
+                    {
+                        parts.Add(Label(0, top, width, chart.LegendTitle!, size, TextAlign.Center, bold: true));
+                        top += line;
+                    }
+
                     top += Legend(parts, entries, width, top, size, fromTop: true);
                     break;
                 case LegendPosition.Right:
-                    plotWidth -= RightLegend(parts, entries, width, top, bottom, size);
+                    double legendWidth = RightLegend(parts, entries, width, top + (titled ? line : 0), bottom, size);
+                    if (titled)
+                        parts.Add(Label(width - legendWidth, top, legendWidth - Pad, Fit(chart.LegendTitle!, legendWidth - Pad, size), size, TextAlign.Left, bold: true));
+                    plotWidth -= legendWidth;
                     break;
                 default:
                     bottom -= Legend(parts, entries, width, bottom, size, fromTop: false);
+                    if (titled)
+                    {
+                        parts.Add(Label(0, bottom - line, width, chart.LegendTitle!, size, TextAlign.Center, bold: true));
+                        bottom -= line;
+                    }
+
                     break;
             }
         }
@@ -177,8 +193,21 @@ internal static class ChartLayout
         double line = size * TextLayout.LineFactor;
         int n = categories.Count;
         (double min, double max, double step) = Axis(chart, series, n);
-        string valueFormat = chart.Format ?? (chart.Kind == ChartKind.FullStackedColumn ? "0'%'" : AutoFormat(step));
-        List<double> ticks = Ticks(min, max, step);
+        // Logaritmik eksen: 10'un kuvvetleri (yığılmamış türlerde, pozitif değerler).
+        bool log = chart.ValueLogarithmic && !Stacked(chart.Kind) && series.Any(s => s.Values.Any(v => v > 0));
+        if (log)
+        {
+            double[] positive = series.SelectMany(s => s.Values).Where(v => v > 0).Select(v => v!.Value).ToArray();
+            min = chart.ValueMin is > 0 ? chart.ValueMin.Value : Math.Pow(10, Math.Floor(Math.Log10(positive.Min())));
+            max = chart.ValueMax is > 0 ? chart.ValueMax.Value : Math.Pow(10, Math.Ceiling(Math.Log10(positive.Max())));
+            if (max <= min)
+                max = min * 10;
+        }
+
+        string valueFormat = chart.Format ?? (chart.Kind == ChartKind.FullStackedColumn ? "0'%'" : log ? "#,##0.###" : AutoFormat(step));
+        List<double> ticks = log
+            ? Enumerable.Range((int)Math.Floor(Math.Log10(min)), (int)Math.Ceiling(Math.Log10(max)) - (int)Math.Floor(Math.Log10(min)) + 1).Select(e => Math.Pow(10, e)).Where(t => t >= min - 1e-12 && t <= max + 1e-9).ToList()
+            : Ticks(min, max, step);
         double labelWidth = ticks.Max(t => TextLayout.Width(format(t, valueFormat), false, size)) + 3;
         double titleWidth = string.IsNullOrWhiteSpace(chart.ValueAxisTitle) ? 0 : line + 2;
         double categoryTitle = string.IsNullOrWhiteSpace(chart.CategoryAxisTitle) ? 0 : line + 1;
@@ -189,12 +218,21 @@ internal static class ChartLayout
         double plotBottom = bottom - line - 2 - categoryTitle;
         if (plotRight - plotLeft < 10 || plotBottom - plotTop < 10)
             return;
-        double Y(double value) => plotBottom - ((Math.Clamp(value, min, max) - min) / (max - min) * (plotBottom - plotTop));
+        double Y(double value) => log
+            ? (value <= 0 ? plotBottom : plotBottom - ((Math.Log10(Math.Clamp(value, min, max)) - Math.Log10(min)) / (Math.Log10(max) - Math.Log10(min)) * (plotBottom - plotTop)))
+            : plotBottom - ((Math.Clamp(value, min, max) - min) / (max - min) * (plotBottom - plotTop));
 
         if (titleWidth > 0)
             parts.Add(Label(Pad, plotTop, line, chart.ValueAxisTitle!, size, TextAlign.Center) with { Height = plotBottom - plotTop, Angle = 90 });
         if (categoryTitle > 0)
             parts.Add(Label(plotLeft, plotBottom + line + 2, plotRight - plotLeft, chart.CategoryAxisTitle!, size, TextAlign.Center));
+
+        // Dönüşümlü şeritler: iki tik arası bir dolu bir boş.
+        if (chart.Interlaced)
+        {
+            for (int t = 0; t + 1 < ticks.Count; t += 2)
+                parts.Add(new PrintedRectangle(plotLeft, Y(ticks[t + 1]), plotRight - plotLeft, Y(ticks[t]) - Y(ticks[t + 1])) { Fill = "#F4F5F7", IsDecoration = true });
+        }
 
         foreach (double tick in ticks)
         {
@@ -204,7 +242,7 @@ internal static class ChartLayout
             parts.Add(Label(Pad + titleWidth, y - (line / 2), labelWidth - 3, format(tick, valueFormat), size, TextAlign.Right));
         }
 
-        double zero = Y(Math.Clamp(0, min, max));
+        double zero = log ? plotBottom : Y(Math.Clamp(0, min, max));
         parts.Add(new PrintedLine(plotLeft, zero, plotRight - plotLeft, 0) { Color = AxisColor, Thickness = 0.75, IsDecoration = true });
 
         double slot = (plotRight - plotLeft) / n;
@@ -230,12 +268,15 @@ internal static class ChartLayout
                     if (chart.ShowValues)
                     {
                         double valueWidth = chart.LabelPattern is { Length: > 0 } ? slot : bar + 20;
-                        double labelY = stacked ? ((barTop + barBottom) / 2) - (line / 2) : Math.Min(barTop, barBottom) - line;
+                        double labelY = stacked || chart.LabelPosition == ChartLabelPosition.Center
+                            ? ((barTop + barBottom) / 2) - (line / 2)
+                            : chart.LabelPosition == ChartLabelPosition.Inside ? Math.Min(barTop, barBottom) + 1 : Math.Min(barTop, barBottom) - line;
                         parts.Add(Label(x + (bar / 2) - (valueWidth / 2), labelY, valueWidth, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Center));
                     }
                 }
             }
 
+            ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
             return;
         }
 
@@ -263,7 +304,12 @@ internal static class ChartLayout
 
             if (points.Count == 0)
                 continue;
-            List<PrintedPoint> curve = chart.Kind == ChartKind.Spline ? Smooth(points) : points;
+            List<PrintedPoint> curve = chart.Kind switch
+            {
+                ChartKind.Spline => Smooth(points),
+                ChartKind.StepLine => Steps(points),
+                _ => points,
+            };
             if (chart.Kind is ChartKind.Area or ChartKind.StackedArea && points.Count > 1)
             {
                 var area = new List<PrintedPoint>();
@@ -300,6 +346,39 @@ internal static class ChartLayout
                     parts.Add(Label(plotLeft + (c * slot), points[p++].Y - line - 1, slot, ValueText(chart, categories[c], series[s], value, valueFormat, format), size, TextAlign.Center));
                 }
             }
+        }
+
+        ConstantLines(parts, chart, plotLeft, plotRight, plotTop, plotBottom, Y, size, valueFormat, format);
+    }
+
+    /// <summary>Basamaklı çizgi: her nokta bir sonrakinin x'ine kadar yatay, sonra dikey.</summary>
+    private static List<PrintedPoint> Steps(List<PrintedPoint> points)
+    {
+        var steps = new List<PrintedPoint>(points.Count * 2);
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (i > 0)
+                steps.Add(new PrintedPoint(points[i].X, points[i - 1].Y));
+            steps.Add(points[i]);
+        }
+
+        return steps;
+    }
+
+    /// <summary>Sabit çizgiler: çizim alanı boyunca kesik çizgi, sağ üstünde etiket (çizim alanı dışındakiler atlanır).</summary>
+    private static void ConstantLines(
+        List<PrintedElement> parts, ChartItem chart, double left, double right, double top, double bottom, Func<double, double> y, double size,
+        string valueFormat, Func<double, string, string> format)
+    {
+        double line = size * TextLayout.LineFactor;
+        foreach (ChartConstantLine constant in chart.ConstantLines)
+        {
+            double at = y(constant.Value);
+            if (at < top - 0.01 || at > bottom + 0.01)
+                continue;
+            parts.Add(new PrintedLine(left, at, right - left, 0) { Color = constant.Color, Thickness = 1, Dash = LineDash.Dash, IsDecoration = true });
+            string label = constant.Label ?? format(constant.Value, valueFormat);
+            parts.Add(Label(left, at - line, right - left - 2, label, size, TextAlign.Right, color: constant.Color));
         }
     }
 

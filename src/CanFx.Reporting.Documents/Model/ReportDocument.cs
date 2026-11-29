@@ -1426,6 +1426,33 @@ public enum ChartKind
 
     /// <summary>Yalnızca noktalar.</summary>
     Point,
+
+    /// <summary>Basamaklı çizgi (değer bir sonraki kategoriye kadar sabit).</summary>
+    StepLine,
+}
+
+/// <summary>Sabit çizgi (DevExpress'teki ConstantLine).</summary>
+/// <param name="Value">Değer ekseninde konumu.</param>
+public sealed record ChartConstantLine(double Value)
+{
+    public string Color { get; init; } = "#E15759";
+
+    /// <summary>Etiket (boşsa değer).</summary>
+    public string? Label { get; init; }
+}
+
+/// <summary>Sütun değer etiketinin yeri.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<ChartLabelPosition>))]
+public enum ChartLabelPosition
+{
+    /// <summary>Sütunun üstünde (dışında).</summary>
+    Outside,
+
+    /// <summary>Sütunun içinde, üst kenarda.</summary>
+    Inside,
+
+    /// <summary>Sütunun ortasında.</summary>
+    Center,
 }
 
 /// <summary>Grafik kategorilerinin sırası.</summary>
@@ -1537,6 +1564,21 @@ public sealed record ChartItem : ReportItem
 
     /// <summary>Veri yokken basılan metin; boşsa raporun dilinde "Veri yok".</summary>
     public string? EmptyText { get; init; }
+
+    /// <summary>Değer ekseni logaritmik (10 tabanı; yalnızca pozitif değerler, yığılmamış sütun / çizgi / alan / nokta).</summary>
+    public bool ValueLogarithmic { get; init; }
+
+    /// <summary>Değer ekseninde dönüşümlü gölgeli şeritler (DevExpress'teki Interlaced).</summary>
+    public bool Interlaced { get; init; }
+
+    /// <summary>Sabit çizgiler (hedef, ortalama, sınır): değer ekseninde yatay kesik çizgi ve etiketi.</summary>
+    public List<ChartConstantLine> ConstantLines { get; init; } = [];
+
+    /// <summary>Sütun değer etiketinin yeri (yığılmamış sütunda).</summary>
+    public ChartLabelPosition LabelPosition { get; init; }
+
+    /// <summary>Göstergenin başlığı.</summary>
+    public string? LegendTitle { get; init; }
 
     /// <summary>Yazı boyutu (pt).</summary>
     public double FontSize { get; init; } = 7;
