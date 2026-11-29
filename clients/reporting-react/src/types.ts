@@ -460,6 +460,18 @@ export interface PrintedDocument {
   bookmarks?: PrintedBookmark[];
 }
 
+/** Görüntüleyiciden sayfa yapısı (mm): dolu alanlar raporun sayfasının üstüne yazılır; parametrelerle <c>$page</c> adıyla gider. */
+export interface ReportPageSetup {
+  size?: "A4" | "A3" | "A5" | "Letter" | "Legal" | "Custom" | null;
+  orientation?: "Portrait" | "Landscape" | null;
+  width?: number | null;
+  height?: number | null;
+  marginLeft?: number | null;
+  marginTop?: number | null;
+  marginRight?: number | null;
+  marginBottom?: number | null;
+}
+
 /** Belge üretiminin ilerlemesi (aşamalı üretim): üretilen sayfa, yerleştirilen bant / toplam, geçiş (içindekilerde 1–3). */
 export interface ReportRenderProgress {
   pages: number;

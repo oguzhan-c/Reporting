@@ -9,6 +9,7 @@ import type {
   PrintedElement,
   PrintedPage,
   PrintedTextElement,
+  ReportPageSetup,
   ReportRenderProgress,
   ReportDocumentFormat,
   ReportDocumentInfo,
@@ -89,6 +90,10 @@ export function DocumentViewer({
   const [printed, setPrinted] = useState<PrintedDocument | null>(null);
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState<ReportRenderProgress | null>(null);
+  // Sayfa yapısı: uygulanan (çalıştırmaya giden) ve formdaki taslak.
+  const [pageSetup, setPageSetup] = useState<ReportPageSetup | null>(null);
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupDraft, setSetupDraft] = useState<ReportPageSetup>({});
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | "fit" | "page">("fit");
   const [width, setWidth] = useState(0);
@@ -156,7 +161,7 @@ export function DocumentViewer({
   // Etkileşim durumu (parametre değil): etkileşimli sıralama ve varsayılanın tersine çevrilmiş açılır gruplar.
   const [interaction, setInteraction] = useState<{ sort: string | null; toggled: string[] }>({ sort: null, toggled: [] });
 
-  const run = useCallback((state?: { sort: string | null; toggled: string[] }, keepPosition = false) => {
+  const run = useCallback((state?: { sort: string | null; toggled: string[] }, keepPosition = false, setupOverride?: ReportPageSetup | null) => {
     if (!name) return;
     runController.current?.abort();
     const controller = new AbortController();
@@ -168,6 +173,8 @@ export function DocumentViewer({
     const parameters: ReportParameterValues = { ...values };
     if (current.sort) parameters.$sort = current.sort;
     if (current.toggled.length > 0) parameters.$expand = current.toggled;
+    const setup = setupOverride === undefined ? pageSetup : setupOverride;
+    if (setup) parameters.$page = JSON.stringify(setup);
     const runRequest = { parameters, culture: culture || null };
     // Aşamalı üretim (sunucu destekliyorsa): ilerleme ve İptal; desteklemiyorsa tek istek.
     const pages = client.documentPagesStream
@@ -190,7 +197,7 @@ export function DocumentViewer({
           setProgress(null);
         }
       });
-  }, [client, name, values, culture, failed, interaction]);
+  }, [client, name, values, culture, failed, interaction, pageSetup]);
 
   /** Üretimi bırak: istek kesilir, sunucu da sayfalamayı bırakır; önceki belge kalır. */
   const cancelRun = () => {
@@ -384,6 +391,8 @@ export function DocumentViewer({
   const reset = () => {
     setValues(initialParameters ?? {});
     setInteraction({ sort: null, toggled: [] });
+    setPageSetup(null);
+    setSetupOpen(false);
     setQuery("");
     setPrinted(null);
     autoRan.current = false;
@@ -398,6 +407,7 @@ export function DocumentViewer({
       const parameters: ReportParameterValues = { ...values };
       if (interaction.sort) parameters.$sort = interaction.sort;
       if (interaction.toggled.length > 0) parameters.$expand = interaction.toggled;
+      if (pageSetup) parameters.$page = JSON.stringify(pageSetup);
       const file = await client.exportDocument(name, { format, parameters, culture: culture || null });
       if (open) {
         const url = URL.createObjectURL(file.blob);
@@ -585,6 +595,18 @@ export function DocumentViewer({
           >
             {labels.thumbnails}
           </button>
+          <button
+            type="button"
+            className={"cr-button" + (pageSetup ? " cr-primary" : "")}
+            aria-expanded={setupOpen}
+            disabled={!printed}
+            onClick={() => {
+              setSetupDraft(pageSetup ?? {});
+              setSetupOpen(!setupOpen);
+            }}
+          >
+            {labels.pageSetup}
+          </button>
           <button type="button" className="cr-button" onClick={reset} disabled={running}>
             {labels.reset}
           </button>
@@ -601,6 +623,77 @@ export function DocumentViewer({
           </button>
         </div>
       </div>
+
+      {setupOpen && (
+        <form
+          className="cr-viewer-params cr-page-setup"
+          aria-label={labels.pageSetup}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const clean = Object.fromEntries(Object.entries(setupDraft).filter(([, v]) => v !== null && v !== undefined && v !== "")) as ReportPageSetup;
+            const next = Object.keys(clean).length > 0 ? clean : null;
+            setPageSetup(next);
+            setSetupOpen(false);
+            run(undefined, false, next);
+          }}
+        >
+          <label className="cr-param">
+            <span className="cr-label">{labels.paper}</span>
+            <select className="cr-input" value={setupDraft.size ?? ""} onChange={(e) => setSetupDraft({ ...setupDraft, size: (e.target.value || null) as ReportPageSetup["size"] })}>
+              <option value="">{labels.asDesigned}</option>
+              {(["A4", "A3", "A5", "Letter", "Legal"] as const).map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="cr-param">
+            <span className="cr-label">{labels.orientation}</span>
+            <select
+              className="cr-input"
+              value={setupDraft.orientation ?? ""}
+              onChange={(e) => setSetupDraft({ ...setupDraft, orientation: (e.target.value || null) as ReportPageSetup["orientation"] })}
+            >
+              <option value="">{labels.asDesigned}</option>
+              <option value="Portrait">{labels.portrait}</option>
+              <option value="Landscape">{labels.landscape}</option>
+            </select>
+          </label>
+          {(["marginLeft", "marginTop", "marginRight", "marginBottom"] as const).map((key) => (
+            <label key={key} className="cr-param cr-param-narrow">
+              <span className="cr-label">{labels.margin[key]}</span>
+              <input
+                className="cr-input"
+                type="number"
+                min={0}
+                max={100}
+                step={1}
+                placeholder="mm"
+                value={setupDraft[key] ?? ""}
+                onChange={(e) => setSetupDraft({ ...setupDraft, [key]: e.target.value === "" ? null : Number(e.target.value) })}
+              />
+            </label>
+          ))}
+          <div className="cr-actions">
+            <button
+              type="button"
+              className="cr-button"
+              onClick={() => {
+                setSetupDraft({});
+                setPageSetup(null);
+                setSetupOpen(false);
+                run(undefined, false, null);
+              }}
+            >
+              {labels.asDesigned}
+            </button>
+            <button type="submit" className="cr-button cr-primary" disabled={running}>
+              {labels.apply}
+            </button>
+          </div>
+        </form>
+      )}
 
       {parametersPanel !== "hidden" && info && info.parameters.some((p) => !p.hidden) && (
         <div className="cr-viewer-params">

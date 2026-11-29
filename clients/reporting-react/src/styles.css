@@ -789,6 +789,9 @@ textarea.cr-input {
 .cr-doc-thumb:focus-visible { outline: 2px solid var(--cr-accent); outline-offset: 1px; }
 .cr-doc-thumb .cr-doc-page { margin: 0; pointer-events: none; }
 
+.cr-param-narrow { min-width: 90px; max-width: 110px; }
+.cr-page-setup .cr-actions { align-self: flex-end; }
+
 .cr-viewer-progress {
   position: sticky;
   top: 0;

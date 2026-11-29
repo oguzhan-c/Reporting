@@ -12,6 +12,10 @@ internal sealed record ReportInteraction(string? Sort, bool Descending, IReadOnl
 {
     public const string SortKey = "$sort";
     public const string ExpandKey = "$expand";
+    public const string PageKey = "$page";
+
+    /// <summary>Görüntüleyicinin sayfa yapısı (<c>$page</c>).</summary>
+    public ReportPageSetup? Page { get; init; }
 
     public static readonly ReportInteraction None = new(null, false, new HashSet<string>());
 
@@ -23,9 +27,12 @@ internal sealed record ReportInteraction(string? Sort, bool Descending, IReadOnl
         var rest = new Dictionary<string, object?>(StringComparer.OrdinalIgnoreCase);
         string? sort = null;
         var toggled = new HashSet<string>(StringComparer.Ordinal);
+        ReportPageSetup? page = null;
         foreach ((string key, object? value) in parameters)
         {
-            if (string.Equals(key, SortKey, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(key, PageKey, StringComparison.OrdinalIgnoreCase))
+                page = ReportPageSetup.From(value);
+            else if (string.Equals(key, SortKey, StringComparison.OrdinalIgnoreCase))
                 sort = Texts(value).FirstOrDefault();
             else if (string.Equals(key, ExpandKey, StringComparison.OrdinalIgnoreCase))
                 toggled.UnionWith(Texts(value));
@@ -34,7 +41,7 @@ internal sealed record ReportInteraction(string? Sort, bool Descending, IReadOnl
         }
 
         bool descending = sort is { Length: > 1 } && sort[0] == '-';
-        return (rest, new ReportInteraction(descending ? sort![1..] : string.IsNullOrWhiteSpace(sort) ? null : sort, descending, toggled));
+        return (rest, new ReportInteraction(descending ? sort![1..] : string.IsNullOrWhiteSpace(sort) ? null : sort, descending, toggled) { Page = page });
     }
 
     private static IEnumerable<string> Texts(object? value) => value switch
@@ -53,6 +60,7 @@ internal sealed record ReportInteraction(string? Sort, bool Descending, IReadOnl
     /// </summary>
     public ReportDocument ApplySort(ReportDocument document)
     {
+        document = ApplyPage(document);
         if (Sort is null)
             return document;
         string? allowed = SortFields(document).FirstOrDefault(f => string.Equals(f.Trim(), Sort.Trim(), StringComparison.OrdinalIgnoreCase));
@@ -61,6 +69,17 @@ internal sealed record ReportInteraction(string? Sort, bool Descending, IReadOnl
         ReportDocument copy = ReportDocumentJson.Deserialize(ReportDocumentJson.Serialize(document));
         copy.StoredVersion = document.StoredVersion;
         copy.Sort = [new ReportSortKey(allowed) { Descending = Descending }];
+        return copy;
+    }
+
+    /// <summary>Sayfa yapısı varsa sayfası değiştirilmiş kopya.</summary>
+    private ReportDocument ApplyPage(ReportDocument document)
+    {
+        if (Page is null)
+            return document;
+        ReportDocument copy = ReportDocumentJson.Deserialize(ReportDocumentJson.Serialize(document));
+        copy.StoredVersion = document.StoredVersion;
+        copy.Page = Page.Apply(document.Page);
         return copy;
     }
 

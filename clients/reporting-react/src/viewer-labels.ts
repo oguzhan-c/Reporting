@@ -60,6 +60,15 @@ export interface DocumentViewerLabels {
   /** Aşamalı üretim: "Belge hazırlanıyor: 12 sayfa (%40)". */
   creating: (pages: number, percent: number) => string;
   cancel: string;
+  /** Sayfa yapısı: kağıt, yön, kenar boşlukları (mm). */
+  pageSetup: string;
+  paper: string;
+  orientation: string;
+  portrait: string;
+  landscape: string;
+  margin: { marginLeft: string; marginTop: string; marginRight: string; marginBottom: string };
+  asDesigned: string;
+  apply: string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -133,6 +142,14 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   pageNumber: (page, count) => `Sayfa ${page} / ${count}`,
   creating: (pages, percent) => `Belge hazırlanıyor: ${pages} sayfa (%${percent})`,
   cancel: "İptal",
+  pageSetup: "Sayfa yapısı",
+  paper: "Kağıt",
+  orientation: "Yön",
+  portrait: "Dikey",
+  landscape: "Yatay",
+  margin: { marginLeft: "Sol (mm)", marginTop: "Üst (mm)", marginRight: "Sağ (mm)", marginBottom: "Alt (mm)" },
+  asDesigned: "Rapordaki gibi",
+  apply: "Uygula",
 };
 
 export const englishViewerLabels: DocumentViewerLabels = {
@@ -206,4 +223,12 @@ export const englishViewerLabels: DocumentViewerLabels = {
   pageNumber: (page, count) => `Page ${page} of ${count}`,
   creating: (pages, percent) => `Creating the document: ${pages} pages (${percent}%)`,
   cancel: "Cancel",
+  pageSetup: "Page setup",
+  paper: "Paper",
+  orientation: "Orientation",
+  portrait: "Portrait",
+  landscape: "Landscape",
+  margin: { marginLeft: "Left (mm)", marginTop: "Top (mm)", marginRight: "Right (mm)", marginBottom: "Bottom (mm)" },
+  asDesigned: "As designed",
+  apply: "Apply",
 };
