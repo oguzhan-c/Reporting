@@ -543,6 +543,47 @@ public sealed class CanReportingBuilder
         AddSource(new SqlReportSource(name, fields, connection, sql, Configure(configure), commandTimeout));
 
     /// <summary>
+    /// SQL kaynağı, bağlantı adıyla (DevExpress'teki kayıtlı bağlantı / ConnectionName): bağlantı dizesi
+    /// <see cref="IReportConnectionStrings"/>'ten okunur (<see cref="AddConnectionStrings"/>; parola kodda ve raporda yok),
+    /// bağlantı sağlayıcının fabrikasıyla açılır.
+    /// </summary>
+    /// <example>
+    /// <code>
+    /// .AddConnectionStrings(ad =&gt; configuration.GetConnectionString(ad))
+    /// .AddSqlSource("siparisler", alanlar, SqlClientFactory.Instance, "Satis", "SELECT * FROM Siparisler WHERE Tarih &gt;= @baslangic")
+    /// </code>
+    /// </example>
+    public CanReportingBuilder AddSqlSource(
+        string name, IReadOnlyList<ReportField> fields, System.Data.Common.DbProviderFactory factory, string connectionName, string sql,
+        Action<ReportSourceOptions>? configure = null, int? commandTimeout = null)
+    {
+        ArgumentNullException.ThrowIfNull(factory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(connectionName);
+        return AddSqlSource(name, fields, services =>
+        {
+            string connectionString = services.GetService<IReportConnectionStrings>()?.Get(connectionName)
+                ?? throw new ReportDefinitionException(ReportText.Format("'{0}' bağlantısı tanımlı değil (AddConnectionStrings).", connectionName));
+            System.Data.Common.DbConnection connection = factory.CreateConnection()
+                ?? throw new ReportDefinitionException(ReportText.Format("'{0}' bağlantısı açılamadı.", connectionName));
+            connection.ConnectionString = connectionString;
+            return connection;
+        }, sql, configure, commandTimeout);
+    }
+
+    /// <summary>Bağlantı adı → bağlantı dizesi (ör. <c>IConfiguration.GetConnectionString</c>); SQL kaynakları adla kullanır.</summary>
+    public CanReportingBuilder AddConnectionStrings(Func<string, string?> lookup)
+    {
+        ArgumentNullException.ThrowIfNull(lookup);
+        Services.AddSingleton<IReportConnectionStrings>(new DelegateConnectionStrings(lookup));
+        return this;
+    }
+
+    private sealed class DelegateConnectionStrings(Func<string, string?> lookup) : IReportConnectionStrings
+    {
+        public string? Get(string name) => lookup(name);
+    }
+
+    /// <summary>
     /// Türetilmiş (adlı) sorgu: <paramref name="baseSource"/> kaynağının üstüne sabit filtreler ve hesaplanmış alanlar.
     /// </summary>
     /// <example>
@@ -598,4 +639,11 @@ public static class ReportingServiceCollectionExtensions
             sp.GetService<ILogger<ReportService>>()));
         return new CanReportingBuilder(services, options);
     }
+}
+
+/// <summary>Bağlantı adlarının bağlantı dizeleri (yapılandırmadan, kasadan …); rapor ve kod bağlantı dizesini görmez.</summary>
+public interface IReportConnectionStrings
+{
+    /// <summary>Adın bağlantı dizesi; yoksa boş.</summary>
+    string? Get(string name);
 }

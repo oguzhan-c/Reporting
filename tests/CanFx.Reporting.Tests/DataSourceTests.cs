@@ -116,6 +116,29 @@ public sealed class DataSourceTests
     }
 
     [Fact]
+    public async Task Sql_source_uses_a_named_connection()
+    {
+        const string connection = "Data Source=raporadli;Mode=Memory;Cache=Shared";
+        await using var keep = new SqliteConnection(connection);
+        await keep.OpenAsync(TestContext.Current.CancellationToken);
+        await using (SqliteCommand create = keep.CreateCommand())
+        {
+            create.CommandText = "CREATE TABLE hesap (ad TEXT); INSERT INTO hesap VALUES ('kasa'), ('banka');";
+            await create.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        ReportRows rows = await ReadAsync(
+            b => b.AddConnectionStrings(name => name == "Muhasebe" ? connection : null)
+                .AddSqlSource("hesap", [new ReportField("ad", ReportDataType.String)], SqliteFactory.Instance, "Muhasebe", "SELECT ad FROM hesap ORDER BY ad"),
+            new ReportDefinition { DataSource = "hesap" });
+
+        Assert.Equal(["banka", "kasa"], Column(rows, "ad"));
+        await Assert.ThrowsAsync<ReportDefinitionException>(() => ReadAsync(
+            b => b.AddSqlSource("yok", [new ReportField("ad", ReportDataType.String)], SqliteFactory.Instance, "Tanimsiz", "SELECT 1"),
+            new ReportDefinition { DataSource = "yok" }));
+    }
+
+    [Fact]
     public async Task Derived_source_adds_filters_and_calculated_fields()
     {
         ReportRows rows = await ReadAsync(
