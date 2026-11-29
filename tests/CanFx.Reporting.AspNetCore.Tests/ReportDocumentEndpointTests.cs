@@ -74,6 +74,36 @@ public sealed class ReportDocumentEndpointTests
         Assert.DoesNotContain("Çeşni", texts); // DE
     }
 
+    [Fact]
+    public async Task Stream_reports_progress_then_the_document()
+    {
+        await using ReportingHost host = await Start();
+        CancellationToken token = TestContext.Current.CancellationToken;
+
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/pages/stream", new { parameters = new { country = "TR" } }, token);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("application/x-ndjson", response.Content.Headers.ContentType?.MediaType);
+        string[] lines = (await response.Content.ReadAsStringAsync(token)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+
+        List<JsonElement> messages = lines.Select(l => JsonDocument.Parse(l).RootElement).ToList();
+        Assert.Equal("progress", messages[0].GetProperty("type").GetString());
+        JsonElement last = messages[^1];
+        Assert.Equal("document", last.GetProperty("type").GetString());
+        Assert.True(last.GetProperty("document").GetProperty("pages").GetArrayLength() > 0);
+        JsonElement finalProgress = messages[^2];
+        Assert.Equal(finalProgress.GetProperty("total").GetInt32(), finalProgress.GetProperty("done").GetInt32());
+    }
+
+    [Fact]
+    public async Task Stream_errors_before_rendering_are_plain_responses()
+    {
+        await using ReportingHost host = await Start();
+
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Yok/pages/stream", new { }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+    }
+
     [Theory]
     [InlineData("Pdf", "application/pdf", ".pdf")]
     [InlineData("Html", "text/html", ".html")]

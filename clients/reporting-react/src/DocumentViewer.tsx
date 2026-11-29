@@ -9,6 +9,7 @@ import type {
   PrintedElement,
   PrintedPage,
   PrintedTextElement,
+  ReportRenderProgress,
   ReportDocumentFormat,
   ReportDocumentInfo,
   ReportParameterValues,
@@ -87,6 +88,7 @@ export function DocumentViewer({
   const [values, setValues] = useState<ReportParameterValues>(initialParameters ?? {});
   const [printed, setPrinted] = useState<PrintedDocument | null>(null);
   const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<ReportRenderProgress | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState<number | "fit" | "page">("fit");
   const [width, setWidth] = useState(0);
@@ -160,13 +162,20 @@ export function DocumentViewer({
     const controller = new AbortController();
     runController.current = controller;
     setRunning(true);
+    setProgress(null);
     setError(null);
     const current = state ?? interaction;
     const parameters: ReportParameterValues = { ...values };
     if (current.sort) parameters.$sort = current.sort;
     if (current.toggled.length > 0) parameters.$expand = current.toggled;
-    client
-      .documentPages(name, { parameters, culture: culture || null }, controller.signal)
+    const runRequest = { parameters, culture: culture || null };
+    // Aşamalı üretim (sunucu destekliyorsa): ilerleme ve İptal; desteklemiyorsa tek istek.
+    const pages = client.documentPagesStream
+      ? client.documentPagesStream(name, runRequest, (p) => {
+          if (runController.current === controller) setProgress(p);
+        }, controller.signal)
+      : client.documentPages(name, runRequest, controller.signal);
+    pages
       .then((result) => {
         setPrinted(result);
         if (!keepPosition) {
@@ -176,9 +185,20 @@ export function DocumentViewer({
       })
       .catch(failed)
       .finally(() => {
-        if (runController.current === controller) setRunning(false);
+        if (runController.current === controller) {
+          setRunning(false);
+          setProgress(null);
+        }
       });
   }, [client, name, values, culture, failed, interaction]);
+
+  /** Üretimi bırak: istek kesilir, sunucu da sayfalamayı bırakır; önceki belge kalır. */
+  const cancelRun = () => {
+    runController.current?.abort();
+    runController.current = null;
+    setRunning(false);
+    setProgress(null);
+  };
 
   // Rapor değişince etkileşim sıfırlanır.
   useEffect(() => setInteraction({ sort: null, toggled: [] }), [name]);
@@ -641,6 +661,19 @@ export function DocumentViewer({
         aria-busy={running}
       >
         {!printed && !running && <div className="cr-muted cr-viewer-empty">{labels.empty}</div>}
+        {running && (
+          <div className="cr-viewer-progress" role="status" aria-live="polite">
+            <span>
+              {progress ? labels.creating(progress.pages, progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0) : labels.running}
+            </span>
+            {progress && (
+              <progress max={Math.max(1, progress.total)} value={progress.done} aria-label={labels.running} />
+            )}
+            <button type="button" className="cr-button" onClick={cancelRun}>
+              {labels.cancel}
+            </button>
+          </div>
+        )}
         {printed && printed.pages.length === 0 && <div className="cr-muted cr-viewer-empty">{labels.noPages}</div>}
         {printed && printed.pages.length > 0 && (
           <div className="cr-doc-grid" style={{ gridTemplateColumns: `repeat(${columns}, max-content)`, columnGap: GAP }}>

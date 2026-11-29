@@ -1,6 +1,7 @@
 import type {
   PdfPageSize,
   PrintedDocument,
+  ReportRenderProgress,
   ReportDocumentExportRequest,
   ReportDocumentFormat,
   ReportDocumentInfo,
@@ -78,6 +79,16 @@ export interface ReportingClient {
   document(name: string, culture?: string, signal?: AbortSignal): Promise<ReportDocumentInfo>;
   /** Sayfalar (görüntüleyici). */
   documentPages(name: string, request?: ReportDocumentRunRequest, signal?: AbortSignal): Promise<PrintedDocument>;
+  /**
+   * Aşamalı üretim: sunucu NDJSON akışıyla ilerlemeyi bildirir (<c>onProgress</c>), sonda belge gelir. İptal için
+   * <c>signal</c>; sunucu da üretimi bırakır.
+   */
+  documentPagesStream?(
+    name: string,
+    request: ReportDocumentRunRequest | undefined,
+    onProgress: (progress: ReportRenderProgress) => void,
+    signal?: AbortSignal,
+  ): Promise<PrintedDocument>;
   exportDocument(name: string, request: ReportDocumentExportRequest, signal?: AbortSignal): Promise<ExportedFile>;
   documentParameterOptions(name: string, parameter: string, parameters?: ReportParameterValues, signal?: AbortSignal): Promise<ReportParameterOption[]>;
   /** Büyük raporlar: kuyruğa at, durumu sor (<c>exportJob</c>), bitince indir (<c>exportJobFile</c>). */
@@ -209,6 +220,38 @@ export function createReportingClient(options: ReportingClientOptions = {}): Rep
       json(`/documents/${encodeURIComponent(name)}${culture ? `?culture=${encodeURIComponent(culture)}` : ""}`, { signal }),
     documentPages: (name, runRequest, signal) =>
       json(`/documents/${encodeURIComponent(name)}/pages`, { method: "POST", body: body(runRequest ?? {}), signal }),
+    async documentPagesStream(name, runRequest, onProgress, signal) {
+      const response = await request(`/documents/${encodeURIComponent(name)}/pages/stream`, { method: "POST", body: body(runRequest ?? {}), signal });
+      if (!response.body) return (await response.json()) as PrintedDocument;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let result: PrintedDocument | null = null;
+      const handle = (line: string) => {
+        if (line.trim().length === 0) return;
+        const message = JSON.parse(line) as
+          | ({ type: "progress" } & ReportRenderProgress)
+          | { type: "document"; document: PrintedDocument }
+          | { type: "error"; status: number; problem?: { title?: string; detail?: string; code?: string; errors?: Record<string, string[]> } };
+        if (message.type === "progress") onProgress(message);
+        else if (message.type === "document") result = message.document;
+        else throw new ReportingError(message.status, message.problem?.detail ?? message.problem?.title ?? `HTTP ${message.status}`, message.problem?.code, message.problem?.errors);
+      };
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (value) buffer += decoder.decode(value, { stream: !done });
+        let newline = buffer.indexOf("\n");
+        while (newline >= 0) {
+          handle(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf("\n");
+        }
+        if (done) break;
+      }
+      handle(buffer);
+      if (!result) throw new ReportingError(500, "The document stream ended without a document.");
+      return result;
+    },
     async exportDocument(name, exportRequest, signal) {
       const response = await request(`/documents/${encodeURIComponent(name)}/export`, { method: "POST", body: body(exportRequest), signal });
       return file(response, exportRequest.format);

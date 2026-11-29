@@ -460,6 +460,14 @@ export interface PrintedDocument {
   bookmarks?: PrintedBookmark[];
 }
 
+/** Belge üretiminin ilerlemesi (aşamalı üretim): üretilen sayfa, yerleştirilen bant / toplam, geçiş (içindekilerde 1–3). */
+export interface ReportRenderProgress {
+  pages: number;
+  done: number;
+  total: number;
+  pass: number;
+}
+
 /** Belge haritasındaki yer imi: sayfa (1'den) ve sayfadaki üst konum (pt). */
 export interface PrintedBookmark {
   text: string;

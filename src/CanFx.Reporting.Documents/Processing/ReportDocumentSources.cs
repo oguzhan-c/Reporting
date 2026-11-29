@@ -16,6 +16,12 @@ public sealed class ReportDocumentSources
     /// <summary>Adı verilen stil sayfasını bulur (<see cref="ReportDocument.StyleSheet"/>); yoksa <see langword="null"/>.</summary>
     public Func<string, ReportStyleSheet?>? StyleSheets { get; init; }
 
+    /// <summary>Sayfalama ilerlemesi (yerleştirilen bant / toplam, üretilen sayfa); ara sıra bildirilir.</summary>
+    public IProgress<ReportRenderProgress>? Progress { get; init; }
+
+    /// <summary>İptal: sayfalama sırasında da denetlenir (büyük raporlarda isteği bırakan kullanıcı).</summary>
+    public CancellationToken Cancellation { get; init; }
+
     /// <summary>Görüntüleyicinin etkileşim durumu (sıralama, açılan gruplar).</summary>
     internal ReportInteraction Interaction { get; set; } = ReportInteraction.None;
 

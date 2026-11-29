@@ -145,6 +145,9 @@ public sealed class ReportDocumentEngine
             return (text => TextLayout.Width(text, bold, size), null);
         }
 
+        /// <summary>Sayfalama geçişi (ilerleme bildirimi için).</summary>
+        internal int Pass { get; private set; } = 1;
+
         /// <summary>İçindekiler öğesinin girdileri (metin, düzey, sayfa); ilk geçişte boş.</summary>
         internal IReadOnlyList<(string Text, int Level, int Page)> TocEntries { get; private set; } = [];
 
@@ -158,6 +161,7 @@ public sealed class ReportDocumentEngine
             for (int pass = 0; pass < 2; pass++)
             {
                 TocEntries = Flatten(document.Bookmarks, 0).ToList();
+                Pass = pass + 2;
                 document = ExecuteOnce();
             }
 
@@ -2056,13 +2060,26 @@ public sealed class ReportDocumentEngine
 
             public List<PrintedPage> Finish(List<object?[]> rows)
             {
+                // İptal ve ilerleme: ana raporda her 64 bantta bir (alt raporlar kendi sayfalamasını bildirmez).
+                bool top = _run._depth == 0;
+                IProgress<ReportRenderProgress>? progress = top ? _run._sources.Progress : null;
                 for (_cursor = 0; _cursor < _all.Count; _cursor++)
+                {
+                    if ((_cursor & 63) == 0)
+                    {
+                        _run._sources.Cancellation.ThrowIfCancellationRequested();
+                        progress?.Report(new ReportRenderProgress(_pages.Count, _cursor, _all.Count) { Pass = _run.Pass });
+                    }
+
                     Place(_all[_cursor]);
+                }
+
                 FillEmptySpace(0); // rapor altlığı yoksa sayfa sonuna kadar
 
                 // Boş son sayfa (ör. son bantta PageBreakAfter) atılır.
                 if (_pages.Count > 1 && _pages[^1].Bands.Count == 0)
                     _pages.RemoveAt(_pages.Count - 1);
+                progress?.Report(new ReportRenderProgress(_pages.Count, _all.Count, _all.Count) { Pass = _run.Pass });
 
                 int total = _pages.Count;
                 CrossBands();

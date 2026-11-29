@@ -57,6 +57,9 @@ export interface DocumentViewerLabels {
   toolbar: string;
   pages: string;
   pageNumber: (page: number, count: number) => string;
+  /** Aşamalı üretim: "Belge hazırlanıyor: 12 sayfa (%40)". */
+  creating: (pages: number, percent: number) => string;
+  cancel: string;
 }
 
 export const turkishViewerLabels: DocumentViewerLabels = {
@@ -128,6 +131,8 @@ export const turkishViewerLabels: DocumentViewerLabels = {
   toolbar: "Rapor araçları",
   pages: "Rapor sayfaları",
   pageNumber: (page, count) => `Sayfa ${page} / ${count}`,
+  creating: (pages, percent) => `Belge hazırlanıyor: ${pages} sayfa (%${percent})`,
+  cancel: "İptal",
 };
 
 export const englishViewerLabels: DocumentViewerLabels = {
@@ -199,4 +204,6 @@ export const englishViewerLabels: DocumentViewerLabels = {
   toolbar: "Report tools",
   pages: "Report pages",
   pageNumber: (page, count) => `Page ${page} of ${count}`,
+  creating: (pages, percent) => `Creating the document: ${pages} pages (${percent}%)`,
+  cancel: "Cancel",
 };

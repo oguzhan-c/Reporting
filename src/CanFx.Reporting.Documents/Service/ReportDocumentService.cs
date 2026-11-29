@@ -34,6 +34,15 @@ public interface IReportDocumentService
     Task<PrintedDocument> RenderAsync(
         ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// <see cref="RenderAsync(ReportDocument, IReadOnlyDictionary{string, object?}?, CultureInfo?, ReportRenderContext?, CancellationToken)"/> gibi;
+    /// sayfalama ilerlemesi <paramref name="progress"/>'e bildirilir (önbellekten gelirse bildirim yok).
+    /// </summary>
+    Task<PrintedDocument> RenderAsync(
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context,
+        IProgress<ReportRenderProgress>? progress, CancellationToken cancellationToken = default) =>
+        RenderAsync(document, parameters, culture, context, cancellationToken);
+
     /// <summary>Gömülü raporlar + tenant'ın saklanan raporları (aynı adda saklanan geçerli).</summary>
     Task<IReadOnlyList<ReportDocument>> ListAsync(ReportRenderContext? context = null, CancellationToken cancellationToken = default);
 
@@ -186,8 +195,13 @@ internal sealed class ReportDocumentService(
     public Task<PrintedDocument> RenderAsync(ReportDocument document, IReadOnlyDictionary<string, object?>? parameters = null, CultureInfo? culture = null, CancellationToken cancellationToken = default) =>
         RenderAsync(document, parameters, culture, null, cancellationToken);
 
+    public Task<PrintedDocument> RenderAsync(
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default) =>
+        RenderAsync(document, parameters, culture, context, null, cancellationToken);
+
     public async Task<PrintedDocument> RenderAsync(
-        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, CancellationToken cancellationToken = default)
+        ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context,
+        IProgress<ReportRenderProgress>? progress, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(document);
         document = document.WithStyleSheet(library.FindStyleSheet);
@@ -203,7 +217,7 @@ internal sealed class ReportDocumentService(
 
         // Görüntüleyicinin durumu ($sort, $expand) parametre değildir: ayrılır (önbellek anahtarında kalır).
         (IReadOnlyDictionary<string, object?>? values, ReportInteraction interaction) = ReportInteraction.Split(parameters);
-        PrintedDocument printed = await RenderCoreAsync(interaction.ApplySort(document), values, culture, context, interaction, cancellationToken).ConfigureAwait(false);
+        PrintedDocument printed = await RenderCoreAsync(interaction.ApplySort(document), values, culture, context, interaction, progress, cancellationToken).ConfigureAwait(false);
         if (key is not null)
             await cache!.SetAsync(key, printed, (cacheOptions ?? new ReportDocumentCacheOptions()).Duration, cancellationToken).ConfigureAwait(false);
         return printed;
@@ -211,7 +225,7 @@ internal sealed class ReportDocumentService(
 
     private async Task<PrintedDocument> RenderCoreAsync(
         ReportDocument document, IReadOnlyDictionary<string, object?>? parameters, CultureInfo? culture, ReportRenderContext? context, ReportInteraction interaction,
-        CancellationToken cancellationToken)
+        IProgress<ReportRenderProgress>? progress, CancellationToken cancellationToken)
     {
         CanReportingOptions options = reports.Options;
         IReportDataSource source = (string.IsNullOrWhiteSpace(document.DataSource) ? null : reports.Find(document.DataSource))
@@ -223,7 +237,10 @@ internal sealed class ReportDocumentService(
         ReportDocument? Resolve(string name) => stored.GetValueOrDefault(name) ?? library.Find(name);
 
         // Alt raporların kaynakları: her biri bir kez okunur (yetki denetimiyle), ana satırlara göre motorda süzülür.
-        var sources = new ReportDocumentSources { Reports = Resolve, StyleSheets = library.FindStyleSheet, Interaction = interaction };
+        var sources = new ReportDocumentSources
+        {
+            Reports = Resolve, StyleSheets = library.FindStyleSheet, Interaction = interaction, Progress = progress, Cancellation = cancellationToken,
+        };
         var sourceFields = new Dictionary<string, IReadOnlyList<ReportField>>(StringComparer.OrdinalIgnoreCase);
         foreach (string name in ReportDocumentSources.Subreports(document, Resolve).Select(s => s.DataSource).OfType<string>().Where(n => n.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase))
         {

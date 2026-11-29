@@ -1,6 +1,8 @@
 // ReportDocumentEndpoints.cs: belge raporlarının (.cfxreport) HTTP uçları: liste, sayfalar (görüntüleyici), dışa aktarma, parametre seçenekleri.
 using System.Globalization;
+using System.Diagnostics;
 using System.Text.Json;
+using System.Threading.Channels;
 using CanFx.Reporting.Documents;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -82,6 +84,55 @@ public static partial class ReportingEndpoints
             var scope = new Scope(http, options);
             (PrintedDocument? printed, _, IResult? error) = await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture).ConfigureAwait(false);
             return error ?? TypedResults.Ok(printed);
+        });
+
+        // Aşamalı üretim: NDJSON satırları; {"type":"progress",...} ara sıra, sonda {"type":"document","document":{...}}. Akış başlamadan
+        // oluşan hata normal yanıt (400 / 403 / 404), sonra oluşan hata {"type":"error",...} satırıdır. İstemci bağlantıyı keserse iptal.
+        documents.MapPost("/{name}/pages/stream", async (string name, ReportDocumentRunRequest? request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            var channel = Channel.CreateUnbounded<ReportRenderProgress>(new UnboundedChannelOptions { SingleReader = true });
+            var progress = new ChannelProgress(channel.Writer, TimeSpan.FromMilliseconds(200));
+            Task<(PrintedDocument? Printed, IReportDocumentService? Service, IResult? Error)> render = Task.Run(
+                () => RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture, progress), http.RequestAborted);
+            _ = render.ContinueWith(_ => channel.Writer.TryComplete(), TaskScheduler.Default);
+
+            JsonSerializerOptions json = http.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions
+                ?? new JsonSerializerOptions(JsonSerializerDefaults.Web);
+            bool started = false;
+            async Task Line(object value)
+            {
+                if (!started)
+                {
+                    http.Response.ContentType = "application/x-ndjson; charset=utf-8";
+                    http.Response.Headers.CacheControl = "no-store";
+                    started = true;
+                }
+
+                await JsonSerializer.SerializeAsync(http.Response.Body, value, json, http.RequestAborted).ConfigureAwait(false);
+                await http.Response.Body.WriteAsync("\n"u8.ToArray(), http.RequestAborted).ConfigureAwait(false);
+                await http.Response.Body.FlushAsync(http.RequestAborted).ConfigureAwait(false);
+            }
+
+            await foreach (ReportRenderProgress step in channel.Reader.ReadAllAsync(http.RequestAborted).ConfigureAwait(false))
+                await Line(new { type = "progress", pages = step.Pages, done = step.Done, total = step.Total, pass = step.Pass }).ConfigureAwait(false);
+
+            (PrintedDocument? printed, _, IResult? error) = await render.ConfigureAwait(false);
+            if (error is not null)
+            {
+                if (!started)
+                    return error;
+                await Line(new
+                {
+                    type = "error",
+                    status = (error as IStatusCodeHttpResult)?.StatusCode ?? StatusCodes.Status500InternalServerError,
+                    problem = (error as IValueHttpResult)?.Value,
+                }).ConfigureAwait(false);
+                return Results.Empty;
+            }
+
+            await Line(new { type = "document", document = printed }).ConfigureAwait(false);
+            return Results.Empty;
         });
 
         documents.MapPost("/{name}/export", async (string name, ReportDocumentExportRequest? request, HttpContext http) =>
@@ -229,7 +280,7 @@ public static partial class ReportingEndpoints
     }
 
     private static async Task<(PrintedDocument? Printed, IReportDocumentService? Service, IResult? Error)> RenderDocumentAsync(
-        Scope scope, HttpContext http, string name, Dictionary<string, JsonElement>? parameters, string? culture)
+        Scope scope, HttpContext http, string name, Dictionary<string, JsonElement>? parameters, string? culture, IProgress<ReportRenderProgress>? progress = null)
     {
         (ReportDocument? document, IReportDocumentService? service, IResult? error) = await FindDocumentAsync(scope, http, name).ConfigureAwait(false);
         if (error is not null)
@@ -241,7 +292,7 @@ public static partial class ReportingEndpoints
 
         try
         {
-            PrintedDocument printed = await service!.RenderAsync(document!, Values(parameters), target, Context(scope), http.RequestAborted).ConfigureAwait(false);
+            PrintedDocument printed = await service!.RenderAsync(document!, Values(parameters), target, Context(scope), progress, http.RequestAborted).ConfigureAwait(false);
             return (printed, service, null);
         }
         catch (ReportDefinitionException e)
@@ -251,6 +302,22 @@ public static partial class ReportingEndpoints
         catch (ReportAccessDeniedException e)
         {
             return (null, null, Forbidden(e.Message));
+        }
+    }
+
+    /// <summary>İlerlemeyi kanala yazar: en sık <c>interval</c>'da bir (son adım her zaman).</summary>
+    private sealed class ChannelProgress(ChannelWriter<ReportRenderProgress> writer, TimeSpan interval) : IProgress<ReportRenderProgress>
+    {
+        private readonly Stopwatch _clock = Stopwatch.StartNew();
+        private TimeSpan? _last;
+
+        public void Report(ReportRenderProgress value)
+        {
+            TimeSpan now = _clock.Elapsed;
+            if (value.Done < value.Total && _last is { } last && now - last < interval)
+                return;
+            _last = now;
+            writer.TryWrite(value);
         }
     }
 

@@ -789,6 +789,25 @@ textarea.cr-input {
 .cr-doc-thumb:focus-visible { outline: 2px solid var(--cr-accent); outline-offset: 1px; }
 .cr-doc-thumb .cr-doc-page { margin: 0; pointer-events: none; }
 
+.cr-viewer-progress {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  margin: 0 auto 12px;
+  padding: 8px 12px;
+  max-width: 520px;
+  border: 1px solid var(--cr-border);
+  border-radius: var(--cr-radius);
+  background: var(--cr-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.cr-viewer-progress progress { flex: 1 1 160px; }
+
 .cr-doc-grid {
   display: grid;
   justify-content: center;
