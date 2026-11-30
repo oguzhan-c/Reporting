@@ -1,0 +1,25 @@
+<Project>
+  <ItemGroup>
+    <!-- CanFx (Core): Directory.Build.props → CanFxVersion -->
+    <PackageVersion Include="CanFx.Application.Abstractions" Version="$(CanFxVersion)" />
+    <PackageVersion Include="CanFx.BackgroundJobs" Version="$(CanFxVersion)" />
+    <PackageVersion Include="CanFx.Mailing" Version="$(CanFxVersion)" />
+
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.13" />
+
+    <!-- CanFx.Reporting.Skia: PNG / JPEG dışa aktarma -->
+    <PackageVersion Include="SkiaSharp" Version="4.158.0" />
+    <PackageVersion Include="SkiaSharp.NativeAssets.Linux" Version="4.158.0" />
+
+    <!-- Test -->
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.13" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.13" />
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.13" />
+    <!-- xUnit v3: test projeleri kendi kendini çalıştıran exe'lerdir; Microsoft Testing Platform (global.json) ile çalışır -->
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+  </ItemGroup>
+</Project>

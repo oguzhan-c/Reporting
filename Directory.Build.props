@@ -1,0 +1,54 @@
+<Project>
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <!-- Her uyarı hata: derleyici, analizör (xUnit dahil), NuGet ve MSBuild uyarıları giderilmeden derleme geçmez (testler dahil). -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <MSBuildTreatWarningsAsErrors>true</MSBuildTreatWarningsAsErrors>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+
+    <!--
+      Sürüm: raporlama paketleri (CanFx.Reporting.*) bu sürümle yayınlanır; CanFx (Core) paketlerinden bağımsızdır.
+      Semver: kırıcı değişiklik → major, yeni özellik → minor, düzeltme → patch. CI etiketli derlemede sürümü etiketten
+      alır (v1.2.0 → 1.2.0), etiketsizde "VersionPrefix-ci.<derleme no>" verir (build/ci.sh → -p:Version=...).
+    -->
+    <VersionPrefix>0.7.0</VersionPrefix>
+
+    <!--
+      Kullanılan CanFx (Core) paketlerinin sürümü (nuget.org: Application.Abstractions, BackgroundJobs, Mailing).
+      Yayınlanmamış Core paketleriyle derlemek için: CANFX_VERSION ve CANFX_FEED (klasör) ortam değişkenleri.
+    -->
+    <CanFxVersion>0.6.0</CanFxVersion>
+    <CanFxVersion Condition="'$(CANFX_VERSION)' != ''">$(CANFX_VERSION)</CanFxVersion>
+    <RestoreAdditionalProjectSources Condition="'$(CANFX_FEED)' != ''">$(CANFX_FEED)</RestoreAdditionalProjectSources>
+
+    <!-- Paket bilgileri -->
+    <Authors>Oğuzhan Can</Authors>
+    <Product>CanFx Reporting</Product>
+    <Copyright>Copyright © Oğuzhan Can</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/oguzhan-c/Reporting</PackageProjectUrl>
+    <PackageTags>canfx;dotnet;pivot;excel</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- Her public üyeye XML yorum zorunlu olmasın -->
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+
+    <!-- Source Link (.NET SDK'da yerleşik): paketten koda adım adım girilebilir; repo adresi git remote'tan okunur -->
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <!-- CI'da yollar makineden bağımsız (aynı kod → aynı ikili) -->
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+
+    <!-- Paket yapısı ve (ilk sürümden sonra PackageValidationBaselineVersion ile) geriye uyumluluk denetimi -->
+    <EnablePackageValidation>true</EnablePackageValidation>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(IsPackable)' != 'false'">
+    <None Include="$(MSBuildThisFileDirectory)README.md" Pack="true" PackagePath="\" Visible="false" />
+  </ItemGroup>
+</Project>

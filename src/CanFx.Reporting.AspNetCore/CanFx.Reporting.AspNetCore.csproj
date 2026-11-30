@@ -13,7 +13,11 @@
     <ProjectReference Include="..\CanFx.Reporting\CanFx.Reporting.csproj" />
     <ProjectReference Include="..\CanFx.Reporting.Documents\CanFx.Reporting.Documents.csproj" />
     <ProjectReference Include="..\CanFx.Reporting.Jobs\CanFx.Reporting.Jobs.csproj" />
-    <ProjectReference Include="..\CanFx.Application.Abstractions\CanFx.Application.Abstractions.csproj" />
+  </ItemGroup>
+
+  <!-- CanFx (Core) paketleri: nuget.org, Directory.Build.props → CanFxVersion -->
+  <ItemGroup>
+    <PackageReference Include="CanFx.Application.Abstractions" />
   </ItemGroup>
 
   <ItemGroup>

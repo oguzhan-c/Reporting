@@ -1,0 +1,23 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CanFx.Reporting/CanFx.Reporting.csproj" />
+    <Project Path="src/CanFx.Reporting.EntityFrameworkCore/CanFx.Reporting.EntityFrameworkCore.csproj" />
+    <Project Path="src/CanFx.Reporting.AspNetCore/CanFx.Reporting.AspNetCore.csproj" />
+    <Project Path="src/CanFx.Reporting.Documents/CanFx.Reporting.Documents.csproj" />
+    <Project Path="src/CanFx.Reporting.Jobs/CanFx.Reporting.Jobs.csproj" />
+    <Project Path="src/CanFx.Reporting.Skia/CanFx.Reporting.Skia.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CanFx.Reporting.Tests/CanFx.Reporting.Tests.csproj" />
+    <Project Path="tests/CanFx.Reporting.AspNetCore.Tests/CanFx.Reporting.AspNetCore.Tests.csproj" />
+    <Project Path="tests/CanFx.Reporting.Documents.Tests/CanFx.Reporting.Documents.Tests.csproj" />
+    <Project Path="tests/CanFx.Reporting.Jobs.Tests/CanFx.Reporting.Jobs.Tests.csproj" />
+    <Project Path="tests/CanFx.Reporting.Skia.Tests/CanFx.Reporting.Skia.Tests.csproj" />
+  </Folder>
+  <Folder Name="/Solution Items/">
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="README.md" />
+    <File Path="global.json" />
+  </Folder>
+</Solution>
