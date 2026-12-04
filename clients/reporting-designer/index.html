@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CanFx Report Designer</title>
+<link rel="stylesheet" href="canfx.css">
+<link rel="stylesheet" href="designer.css">
+<style>html, body { height: 100%; margin: 0; } #designer { height: 100%; }</style>
+</head>
+<body>
+<div id="designer"></div>
+<script src="icons.js"></script>
+<script src="client.js"></script>
+<script src="designer.js"></script>
+<script src="sample.js"></script>
+<script>
+  // Tek başına deneme sayfası: örnek raporu açar. sample.js içindeki sahte sunucuyla çalışır; Save ve Export gerçek dosya üretmez.
+  window.designer = CanFxDesigner.mount(document.getElementById('designer'), {
+    report: CanFxSample.report,
+    sources: CanFxSample.sources,
+    client: CanFxSample.client,   // gerçek uygulamada: CanFxReporting.createClient({ baseUrl: '/api/reporting' })
+    theme: new URLSearchParams(location.search).get('theme') || 'auto'
+  });
+</script>
+</body>
+</html>

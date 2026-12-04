@@ -1,0 +1,71 @@
+/* canfx.css: tasarımcı ve görüntüleyicinin ortak görünümü: tema renkleri, ikonlar, düğmeler, menü. Sınıflar .cfx- ile başlar. */
+
+.cfx {
+  --face: #eaf0fa; --lo: #b6c6e0; --lo2: #7c93b8; --well: #ffffff; --ink: #0f2147; --dim: #3d5280;
+  --desk: #c9d7ee; --bar: #1d4ed8; --ol: #12306b; --body: #ffffff; --sh: #a9c0ea; --acc: #2563eb;
+  --hover: #dbe6fa; --rule: #9db1d6; --err: #b42318;
+  display: flex; flex-direction: column; height: 100%; min-height: 0; box-sizing: border-box;
+  background: var(--face); color: var(--ink);
+  font: 12px/1.35 Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+  user-select: none; outline: none;
+}
+.cfx.cfx-dark {
+  --face: #16233d; --lo: #31456e; --lo2: #050a16; --well: #0f1a30; --ink: #e6eeff; --dim: #a9bbdc;
+  --desk: #0b1426; --bar: #1e4fc2; --ol: #dbe7ff; --body: #2a3f69; --sh: #050a16; --acc: #6aa5ff;
+  --hover: #22355c; --rule: #31456e; --err: #ff9b8f;
+}
+.cfx *, .cfx *::before, .cfx *::after { box-sizing: border-box; }
+.cfx button, .cfx input, .cfx select { font: inherit; color: inherit; }
+.cfx button { cursor: pointer; }
+.cfx button:disabled { cursor: default; opacity: .4; }
+.cfx :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
+
+/* ikonlar */
+.cfx-ic { fill: none; stroke: var(--ol); stroke-width: 1.25; stroke-linecap: round; stroke-linejoin: round; flex: none; pointer-events: none; }
+.cfx-ic .f { fill: var(--body); }
+.cfx-ic .sh { fill: var(--sh); stroke: var(--sh); }
+.cfx-ic .s { fill: var(--acc); stroke: var(--acc); }
+.cfx-ic .a { stroke: var(--acc); stroke-width: 1.75; }
+
+/* ortak parçalar */
+.cfx-up { border: 1px solid var(--lo2); border-radius: 6px; box-shadow: 2px 2px 0 var(--lo2); background: var(--face); }
+.cfx-dn { border: 1px solid var(--lo); border-radius: 4px; background: var(--well); }
+.cfx-bar { margin: 0; padding: 5px 8px; font-size: 12px; font-weight: 600; color: #ffffff; background: var(--bar); border-radius: 4px 4px 0 0; }
+.cfx-btn { height: 26px; padding: 0 10px; background: var(--face); border: 1px solid var(--lo2); border-radius: 6px; box-shadow: 1px 1px 0 var(--lo2); }
+.cfx-btn.cfx-on { background: var(--bar); border-color: var(--bar); color: #ffffff; font-weight: 600; }
+.cfx-tb { width: 30px; height: 30px; padding: 0; display: flex; align-items: center; justify-content: center; background: transparent; border: 1px solid transparent; border-radius: 4px; }
+.cfx-tb:hover:not(:disabled) { background: var(--well); border-color: var(--lo); }
+.cfx-tb.cfx-on { background: var(--hover); border-color: var(--lo2); }
+.cfx-sep { width: 0; height: 22px; border-left: 1px solid var(--lo); margin: 0 5px; }
+.cfx-grow { flex: 1; }
+.cfx-field { height: 24px; padding: 0 6px; border: 1px solid var(--lo); border-radius: 4px; background: var(--well); min-width: 0; }
+
+/* üst çubuklar */
+.cfx-row { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; padding: 2px 6px; }
+.cfx-row + .cfx-row { border-top: 1px solid var(--lo); }
+.cfx-title { margin: 0 10px 0 2px; font-size: 12px; font-weight: 700; }
+.cfx-chip { padding: 3px 10px; }
+
+/* durum çubuğu */
+.cfx-status { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding: 2px 6px 6px; }
+.cfx-status > span { padding: 3px 8px; border: 1px solid var(--lo); border-radius: 4px; background: var(--face); }
+
+/* liste satırı: araç kutusu ve menüler */
+.cfx-toolbox { width: 190px; flex: none; padding: 2px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.cfx-tool { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; text-align: left; touch-action: none; }
+.cfx-tool:hover { background: var(--bar); color: #ffffff; }
+
+/* açılır menü */
+.cfx-menu-wrap { position: relative; display: flex; }
+.cfx-menu { position: absolute; top: calc(100% + 3px); right: 0; z-index: 30; min-width: 190px; padding: 3px; display: flex; flex-direction: column; }
+.cfx-menu[hidden] { display: none; }
+.cfx-menu .cfx-tool { width: 100%; min-height: 28px; }
+.cfx-error { color: var(--err); }
+
+/* ağaç / liste düğümleri ve açıklama metni */
+.cfx-hint { padding: 10px 8px; color: var(--dim); white-space: normal; }
+.cfx-node { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 24px; padding: 0 6px; border: 0; background: transparent; text-align: left; overflow: hidden; white-space: nowrap; }
+.cfx-node:hover { background: var(--hover); }
+.cfx-node.cfx-on { background: var(--bar); color: #ffffff; }
+.cfx-node.cfx-child { padding-left: 22px; }
+.cfx-node.cfx-head { font-weight: 600; }

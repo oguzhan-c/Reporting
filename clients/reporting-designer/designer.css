@@ -1,0 +1,60 @@
+/* designer.css: rapor tasarımcısına özgü görünüm (canfx.css ile birlikte yüklenir). */
+
+/* gövde */
+.cfx-main { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 2px 6px 6px; }
+.cfx-list { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 2px; }
+.cfx-stack { display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+.cfx-inline { display: flex; gap: 4px; }
+.cfx-inline > .cfx-field { flex: 1; }
+
+/* tasarım yüzeyi */
+.cfx-desk { flex: 1; min-width: 0; overflow: auto; padding: 20px; background: var(--desk); display: flex; flex-direction: column; align-items: flex-start; }
+.cfx-page { margin: 0 auto; background: #ffffff; border: 1px solid #12306b; border-radius: 2px; box-shadow: 4px 4px 0 var(--lo2); flex: none; }
+.cfx-ruler { display: flex; border-bottom: 1px solid var(--rule); background: var(--face); color: var(--ink); font-size: 10px; }
+.cfx-ruler-corner { width: 132px; flex: none; padding: 3px 6px; border-right: 1px solid var(--rule); }
+.cfx-ruler-scale { position: relative; height: 18px; flex: none; }
+.cfx-ruler-scale span { position: absolute; top: 3px; padding-left: 3px; border-left: 1px solid var(--rule); height: 12px; }
+.cfx-band { display: flex; border-bottom: 1px solid #9db1d6; position: relative; }
+.cfx-band:last-child { border-bottom: 0; }
+.cfx-tag { width: 132px; flex: none; padding: 5px 6px; background: var(--face); color: var(--ink); border-right: 1px solid #9db1d6; font-size: 11px; font-weight: 500; overflow: hidden; cursor: default; }
+.cfx-band.cfx-sel > .cfx-tag { background: var(--bar); color: #ffffff; }
+.cfx-band.cfx-kind-group > .cfx-tag { font-weight: 700; }
+.cfx-body { position: relative; flex: none; background-color: #ffffff; background-image: radial-gradient(#b9c8e4 1px, transparent 1px); overflow: visible; }
+.cfx-body.cfx-drop { outline: 2px dashed #2563eb; outline-offset: -2px; }
+.cfx-grip { position: absolute; left: 0; right: 0; bottom: -3px; height: 6px; cursor: ns-resize; z-index: 3; }
+.cfx-grip:hover { background: rgba(37, 99, 235, .35); }
+
+/* öğeler: kağıt her temada beyazdır, bu yüzden renkler sabit */
+.cfx-it { position: absolute; border: 1px dashed #8fa5cf; color: #0f2147; display: flex; overflow: hidden; cursor: move; touch-action: none; font-family: Inter, Arial, sans-serif; line-height: 1.2; }
+.cfx-it > span:not(.cfx-h) { padding: 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; pointer-events: none; }
+.cfx-it.cfx-nowrap > span:not(.cfx-h) { white-space: pre; }
+.cfx-it.cfx-line { border: 0; background: #0f2147; overflow: visible; }
+.cfx-it.cfx-line::after { content: ""; position: absolute; left: 0; right: 0; top: -4px; bottom: -4px; }
+.cfx-it.cfx-box { border: 1px solid #0f2147; }
+.cfx-it.cfx-ph { align-items: center; justify-content: center; gap: 6px; background: #eef4ff; color: #3d5280; font-size: 11px; border-style: solid; }
+.cfx-it.cfx-ph .cfx-ic { stroke: #12306b; }
+.cfx-it.cfx-ph .cfx-ic .f { fill: #ffffff; }
+.cfx-it.cfx-ph .cfx-ic .sh { fill: #a9c0ea; stroke: #a9c0ea; }
+.cfx-it.cfx-ph .cfx-ic .s { fill: #2563eb; stroke: #2563eb; }
+.cfx-it.cfx-ph .cfx-ic .a { stroke: #2563eb; }
+.cfx-it.cfx-selected { border: 1.5px solid #2563eb; overflow: visible; z-index: 2; }
+.cfx-it.cfx-line.cfx-selected { border: 0; background: #2563eb; }
+.cfx-table { display: flex; flex-direction: column; width: 100%; pointer-events: none; }
+.cfx-tr { display: flex; flex: none; }
+.cfx-tr.cfx-th { background: #dbe6fa; font-weight: 600; }
+.cfx-td { flex: none; padding: 0 3px; border-right: 1px solid #9db1d6; border-bottom: 1px solid #9db1d6; overflow: hidden; white-space: nowrap; display: flex; align-items: center; }
+.cfx-h { position: absolute; width: 8px; height: 8px; background: #ffffff; border: 1.5px solid #2563eb; z-index: 4; touch-action: none; }
+
+/* sağ panel */
+.cfx-side { width: 300px; flex: none; padding: 2px; display: flex; flex-direction: column; gap: 2px; min-height: 0; }
+.cfx-tabs { display: flex; gap: 3px; padding: 3px 2px 1px; }
+.cfx-target { margin: 2px; padding: 4px 6px; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cfx-pane { flex: 1; min-height: 0; overflow: auto; }
+.cfx-cat { margin: 0; padding: 4px 6px; font-size: 12px; font-weight: 700; background: var(--face); position: sticky; top: 0; }
+.cfx-prow { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-items: center; border-bottom: 1px solid var(--face); }
+.cfx-prow > label { padding: 4px 6px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.cfx-prow > div { display: flex; align-items: center; gap: 4px; padding: 2px 4px; border-left: 1px solid var(--face); min-height: 26px; }
+.cfx-prow input[type="text"], .cfx-prow input[type="number"], .cfx-prow select { width: 100%; height: 22px; padding: 0 4px; border: 1px solid transparent; border-radius: 3px; background: transparent; min-width: 0; }
+.cfx-prow input:hover, .cfx-prow select:hover, .cfx-prow input:focus, .cfx-prow select:focus { border-color: var(--lo); background: var(--well); }
+.cfx-prow input[type="color"] { width: 22px; height: 22px; padding: 0; border: 1px solid var(--lo); border-radius: 3px; background: none; flex: none; }
+.cfx-prow input[type="checkbox"] { width: 14px; height: 14px; margin: 0 2px; accent-color: var(--acc); }
