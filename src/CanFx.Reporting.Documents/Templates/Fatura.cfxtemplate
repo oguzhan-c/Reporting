@@ -1,0 +1,336 @@
+{
+  "name": "Fatura",
+  "title": "Fatura",
+  "category": "Belge",
+  "description": "Her belge ayrı sayfada: firma ve belge bilgisi, kalemler ve genel toplam (fatura, sipariş, irsaliye).",
+  "slots": [
+    {
+      "name": "belgeNo",
+      "caption": "Belge numarası alanı",
+      "hints": [
+        "invoiceno",
+        "faturano",
+        "belgeno",
+        "orderid",
+        "fatura",
+        "belge",
+        "number",
+        "no",
+        "id"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Belge tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "invoicedate",
+        "orderdate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "taraf",
+      "caption": "Müşteri alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "musteri",
+        "company",
+        "firma",
+        "cari"
+      ]
+    },
+    {
+      "name": "adres",
+      "caption": "Adres alanı",
+      "description": "Müşteri adresi (ya da şehir).",
+      "type": "String",
+      "hints": [
+        "address",
+        "adres",
+        "city",
+        "sehir"
+      ]
+    },
+    {
+      "name": "urun",
+      "caption": "Kalem açıklaması alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "description",
+        "aciklama",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Miktar alanı",
+      "type": "Number",
+      "hints": [
+        "quantity",
+        "miktar",
+        "adet",
+        "qty"
+      ]
+    },
+    {
+      "name": "birimFiyat",
+      "caption": "Birim fiyat alanı",
+      "type": "Number",
+      "hints": [
+        "unitprice",
+        "birimfiyat",
+        "price",
+        "fiyat"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Kalem tutarı alanı",
+      "type": "Number",
+      "hints": [
+        "linetotal",
+        "tutar",
+        "amount",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$urun.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 80,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$miktar.caption]",
+          "x": 80,
+          "y": 1,
+          "width": 25,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$birimFiyat.caption]",
+          "x": 105,
+          "y": 1,
+          "width": 35,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$tutar.caption]",
+          "x": 140,
+          "y": 1,
+          "width": 40,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$belgeNo]",
+        "pageBreakBefore": true,
+        "header": {
+          "height": 28,
+          "items": [
+            {
+              "type": "text",
+              "text": "[$$title]",
+              "x": 0,
+              "y": 0,
+              "width": 100,
+              "height": 10,
+              "fontSize": 20,
+              "bold": true,
+              "color": "#1F4E79"
+            },
+            {
+              "type": "text",
+              "text": "[$belgeNo.caption]: {[$belgeNo]}",
+              "x": 110,
+              "y": 0,
+              "width": 70,
+              "height": 6,
+              "align": "Right",
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{[$tarih]}",
+              "x": 110,
+              "y": 6,
+              "width": 70,
+              "height": 6,
+              "align": "Right",
+              "format": "d",
+              "color": "#6B7280"
+            },
+            {
+              "type": "text",
+              "text": "{[$taraf]}",
+              "x": 0,
+              "y": 13,
+              "width": 100,
+              "height": 6,
+              "bold": true,
+              "fontSize": 11
+            },
+            {
+              "type": "text",
+              "text": "{[$adres]}",
+              "x": 0,
+              "y": 19,
+              "width": 100,
+              "height": 6,
+              "color": "#6B7280"
+            },
+            {
+              "type": "line",
+              "x": 0,
+              "y": 26.5,
+              "width": 180,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.6
+            }
+          ]
+        },
+        "footer": {
+          "height": 12,
+          "items": [
+            {
+              "type": "line",
+              "x": 100,
+              "y": 1,
+              "width": 80,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.6
+            },
+            {
+              "type": "text",
+              "text": "Genel toplam",
+              "x": 100,
+              "y": 3,
+              "width": 40,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 140,
+              "y": 3,
+              "width": 40,
+              "height": 7,
+              "align": "Right",
+              "bold": true,
+              "fontSize": 11,
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$urun]}",
+          "x": 0,
+          "y": 0,
+          "width": 80,
+          "height": 6,
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 80,
+          "y": 0,
+          "width": 25,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$birimFiyat]}",
+          "x": 105,
+          "y": 0,
+          "width": 35,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 140,
+          "y": 0,
+          "width": 40,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

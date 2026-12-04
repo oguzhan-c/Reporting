@@ -1,0 +1,320 @@
+{
+  "name": "SayimListesi",
+  "title": "Sayım listesi",
+  "category": "Stok",
+  "description": "Depo sayımı için yazdırılan form: raf, kod, ürün ve kayıtlı miktar; sayılan miktar ve fark elle doldurulur, altta imza alanı.",
+  "slots": [
+    {
+      "name": "raf",
+      "caption": "Raf / depo alanı",
+      "type": "String",
+      "hints": [
+        "shelf",
+        "raf",
+        "location",
+        "konum",
+        "bin",
+        "warehouse",
+        "depo",
+        "category",
+        "kategori"
+      ]
+    },
+    {
+      "name": "kod",
+      "caption": "Stok kodu alanı",
+      "hints": [
+        "sku",
+        "stockcode",
+        "stokkodu",
+        "productcode",
+        "code",
+        "kod",
+        "barcode",
+        "barkod"
+      ]
+    },
+    {
+      "name": "ad",
+      "caption": "Ürün adı alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "stockname",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Kayıtlı miktar alanı",
+      "type": "Number",
+      "hints": [
+        "unitsinstock",
+        "stock",
+        "stok",
+        "onhand",
+        "quantity",
+        "miktar",
+        "bakiye"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 19,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Sayım tarihi: ____ / ____ / ________      Sayan: ______________________",
+          "x": 0,
+          "y": 10,
+          "width": 180,
+          "height": 5,
+          "color": "#6B7280",
+          "fontSize": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 16.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$kod.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$ad.caption]",
+          "x": 30,
+          "y": 1,
+          "width": 72,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$miktar.caption]",
+          "x": 102,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Sayılan",
+          "x": 128,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Center"
+        },
+        {
+          "type": "text",
+          "text": "Fark",
+          "x": 154,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Center"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$raf]",
+        "header": {
+          "height": 8,
+          "items": [
+            {
+              "type": "text",
+              "text": "[$raf.caption]: {[$raf]}",
+              "x": 0,
+              "y": 1,
+              "width": 180,
+              "height": 6,
+              "bold": true,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        }
+      }
+    ],
+    "detail": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$kod]}",
+          "x": 0,
+          "y": 1,
+          "width": 30,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 30,
+          "y": 1,
+          "width": 72,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 102,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "rectangle",
+          "x": 130,
+          "y": 0.8,
+          "width": 22,
+          "height": 6.4,
+          "borderColor": "#CBD5E1",
+          "borderWidth": 0.3,
+          "fill": "#FFFFFF"
+        },
+        {
+          "type": "rectangle",
+          "x": 156,
+          "y": 0.8,
+          "width": 22,
+          "height": 6.4,
+          "borderColor": "#CBD5E1",
+          "borderWidth": 0.3,
+          "fill": "#FFFFFF"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 7.9,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        }
+      ]
+    },
+    "reportFooter": {
+      "height": 28,
+      "items": [
+        {
+          "type": "text",
+          "text": "Toplam {Count()} kalem sayıldı.",
+          "x": 0,
+          "y": 6,
+          "width": 180,
+          "height": 6,
+          "color": "#6B7280"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 22,
+          "width": 60,
+          "height": 0,
+          "color": "#111827",
+          "thickness": 0.4
+        },
+        {
+          "type": "text",
+          "text": "Sayan",
+          "x": 0,
+          "y": 23,
+          "width": 60,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280",
+          "align": "Center"
+        },
+        {
+          "type": "line",
+          "x": 120,
+          "y": 22,
+          "width": 60,
+          "height": 0,
+          "color": "#111827",
+          "thickness": 0.4
+        },
+        {
+          "type": "text",
+          "text": "Onaylayan",
+          "x": 120,
+          "y": 23,
+          "width": 60,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280",
+          "align": "Center"
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

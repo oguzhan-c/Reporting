@@ -1,0 +1,277 @@
+{
+  "name": "EpostaSiparisOnayi",
+  "title": "E-posta: sipariş onayı",
+  "category": "E-posta",
+  "description": "Sipariş başına ayrı ileti: selam, sipariş numarası ve tarihi, kalemler ve sipariş toplamı.",
+  "slots": [
+    {
+      "name": "musteri",
+      "caption": "Müşteri alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "musteri",
+        "contactname",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "siparisNo",
+      "caption": "Sipariş numarası alanı",
+      "hints": [
+        "orderno",
+        "ordernumber",
+        "siparisno",
+        "orderid",
+        "number",
+        "no",
+        "id"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Sipariş tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "orderdate",
+        "siparistarihi",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "urun",
+      "caption": "Ürün alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "description",
+        "aciklama"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Miktar alanı",
+      "type": "Number",
+      "hints": [
+        "quantity",
+        "miktar",
+        "adet",
+        "qty"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Kalem tutarı alanı",
+      "type": "Number",
+      "hints": [
+        "linetotal",
+        "tutar",
+        "amount",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "groups": [
+      {
+        "expression": "[$siparisNo]",
+        "pageBreakBefore": true,
+        "header": {
+          "height": 52,
+          "items": [
+            {
+              "type": "rectangle",
+              "x": 0,
+              "y": 0,
+              "width": 140,
+              "height": 4,
+              "borderColor": "#1F4E79",
+              "borderWidth": 0.3,
+              "fill": "#1F4E79"
+            },
+            {
+              "type": "text",
+              "text": "Siparişiniz alındı",
+              "x": 0,
+              "y": 12,
+              "width": 140,
+              "height": 10,
+              "fontSize": 18,
+              "bold": true,
+              "color": "#1F4E79"
+            },
+            {
+              "type": "text",
+              "text": "Merhaba {[$musteri]},",
+              "x": 0,
+              "y": 26,
+              "width": 140,
+              "height": 6
+            },
+            {
+              "type": "text",
+              "text": "{[$siparisNo]} numaralı siparişiniz {[$tarih]:d} tarihinde alındı. Özeti aşağıda.",
+              "x": 0,
+              "y": 33,
+              "width": 140,
+              "height": 6,
+              "color": "#6B7280"
+            },
+            {
+              "type": "text",
+              "text": "Ürün",
+              "x": 0,
+              "y": 45,
+              "width": 86,
+              "height": 6,
+              "bold": true,
+              "background": "#F3F6FA",
+              "color": "#6B7280",
+              "fontSize": 8,
+              "align": "Left"
+            },
+            {
+              "type": "text",
+              "text": "Miktar",
+              "x": 86,
+              "y": 45,
+              "width": 22,
+              "height": 6,
+              "bold": true,
+              "background": "#F3F6FA",
+              "color": "#6B7280",
+              "fontSize": 8,
+              "align": "Right"
+            },
+            {
+              "type": "text",
+              "text": "Tutar",
+              "x": 108,
+              "y": 45,
+              "width": 32,
+              "height": 6,
+              "bold": true,
+              "background": "#F3F6FA",
+              "color": "#6B7280",
+              "fontSize": 8,
+              "align": "Right"
+            }
+          ]
+        },
+        "footer": {
+          "height": 34,
+          "items": [
+            {
+              "type": "line",
+              "x": 0,
+              "y": 1,
+              "width": 140,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.6
+            },
+            {
+              "type": "text",
+              "text": "Toplam",
+              "x": 60,
+              "y": 3,
+              "width": 48,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "align": "Right"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 108,
+              "y": 3,
+              "width": 32,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "align": "Right",
+              "format": "N2"
+            },
+            {
+              "type": "line",
+              "x": 0,
+              "y": 22,
+              "width": 140,
+              "height": 0,
+              "color": "#CBD5E1",
+              "thickness": 0.3
+            },
+            {
+              "type": "text",
+              "text": "Sorularınız için bu iletiyi yanıtlayabilirsiniz.",
+              "x": 0,
+              "y": 25,
+              "width": 140,
+              "height": 5,
+              "fontSize": 8,
+              "color": "#6B7280"
+            }
+          ]
+        }
+      }
+    ],
+    "detail": {
+      "height": 7,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$urun]}",
+          "x": 0,
+          "y": 0.5,
+          "width": 86,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 86,
+          "y": 0.5,
+          "width": 22,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 108,
+          "y": 0.5,
+          "width": 32,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 6.9,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        }
+      ]
+    },
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 297,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    }
+  }
+}

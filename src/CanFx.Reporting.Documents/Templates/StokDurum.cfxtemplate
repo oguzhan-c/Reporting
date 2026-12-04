@@ -1,0 +1,347 @@
+{
+  "name": "StokDurum",
+  "title": "Stok durumu",
+  "category": "Stok",
+  "description": "Depo ya da kategoriye göre eldeki miktar, birim maliyet ve stok değeri; grup ve genel toplamla (envanter, stok bakiye raporu).",
+  "slots": [
+    {
+      "name": "grup",
+      "caption": "Depo / kategori alanı",
+      "type": "String",
+      "hints": [
+        "warehouse",
+        "depo",
+        "categoryname",
+        "category",
+        "kategori",
+        "group",
+        "grup"
+      ]
+    },
+    {
+      "name": "kod",
+      "caption": "Stok kodu alanı",
+      "hints": [
+        "sku",
+        "stockcode",
+        "stokkodu",
+        "productcode",
+        "code",
+        "kod",
+        "barcode",
+        "barkod"
+      ]
+    },
+    {
+      "name": "ad",
+      "caption": "Ürün adı alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "stockname",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Eldeki miktar alanı",
+      "type": "Number",
+      "hints": [
+        "unitsinstock",
+        "stock",
+        "stok",
+        "onhand",
+        "quantity",
+        "miktar",
+        "bakiye",
+        "balance"
+      ]
+    },
+    {
+      "name": "maliyet",
+      "caption": "Birim maliyet / fiyat alanı",
+      "type": "Number",
+      "hints": [
+        "unitcost",
+        "cost",
+        "maliyet",
+        "unitprice",
+        "price",
+        "fiyat",
+        "birimfiyat"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 19,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Basım: {Today():d}",
+          "x": 0,
+          "y": 10,
+          "width": 180,
+          "height": 5,
+          "color": "#6B7280",
+          "fontSize": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 16.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$kod.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$ad.caption]",
+          "x": 30,
+          "y": 1,
+          "width": 66,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$miktar.caption]",
+          "x": 96,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$maliyet.caption]",
+          "x": 122,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Stok değeri",
+          "x": 150,
+          "y": 1,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$grup]",
+        "header": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]}",
+              "x": 0,
+              "y": 1.5,
+              "width": 180,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        },
+        "footer": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]} toplamı ({Count()} kalem)",
+              "x": 30,
+              "y": 1,
+              "width": 66,
+              "height": 6,
+              "italic": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$miktar])}",
+              "x": 96,
+              "y": 1,
+              "width": 26,
+              "height": 6,
+              "italic": true,
+              "align": "Right",
+              "format": "N2"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$miktar] * [$maliyet])}",
+              "x": 150,
+              "y": 1,
+              "width": 30,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$kod]}",
+          "x": 0,
+          "y": 0,
+          "width": 30,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 30,
+          "y": 0,
+          "width": 66,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 96,
+          "y": 0,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$maliyet]}",
+          "x": 122,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar] * [$maliyet]}",
+          "x": 150,
+          "y": 0,
+          "width": 30,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "reportFooter": {
+      "height": 10,
+      "items": [
+        {
+          "type": "line",
+          "x": 0,
+          "y": 1,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        },
+        {
+          "type": "text",
+          "text": "Genel toplam",
+          "x": 30,
+          "y": 3,
+          "width": 66,
+          "height": 6,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum([$miktar] * [$maliyet])}",
+          "x": 150,
+          "y": 3,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

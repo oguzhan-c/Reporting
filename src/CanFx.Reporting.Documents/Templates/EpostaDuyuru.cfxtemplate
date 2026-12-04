@@ -1,0 +1,157 @@
+{
+  "name": "EpostaDuyuru",
+  "title": "E-posta: duyuru / bülten",
+  "category": "E-posta",
+  "description": "Duyuru ya da bülten: görsel, başlık, özet ve devamını okuma bağlantısı.",
+  "slots": [
+    {
+      "name": "baslik",
+      "caption": "Başlık alanı",
+      "type": "String",
+      "hints": [
+        "title",
+        "baslik",
+        "subject",
+        "konu",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "ozet",
+      "caption": "Özet alanı",
+      "type": "String",
+      "hints": [
+        "summary",
+        "ozet",
+        "description",
+        "aciklama",
+        "message",
+        "mesaj",
+        "body"
+      ]
+    },
+    {
+      "name": "gorsel",
+      "caption": "Görsel alanı",
+      "description": "byte[] ya da base64 görsel.",
+      "hints": [
+        "image",
+        "gorsel",
+        "photo",
+        "picture",
+        "resim",
+        "logo"
+      ]
+    },
+    {
+      "name": "baglanti",
+      "caption": "Bağlantı alanı",
+      "type": "String",
+      "hints": [
+        "url",
+        "link",
+        "baglanti",
+        "href"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 200,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    },
+    "detail": {
+      "height": 150,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 140,
+          "height": 4,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "image",
+          "source": "[$gorsel]",
+          "x": 0,
+          "y": 8,
+          "width": 140,
+          "height": 50,
+          "sizing": "Zoom"
+        },
+        {
+          "type": "text",
+          "text": "{[$baslik]}",
+          "x": 0,
+          "y": 64,
+          "width": 140,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "richtext",
+          "x": 0,
+          "y": 78,
+          "width": 140,
+          "height": 30,
+          "fontSize": 11,
+          "text": "{[$ozet]}"
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 112,
+          "width": 50,
+          "height": 10,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Devamını oku",
+          "x": 0,
+          "y": 113.5,
+          "width": 50,
+          "height": 7,
+          "align": "Center",
+          "bold": true,
+          "color": "#FFFFFF",
+          "url": "{[$baglanti]}"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 134,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "Bültenden çıkmak için bu iletiyi yanıtlayın.",
+          "x": 0,
+          "y": 137,
+          "width": 140,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280"
+        }
+      ],
+      "pageBreakAfter": true
+    }
+  }
+}

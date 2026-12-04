@@ -1,0 +1,267 @@
+{
+  "name": "KayitKarti",
+  "title": "Kayıt kartı (dikey)",
+  "category": "Belge",
+  "description": "Her kayıt ayrı sayfada, alt alta 'başlık: değer' çiftleri (özlük kartı, ürün kartı, müşteri kartı). Altı alan.",
+  "slots": [
+    {
+      "name": "baslik",
+      "caption": "Kayıt başlığı alanı",
+      "description": "Sayfanın büyük başlığı.",
+      "type": "String",
+      "hints": [
+        "fullname",
+        "name",
+        "title",
+        "productname",
+        "companyname",
+        "customername",
+        "ad"
+      ]
+    },
+    {
+      "name": "alan1",
+      "caption": "1. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    },
+    {
+      "name": "alan2",
+      "caption": "2. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    },
+    {
+      "name": "alan3",
+      "caption": "3. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    },
+    {
+      "name": "alan4",
+      "caption": "4. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    },
+    {
+      "name": "alan5",
+      "caption": "5. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    },
+    {
+      "name": "alan6",
+      "caption": "6. alan",
+      "description": "Kartta gösterilecek alan.",
+      "hints": []
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "detail": {
+      "height": 100,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$baslik]}",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 11.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        },
+        {
+          "type": "text",
+          "text": "[$alan1.caption]",
+          "x": 0,
+          "y": 16,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan1]}",
+          "x": 58,
+          "y": 16,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 24.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "[$alan2.caption]",
+          "x": 0,
+          "y": 26,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan2]}",
+          "x": 58,
+          "y": 26,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 34.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "[$alan3.caption]",
+          "x": 0,
+          "y": 36,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan3]}",
+          "x": 58,
+          "y": 36,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 44.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "[$alan4.caption]",
+          "x": 0,
+          "y": 46,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan4]}",
+          "x": 58,
+          "y": 46,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 54.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "[$alan5.caption]",
+          "x": 0,
+          "y": 56,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan5]}",
+          "x": 58,
+          "y": 56,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 64.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "[$alan6.caption]",
+          "x": 0,
+          "y": 66,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$alan6]}",
+          "x": 58,
+          "y": 66,
+          "width": 122,
+          "height": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 74.5,
+          "width": 180,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        }
+      ],
+      "pageBreakAfter": true
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

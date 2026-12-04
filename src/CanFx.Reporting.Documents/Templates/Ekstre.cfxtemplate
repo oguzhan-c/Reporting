@@ -1,0 +1,266 @@
+{
+  "name": "Ekstre",
+  "title": "Hesap ekstresi",
+  "category": "Mali",
+  "description": "Hesap başına ayrı sayfada hareketler: tarih, açıklama, borç, alacak ve hesap toplamı (cari ekstre, banka ekstresi).",
+  "slots": [
+    {
+      "name": "hesap",
+      "caption": "Hesap / müşteri alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "account",
+        "hesap",
+        "musteri",
+        "cari",
+        "company"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Hareket tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "date",
+        "tarih",
+        "orderdate",
+        "transactiondate"
+      ]
+    },
+    {
+      "name": "aciklama",
+      "caption": "Açıklama alanı",
+      "type": "String",
+      "hints": [
+        "description",
+        "aciklama",
+        "memo",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "borc",
+      "caption": "Borç alanı",
+      "type": "Number",
+      "hints": [
+        "debit",
+        "borc",
+        "amount",
+        "tutar",
+        "total"
+      ]
+    },
+    {
+      "name": "alacak",
+      "caption": "Alacak alanı",
+      "type": "Number",
+      "hints": [
+        "credit",
+        "alacak",
+        "paid",
+        "odeme",
+        "payment"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$tarih.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$aciklama.caption]",
+          "x": 28,
+          "y": 1,
+          "width": 78,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$borc.caption]",
+          "x": 106,
+          "y": 1,
+          "width": 37,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$alacak.caption]",
+          "x": 143,
+          "y": 1,
+          "width": 37,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$hesap]",
+        "pageBreakBefore": true,
+        "header": {
+          "height": 16,
+          "items": [
+            {
+              "type": "text",
+              "text": "[$$title]",
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 9,
+              "fontSize": 16,
+              "bold": true,
+              "color": "#1F4E79"
+            },
+            {
+              "type": "text",
+              "text": "[$hesap.caption]: {[$hesap]}",
+              "x": 0,
+              "y": 9,
+              "width": 180,
+              "height": 6,
+              "bold": true
+            }
+          ]
+        },
+        "footer": {
+          "height": 10,
+          "items": [
+            {
+              "type": "line",
+              "x": 0,
+              "y": 1,
+              "width": 180,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.6
+            },
+            {
+              "type": "text",
+              "text": "Toplam",
+              "x": 28,
+              "y": 3,
+              "width": 78,
+              "height": 6,
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$borc])}",
+              "x": 106,
+              "y": 3,
+              "width": 37,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$alacak])}",
+              "x": 143,
+              "y": 3,
+              "width": 37,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$tarih]}",
+          "x": 0,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "format": "d"
+        },
+        {
+          "type": "text",
+          "text": "{[$aciklama]}",
+          "x": 28,
+          "y": 0,
+          "width": 78,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$borc]}",
+          "x": 106,
+          "y": 0,
+          "width": 37,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$alacak]}",
+          "x": 143,
+          "y": 0,
+          "width": 37,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,139 @@
+{
+  "name": "EpostaSifreSifirlama",
+  "title": "E-posta: şifre sıfırlama",
+  "category": "E-posta",
+  "description": "Şifre sıfırlama bağlantısı: selam, geçerlilik süresi ve düğme.",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Kullanıcı adı alanı",
+      "type": "String",
+      "hints": [
+        "name",
+        "fullname",
+        "ad",
+        "username"
+      ]
+    },
+    {
+      "name": "baglanti",
+      "caption": "Sıfırlama bağlantısı alanı",
+      "type": "String",
+      "hints": [
+        "url",
+        "link",
+        "baglanti",
+        "href",
+        "resetlink"
+      ]
+    },
+    {
+      "name": "sure",
+      "caption": "Geçerlilik süresi alanı",
+      "description": "Örn. '30 dakika' ya da son kullanma saati.",
+      "hints": [
+        "expires",
+        "expiry",
+        "sure",
+        "validity",
+        "minutes"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 200,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    },
+    "detail": {
+      "height": 100,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 140,
+          "height": 4,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Şifre sıfırlama",
+          "x": 0,
+          "y": 12,
+          "width": 140,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Merhaba {[$ad]},",
+          "x": 0,
+          "y": 28,
+          "width": 140,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "Şifreni sıfırlamak için aşağıdaki düğmeyi kullan. Bağlantı {[$sure]} geçerlidir.",
+          "x": 0,
+          "y": 36,
+          "width": 140,
+          "height": 12
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 56,
+          "width": 50,
+          "height": 10,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Şifremi sıfırla",
+          "x": 0,
+          "y": 57.5,
+          "width": 50,
+          "height": 7,
+          "align": "Center",
+          "bold": true,
+          "color": "#FFFFFF",
+          "url": "{[$baglanti]}"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 78,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "Bu isteği sen yapmadıysan bu iletiyi silebilirsin; şifren değişmez.",
+          "x": 0,
+          "y": 81,
+          "width": 140,
+          "height": 10,
+          "fontSize": 8,
+          "color": "#6B7280"
+        }
+      ],
+      "pageBreakAfter": true
+    }
+  }
+}

@@ -1,0 +1,225 @@
+{
+  "name": "EpostaFatura",
+  "title": "E-posta: fatura bildirimi",
+  "category": "E-posta",
+  "description": "Fatura iletisi: belge numarası, tutar, vade ve görüntüleme bağlantısı.",
+  "slots": [
+    {
+      "name": "musteri",
+      "caption": "Müşteri alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "musteri",
+        "company",
+        "firma",
+        "name"
+      ]
+    },
+    {
+      "name": "belgeNo",
+      "caption": "Fatura numarası alanı",
+      "hints": [
+        "invoiceno",
+        "faturano",
+        "belgeno",
+        "orderid",
+        "fatura",
+        "number",
+        "id"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Tutar alanı",
+      "type": "Number",
+      "hints": [
+        "amount",
+        "tutar",
+        "total",
+        "linetotal"
+      ]
+    },
+    {
+      "name": "vade",
+      "caption": "Vade tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "duedate",
+        "vade",
+        "requireddate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "baglanti",
+      "caption": "Fatura bağlantısı alanı",
+      "type": "String",
+      "hints": [
+        "url",
+        "link",
+        "baglanti",
+        "href"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 200,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    },
+    "detail": {
+      "height": 120,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 140,
+          "height": 4,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Faturanız hazır",
+          "x": 0,
+          "y": 12,
+          "width": 140,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Sayın {[$musteri]},",
+          "x": 0,
+          "y": 28,
+          "width": 140,
+          "height": 6
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 38,
+          "width": 140,
+          "height": 30,
+          "borderColor": "#CBD5E1",
+          "borderWidth": 0.3,
+          "fill": "#F3F6FA"
+        },
+        {
+          "type": "text",
+          "text": "[$belgeNo.caption]",
+          "x": 5,
+          "y": 41,
+          "width": 60,
+          "height": 6,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$belgeNo]}",
+          "x": 70,
+          "y": 41,
+          "width": 65,
+          "height": 6,
+          "bold": true,
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$tutar.caption]",
+          "x": 5,
+          "y": 49,
+          "width": 60,
+          "height": 6,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 70,
+          "y": 49,
+          "width": 65,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "[$vade.caption]",
+          "x": 5,
+          "y": 57,
+          "width": 60,
+          "height": 6,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$vade]}",
+          "x": 70,
+          "y": 57,
+          "width": 65,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "d"
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 76,
+          "width": 50,
+          "height": 10,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Faturayı görüntüle",
+          "x": 0,
+          "y": 77.5,
+          "width": 50,
+          "height": 7,
+          "align": "Center",
+          "bold": true,
+          "color": "#FFFFFF",
+          "url": "{[$baglanti]}"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 98,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "Sorularınız için bu iletiyi yanıtlayabilirsiniz.",
+          "x": 0,
+          "y": 101,
+          "width": 140,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280"
+        }
+      ],
+      "pageBreakAfter": true
+    }
+  }
+}

@@ -1,0 +1,154 @@
+{
+  "name": "EpostaBildirim",
+  "title": "E-posta: bildirim",
+  "category": "E-posta",
+  "description": "Genel bildirim iletisi: başlık, kişiye özel selam, ileti metni ve bağlantı düğmesi.",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Alıcı adı alanı",
+      "type": "String",
+      "hints": [
+        "name",
+        "fullname",
+        "ad",
+        "customername",
+        "username",
+        "contactname"
+      ]
+    },
+    {
+      "name": "baslik",
+      "caption": "İleti başlığı alanı",
+      "type": "String",
+      "hints": [
+        "subject",
+        "title",
+        "baslik",
+        "konu"
+      ]
+    },
+    {
+      "name": "mesaj",
+      "caption": "İleti metni alanı",
+      "type": "String",
+      "hints": [
+        "message",
+        "mesaj",
+        "body",
+        "text",
+        "description",
+        "aciklama"
+      ]
+    },
+    {
+      "name": "baglanti",
+      "caption": "Bağlantı alanı",
+      "description": "Düğmenin açacağı adres.",
+      "type": "String",
+      "hints": [
+        "url",
+        "link",
+        "baglanti",
+        "href"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 200,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    },
+    "detail": {
+      "height": 150,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 140,
+          "height": 4,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "{[$baslik]}",
+          "x": 0,
+          "y": 12,
+          "width": 140,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Merhaba {[$ad]},",
+          "x": 0,
+          "y": 28,
+          "width": 140,
+          "height": 6
+        },
+        {
+          "type": "richtext",
+          "x": 0,
+          "y": 38,
+          "width": 140,
+          "height": 40,
+          "fontSize": 11,
+          "text": "{[$mesaj]}"
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 86,
+          "width": 50,
+          "height": 10,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Görüntüle",
+          "x": 0,
+          "y": 87.5,
+          "width": 50,
+          "height": 7,
+          "align": "Center",
+          "bold": true,
+          "color": "#FFFFFF",
+          "url": "{[$baglanti]}"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 108,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        },
+        {
+          "type": "text",
+          "text": "Bu ileti otomatik gönderilmiştir.",
+          "x": 0,
+          "y": 111,
+          "width": 140,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280"
+        }
+      ],
+      "pageBreakAfter": true
+    }
+  }
+}

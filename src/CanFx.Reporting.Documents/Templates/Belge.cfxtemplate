@@ -1,0 +1,303 @@
+{
+  "name": "Belge",
+  "title": "Belge (ana-detay)",
+  "category": "Belge",
+  "description": "Fatura benzeri belge: belge başına bir blok (belge no, tarih, taraf), altında kalemler ve belge toplamı.",
+  "slots": [
+    {
+      "name": "belgeNo",
+      "caption": "Belge numarası alanı",
+      "hints": [
+        "orderid",
+        "belgeno",
+        "belge",
+        "invoice",
+        "fatura",
+        "number",
+        "no",
+        "id"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Belge tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "orderdate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "taraf",
+      "caption": "Müşteri / firma alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "musteri",
+        "company",
+        "firma",
+        "supplier",
+        "tedarikci"
+      ]
+    },
+    {
+      "name": "urun",
+      "caption": "Kalem açıklaması alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "name",
+        "ad",
+        "description",
+        "aciklama"
+      ]
+    },
+    {
+      "name": "birimFiyat",
+      "caption": "Birim fiyat alanı",
+      "type": "Number",
+      "hints": [
+        "unitprice",
+        "birimfiyat",
+        "price",
+        "fiyat"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Miktar alanı",
+      "type": "Number",
+      "hints": [
+        "quantity",
+        "miktar",
+        "adet",
+        "qty"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Kalem tutarı alanı",
+      "type": "Number",
+      "hints": [
+        "linetotal",
+        "tutar",
+        "amount",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 12,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 16,
+          "bold": true,
+          "color": "#1F4E79"
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 7,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$urun.caption]",
+          "x": 0,
+          "y": 0,
+          "width": 82.76,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF"
+        },
+        {
+          "type": "text",
+          "text": "[$birimFiyat.caption]",
+          "x": 82.76,
+          "y": 0,
+          "width": 26.9,
+          "height": 6,
+          "align": "Right",
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF"
+        },
+        {
+          "type": "text",
+          "text": "[$miktar.caption]",
+          "x": 109.66,
+          "y": 0,
+          "width": 20.68,
+          "height": 6,
+          "align": "Right",
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF"
+        },
+        {
+          "type": "text",
+          "text": "[$tutar.caption]",
+          "x": 130.34,
+          "y": 0,
+          "width": 49.66,
+          "height": 6,
+          "align": "Right",
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$belgeNo]",
+        "header": {
+          "height": 16,
+          "items": [
+            {
+              "type": "text",
+              "text": "[$belgeNo.caption]: {[$belgeNo]}      [$tarih.caption]: {[$tarih]}",
+              "x": 0,
+              "y": 0,
+              "width": 180,
+              "height": 6,
+              "bold": true,
+              "fontSize": 11,
+              "color": "#1F4E79"
+            },
+            {
+              "type": "text",
+              "text": "[$taraf.caption]: {[$taraf]}",
+              "x": 0,
+              "y": 7,
+              "width": 180,
+              "height": 6
+            }
+          ]
+        },
+        "footer": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "Belge toplamı",
+              "x": 0,
+              "y": 1,
+              "width": 130,
+              "height": 6,
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 130.34,
+              "y": 1,
+              "width": 49.66,
+              "height": 6,
+              "align": "Right",
+              "bold": true,
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$urun]}",
+          "x": 0,
+          "y": 0,
+          "width": 82.76,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$birimFiyat]}",
+          "x": 82.76,
+          "y": 0,
+          "width": 26.9,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 109.66,
+          "y": 0,
+          "width": 20.68,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 130.34,
+          "y": 0,
+          "width": 49.66,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    },
+    "reportFooter": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "Genel toplam",
+          "x": 0,
+          "y": 0,
+          "width": 130,
+          "height": 6,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum([$tutar])}",
+          "x": 130.34,
+          "y": 0,
+          "width": 49.66,
+          "height": 6,
+          "align": "Right",
+          "bold": true,
+          "format": "N2"
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

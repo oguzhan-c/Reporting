@@ -1,0 +1,371 @@
+{
+  "name": "StokHareket",
+  "title": "Stok hareketleri",
+  "category": "Stok",
+  "description": "Ürün başına giriş / çıkış hareketleri ve her satırda yürüyen bakiye; ürün sonunda toplam giriş, çıkış ve kalan (stok defteri, depo ekstresi).",
+  "slots": [
+    {
+      "name": "urun",
+      "caption": "Ürün / stok alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "stok",
+        "stockname",
+        "item",
+        "malzeme",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Hareket tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "movementdate",
+        "transactiondate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "belgeNo",
+      "caption": "Belge / fiş numarası alanı",
+      "hints": [
+        "documentno",
+        "belgeno",
+        "fisno",
+        "voucherno",
+        "receiptno",
+        "reference",
+        "number",
+        "no"
+      ]
+    },
+    {
+      "name": "aciklama",
+      "caption": "Hareket türü / açıklama alanı",
+      "description": "Örn. Alış, Satış, Transfer, Sayım farkı.",
+      "type": "String",
+      "hints": [
+        "movementtype",
+        "hareketturu",
+        "type",
+        "tur",
+        "description",
+        "aciklama",
+        "warehouse",
+        "depo"
+      ]
+    },
+    {
+      "name": "giris",
+      "caption": "Giriş miktarı alanı",
+      "type": "Number",
+      "hints": [
+        "inquantity",
+        "quantityin",
+        "giris",
+        "girismiktari",
+        "received",
+        "in"
+      ]
+    },
+    {
+      "name": "cikis",
+      "caption": "Çıkış miktarı alanı",
+      "type": "Number",
+      "hints": [
+        "outquantity",
+        "quantityout",
+        "cikis",
+        "cikismiktari",
+        "issued",
+        "out"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 19,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Basım: {Today():d}",
+          "x": 0,
+          "y": 10,
+          "width": 180,
+          "height": 5,
+          "color": "#6B7280",
+          "fontSize": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 16.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$tarih.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 24,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$belgeNo.caption]",
+          "x": 24,
+          "y": 1,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$aciklama.caption]",
+          "x": 54,
+          "y": 1,
+          "width": 48,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$giris.caption]",
+          "x": 102,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$cikis.caption]",
+          "x": 128,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Bakiye",
+          "x": 154,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$urun]",
+        "keepTogether": false,
+        "header": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$urun]}",
+              "x": 0,
+              "y": 1.5,
+              "width": 180,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        },
+        "footer": {
+          "height": 11,
+          "items": [
+            {
+              "type": "line",
+              "x": 0,
+              "y": 0.5,
+              "width": 180,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.4
+            },
+            {
+              "type": "text",
+              "text": "{Count()} hareket",
+              "x": 54,
+              "y": 2,
+              "width": 48,
+              "height": 6,
+              "color": "#6B7280"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$giris])}",
+              "x": 102,
+              "y": 2,
+              "width": 26,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2",
+              "color": "#067647"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$cikis])}",
+              "x": 128,
+              "y": 2,
+              "width": 26,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2",
+              "color": "#B42318"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$giris]) - Sum([$cikis])}",
+              "x": 154,
+              "y": 2,
+              "width": 26,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$tarih]}",
+          "x": 0,
+          "y": 0,
+          "width": 24,
+          "height": 6,
+          "format": "d"
+        },
+        {
+          "type": "text",
+          "text": "{[$belgeNo]}",
+          "x": 24,
+          "y": 0,
+          "width": 30,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$aciklama]}",
+          "x": 54,
+          "y": 0,
+          "width": 48,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$giris]}",
+          "x": 102,
+          "y": 0,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{[$cikis]}",
+          "x": 128,
+          "y": 0,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{RunningSum([$giris] - [$cikis])}",
+          "x": 154,
+          "y": 0,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N2",
+          "bold": true
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

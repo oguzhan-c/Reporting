@@ -1,0 +1,162 @@
+{
+  "name": "Rozet",
+  "title": "Rozet / kartvizit",
+  "category": "Etiket",
+  "description": "İki sütunlu kişi kartı: ad, unvan, firma, iletişim ve QR kodu (rozet, kartvizit, yaka kartı).",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Ad soyad alanı",
+      "type": "String",
+      "hints": [
+        "fullname",
+        "name",
+        "adsoyad",
+        "contactname",
+        "employeename",
+        "ad"
+      ]
+    },
+    {
+      "name": "unvan",
+      "caption": "Unvan alanı",
+      "type": "String",
+      "hints": [
+        "title",
+        "unvan",
+        "jobtitle",
+        "position",
+        "gorev"
+      ]
+    },
+    {
+      "name": "firma",
+      "caption": "Firma alanı",
+      "type": "String",
+      "hints": [
+        "company",
+        "firma",
+        "companyname",
+        "organization",
+        "department"
+      ]
+    },
+    {
+      "name": "telefon",
+      "caption": "Telefon alanı",
+      "type": "String",
+      "hints": [
+        "phone",
+        "telefon",
+        "tel",
+        "mobile",
+        "gsm"
+      ]
+    },
+    {
+      "name": "eposta",
+      "caption": "E-posta alanı",
+      "description": "QR koduna da yazılır.",
+      "type": "String",
+      "hints": [
+        "email",
+        "eposta",
+        "mail"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait",
+      "marginLeft": 12,
+      "marginRight": 12,
+      "marginTop": 12,
+      "marginBottom": 12
+    },
+    "detail": {
+      "height": 52,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 90,
+          "height": 48,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.5,
+          "fill": "#FFFFFF"
+        },
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 90,
+          "height": 4,
+          "borderColor": "#1F4E79",
+          "borderWidth": 0.3,
+          "fill": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 5,
+          "y": 8,
+          "width": 55,
+          "height": 8,
+          "bold": true,
+          "fontSize": 15,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "{[$unvan]}",
+          "x": 5,
+          "y": 17,
+          "width": 55,
+          "height": 5,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$firma]}",
+          "x": 5,
+          "y": 24,
+          "width": 55,
+          "height": 5,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{[$telefon]}",
+          "x": 5,
+          "y": 33,
+          "width": 55,
+          "height": 5,
+          "fontSize": 9
+        },
+        {
+          "type": "text",
+          "text": "{[$eposta]}",
+          "x": 5,
+          "y": 39,
+          "width": 55,
+          "height": 5,
+          "fontSize": 9
+        },
+        {
+          "type": "barcode",
+          "symbology": "QRCode",
+          "text": "MAILTO:{[$eposta]}",
+          "x": 62,
+          "y": 12,
+          "width": 24,
+          "height": 24
+        }
+      ],
+      "columnCount": 2,
+      "columnSpacing": 6,
+      "keepTogether": true
+    }
+  }
+}

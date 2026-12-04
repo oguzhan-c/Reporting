@@ -1,0 +1,120 @@
+{
+  "name": "Mektup",
+  "title": "Mektup (posta birleştirme)",
+  "category": "Belge",
+  "description": "Her kayıt için ayrı mektup: alıcı adresi, konu ve kişiye özel hitap; gövde metni rapor üretildikten sonra düzenlenir.",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Alıcı adı alanı",
+      "type": "String",
+      "hints": [
+        "contactname",
+        "customername",
+        "fullname",
+        "name",
+        "ad",
+        "musteri"
+      ]
+    },
+    {
+      "name": "adres",
+      "caption": "Adres alanı",
+      "type": "String",
+      "hints": [
+        "address",
+        "adres"
+      ]
+    },
+    {
+      "name": "sehir",
+      "caption": "Şehir alanı",
+      "type": "String",
+      "hints": [
+        "city",
+        "sehir",
+        "region"
+      ]
+    },
+    {
+      "name": "konu",
+      "caption": "Konu alanı",
+      "description": "Boş bırakmak için konu olarak ad alanını da seçebilirsin.",
+      "type": "String",
+      "hints": [
+        "subject",
+        "konu",
+        "title",
+        "baslik",
+        "description"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait",
+      "marginLeft": 25,
+      "marginRight": 25,
+      "marginTop": 25,
+      "marginBottom": 20
+    },
+    "detail": {
+      "height": 200,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 0,
+          "y": 0,
+          "width": 130,
+          "height": 6,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{[$adres]}",
+          "x": 0,
+          "y": 6,
+          "width": 130,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$sehir]}",
+          "x": 0,
+          "y": 12,
+          "width": 130,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "Konu: {[$konu]}",
+          "x": 0,
+          "y": 36,
+          "width": 130,
+          "height": 7,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "Sayın {[$ad]},",
+          "x": 0,
+          "y": 52,
+          "width": 130,
+          "height": 6
+        },
+        {
+          "type": "richtext",
+          "x": 0,
+          "y": 62,
+          "width": 130,
+          "height": 60,
+          "fontSize": 11,
+          "text": "Bu mektup, {[$ad]} için hazırlanmıştır.<br><br>Metni raporu oluşturduktan sonra tasarımcıda düzenleyebilirsin.<br><br>Saygılarımızla,"
+        }
+      ],
+      "pageBreakAfter": true
+    }
+  }
+}

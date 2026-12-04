@@ -1,0 +1,347 @@
+{
+  "name": "SatisAnalizi",
+  "title": "Satış analizi",
+  "category": "Satış",
+  "description": "Grup (kategori, müşteri, dönem) içinde ürün satışları: miktar, tutar ve grubun / genel toplamın içindeki pay yüzdesi.",
+  "slots": [
+    {
+      "name": "grup",
+      "caption": "Grup alanı",
+      "type": "String",
+      "hints": [
+        "categoryname",
+        "category",
+        "kategori",
+        "customername",
+        "customer",
+        "musteri",
+        "period",
+        "donem",
+        "region",
+        "bolge",
+        "group",
+        "grup"
+      ]
+    },
+    {
+      "name": "urun",
+      "caption": "Ürün / kalem alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "description",
+        "aciklama",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Miktar alanı",
+      "type": "Number",
+      "hints": [
+        "quantity",
+        "miktar",
+        "adet",
+        "qty"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Tutar alanı",
+      "type": "Number",
+      "hints": [
+        "linetotal",
+        "amount",
+        "tutar",
+        "total",
+        "revenue",
+        "ciro"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 19,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Basım: {Today():d}",
+          "x": 0,
+          "y": 10,
+          "width": 180,
+          "height": 5,
+          "color": "#6B7280",
+          "fontSize": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 16.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$urun.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 78,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$miktar.caption]",
+          "x": 78,
+          "y": 1,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "[$tutar.caption]",
+          "x": 104,
+          "y": 1,
+          "width": 34,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Grup %",
+          "x": 138,
+          "y": 1,
+          "width": 21,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Genel %",
+          "x": 159,
+          "y": 1,
+          "width": 21,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$grup]",
+        "header": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]}",
+              "x": 0,
+              "y": 1.5,
+              "width": 180,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        },
+        "footer": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]} toplamı",
+              "x": 0,
+              "y": 1,
+              "width": 78,
+              "height": 6,
+              "italic": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$miktar])}",
+              "x": 78,
+              "y": 1,
+              "width": 26,
+              "height": 6,
+              "italic": true,
+              "align": "Right",
+              "format": "N0"
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 104,
+              "y": 1,
+              "width": 34,
+              "height": 6,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$urun]}",
+          "x": 0,
+          "y": 0,
+          "width": 78,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 78,
+          "y": 0,
+          "width": 26,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 104,
+          "y": 0,
+          "width": 34,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{PercentOfTotal([$tutar]):P1}",
+          "x": 138,
+          "y": 0,
+          "width": 21,
+          "height": 6,
+          "align": "Right",
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{PercentOfTotal([$tutar], 'Report'):P1}",
+          "x": 159,
+          "y": 0,
+          "width": 21,
+          "height": 6,
+          "align": "Right",
+          "color": "#6B7280"
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "reportFooter": {
+      "height": 10,
+      "items": [
+        {
+          "type": "line",
+          "x": 0,
+          "y": 1,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        },
+        {
+          "type": "text",
+          "text": "Genel toplam",
+          "x": 0,
+          "y": 3,
+          "width": 78,
+          "height": 6,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum([$miktar])}",
+          "x": 78,
+          "y": 3,
+          "width": 26,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{Sum([$tutar])}",
+          "x": 104,
+          "y": 3,
+          "width": 34,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,217 @@
+{
+  "name": "EpostaStokUyarisi",
+  "title": "E-posta: stok uyarısı",
+  "category": "E-posta",
+  "description": "Tek iletide kritik stok listesi: ürün, eldeki miktar, asgari düzey ve eksik. Kaynağı asgari altındakilerle süz.",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Ürün adı alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "stockname",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Eldeki miktar alanı",
+      "type": "Number",
+      "hints": [
+        "unitsinstock",
+        "stock",
+        "stok",
+        "onhand",
+        "quantity",
+        "miktar",
+        "bakiye"
+      ]
+    },
+    {
+      "name": "asgari",
+      "caption": "Asgari stok alanı",
+      "type": "Number",
+      "hints": [
+        "reorderlevel",
+        "minimumstock",
+        "minstock",
+        "asgari",
+        "minimum",
+        "kritik",
+        "safetystock"
+      ]
+    }
+  ],
+  "document": {
+    "reportHeader": {
+      "height": 46,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 140,
+          "height": 4,
+          "borderColor": "#B42318",
+          "borderWidth": 0.3,
+          "fill": "#B42318"
+        },
+        {
+          "type": "text",
+          "text": "Stok uyarısı",
+          "x": 0,
+          "y": 12,
+          "width": 140,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#B42318"
+        },
+        {
+          "type": "text",
+          "text": "{Today():d} itibarıyla {Count()} ürün asgari stok düzeyinde ya da altında. Sipariş vermeyi unutma.",
+          "x": 0,
+          "y": 26,
+          "width": 140,
+          "height": 10,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "Ürün",
+          "x": 0,
+          "y": 39,
+          "width": 74,
+          "height": 6,
+          "bold": true,
+          "background": "#F3F6FA",
+          "color": "#6B7280",
+          "fontSize": 8,
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "Eldeki",
+          "x": 74,
+          "y": 39,
+          "width": 22,
+          "height": 6,
+          "bold": true,
+          "background": "#F3F6FA",
+          "color": "#6B7280",
+          "fontSize": 8,
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Asgari",
+          "x": 96,
+          "y": 39,
+          "width": 22,
+          "height": 6,
+          "bold": true,
+          "background": "#F3F6FA",
+          "color": "#6B7280",
+          "fontSize": 8,
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "Eksik",
+          "x": 118,
+          "y": 39,
+          "width": 22,
+          "height": 6,
+          "bold": true,
+          "background": "#F3F6FA",
+          "color": "#6B7280",
+          "fontSize": 8,
+          "align": "Right"
+        }
+      ]
+    },
+    "detail": {
+      "height": 7,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 0,
+          "y": 0.5,
+          "width": 74,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 74,
+          "y": 0.5,
+          "width": 22,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$asgari]}",
+          "x": 96,
+          "y": 0.5,
+          "width": 22,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{Iif([$miktar] < [$asgari], [$asgari] - [$miktar], 0)}",
+          "x": 118,
+          "y": 0.5,
+          "width": 22,
+          "height": 6,
+          "align": "Right",
+          "format": "N0",
+          "bold": true,
+          "color": "#B42318"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 6.9,
+          "width": 140,
+          "height": 0,
+          "color": "#CBD5E1",
+          "thickness": 0.3
+        }
+      ]
+    },
+    "reportFooter": {
+      "height": 14,
+      "items": [
+        {
+          "type": "text",
+          "text": "Bu ileti otomatik gönderilmiştir.",
+          "x": 0,
+          "y": 6,
+          "width": 140,
+          "height": 5,
+          "fontSize": 8,
+          "color": "#6B7280"
+        }
+      ]
+    },
+    "page": {
+      "size": "Custom",
+      "orientation": "Portrait",
+      "width": 160,
+      "height": 297,
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    }
+  }
+}

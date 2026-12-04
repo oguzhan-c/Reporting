@@ -1,0 +1,158 @@
+{
+  "name": "UrunKartlari",
+  "title": "Ürün kartları",
+  "category": "Katalog",
+  "description": "İki sütunlu katalog: her ürün bir kart (ad, kategori, açıklama ve fiyat).",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Ürün adı alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "name",
+        "ad",
+        "title"
+      ]
+    },
+    {
+      "name": "kategori",
+      "caption": "Kategori alanı",
+      "type": "String",
+      "hints": [
+        "categoryname",
+        "category",
+        "kategori",
+        "group"
+      ]
+    },
+    {
+      "name": "aciklama",
+      "caption": "Açıklama alanı",
+      "type": "String",
+      "hints": [
+        "description",
+        "aciklama",
+        "quantityperunit",
+        "detail"
+      ]
+    },
+    {
+      "name": "fiyat",
+      "caption": "Fiyat alanı",
+      "type": "Number",
+      "hints": [
+        "unitprice",
+        "price",
+        "fiyat",
+        "birimfiyat"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 14,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 11.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "detail": {
+      "height": 24,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 86,
+          "height": 22,
+          "borderColor": "#CBD5E1",
+          "borderWidth": 0.3,
+          "fill": "#FFFFFF"
+        },
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 3,
+          "y": 2,
+          "width": 56,
+          "height": 6,
+          "bold": true,
+          "fontSize": 11
+        },
+        {
+          "type": "text",
+          "text": "{[$kategori]}",
+          "x": 3,
+          "y": 8,
+          "width": 56,
+          "height": 5,
+          "color": "#6B7280"
+        },
+        {
+          "type": "text",
+          "text": "{[$aciklama]}",
+          "x": 3,
+          "y": 13,
+          "width": 56,
+          "height": 8,
+          "fontSize": 8
+        },
+        {
+          "type": "text",
+          "text": "{[$fiyat]}",
+          "x": 58,
+          "y": 2,
+          "width": 26,
+          "height": 8,
+          "align": "Right",
+          "bold": true,
+          "fontSize": 13,
+          "color": "#1F4E79",
+          "format": "N2"
+        }
+      ],
+      "columnCount": 2,
+      "columnSpacing": 8,
+      "keepTogether": true
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

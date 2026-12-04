@@ -1,0 +1,445 @@
+{
+  "name": "Yaslandirma",
+  "title": "Alacak yaşlandırma",
+  "category": "Mali",
+  "description": "Açık belgeleri vadeye göre 0-30, 31-60, 61-90 ve 90+ gün dilimlerine dağıtır; cari başına ve genel toplamla (alacak ya da borç yaşlandırma).",
+  "slots": [
+    {
+      "name": "cari",
+      "caption": "Cari / müşteri alanı",
+      "type": "String",
+      "hints": [
+        "customername",
+        "customer",
+        "musteri",
+        "cari",
+        "supplier",
+        "tedarikci",
+        "company",
+        "firma",
+        "account",
+        "hesap"
+      ]
+    },
+    {
+      "name": "belgeNo",
+      "caption": "Belge numarası alanı",
+      "hints": [
+        "invoiceno",
+        "faturano",
+        "belgeno",
+        "documentno",
+        "orderid",
+        "number",
+        "no"
+      ]
+    },
+    {
+      "name": "vade",
+      "caption": "Vade tarihi alanı",
+      "type": "Date",
+      "hints": [
+        "duedate",
+        "vade",
+        "vadetarihi",
+        "requireddate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Açık tutar alanı",
+      "type": "Number",
+      "hints": [
+        "openamount",
+        "remaining",
+        "kalan",
+        "balance",
+        "bakiye",
+        "amount",
+        "tutar",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 19,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        },
+        {
+          "type": "text",
+          "text": "Yaşlandırma tarihi: {Today():d}  |  Gün sayısı vade tarihinden bugüne hesaplanır.",
+          "x": 0,
+          "y": 10,
+          "width": 180,
+          "height": 5,
+          "color": "#6B7280",
+          "fontSize": 8
+        },
+        {
+          "type": "line",
+          "x": 0,
+          "y": 16.5,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$belgeNo.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 30,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$vade.caption]",
+          "x": 30,
+          "y": 1,
+          "width": 22,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "Gün",
+          "x": 52,
+          "y": 1,
+          "width": 16,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "0-30 gün",
+          "x": 68,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "31-60 gün",
+          "x": 96,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "61-90 gün",
+          "x": 124,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        },
+        {
+          "type": "text",
+          "text": "90+ gün",
+          "x": 152,
+          "y": 1,
+          "width": 28,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$cari]",
+        "header": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$cari]}",
+              "x": 0,
+              "y": 1.5,
+              "width": 180,
+              "height": 7,
+              "bold": true,
+              "fontSize": 11,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        },
+        "footer": {
+          "height": 10,
+          "items": [
+            {
+              "type": "line",
+              "x": 0,
+              "y": 0.5,
+              "width": 180,
+              "height": 0,
+              "color": "#1F4E79",
+              "thickness": 0.4
+            },
+            {
+              "type": "text",
+              "text": "Toplam: {Sum([$tutar]):N2}",
+              "x": 0,
+              "y": 2,
+              "width": 68,
+              "height": 6,
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum(Iif(DateDiffDay([$vade], Today()) <= 30, [$tutar], 0))}",
+              "x": 68,
+              "y": 2,
+              "width": 28,
+              "height": 6,
+              "align": "Right",
+              "format": "N2",
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 30 And DateDiffDay([$vade], Today()) <= 60, [$tutar], 0))}",
+              "x": 96,
+              "y": 2,
+              "width": 28,
+              "height": 6,
+              "align": "Right",
+              "format": "N2",
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 60 And DateDiffDay([$vade], Today()) <= 90, [$tutar], 0))}",
+              "x": 124,
+              "y": 2,
+              "width": 28,
+              "height": 6,
+              "align": "Right",
+              "format": "N2",
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 90, [$tutar], 0))}",
+              "x": 152,
+              "y": 2,
+              "width": 28,
+              "height": 6,
+              "align": "Right",
+              "format": "N2",
+              "bold": true
+            }
+          ]
+        }
+      }
+    ],
+    "styles": {
+      "zebra": {
+        "background": "#F3F6FA"
+      }
+    },
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$belgeNo]}",
+          "x": 0,
+          "y": 0,
+          "width": 30,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$vade]}",
+          "x": 30,
+          "y": 0,
+          "width": 22,
+          "height": 6,
+          "format": "d"
+        },
+        {
+          "type": "text",
+          "text": "{DateDiffDay([$vade], Today())}",
+          "x": 52,
+          "y": 0,
+          "width": 16,
+          "height": 6,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{Iif(DateDiffDay([$vade], Today()) <= 30, [$tutar], 0)}",
+          "x": 68,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{Iif(DateDiffDay([$vade], Today()) > 30 And DateDiffDay([$vade], Today()) <= 60, [$tutar], 0)}",
+          "x": 96,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{Iif(DateDiffDay([$vade], Today()) > 60 And DateDiffDay([$vade], Today()) <= 90, [$tutar], 0)}",
+          "x": 124,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        },
+        {
+          "type": "text",
+          "text": "{Iif(DateDiffDay([$vade], Today()) > 90, [$tutar], 0)}",
+          "x": 152,
+          "y": 0,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ],
+      "evenStyle": "zebra"
+    },
+    "reportFooter": {
+      "height": 11,
+      "items": [
+        {
+          "type": "line",
+          "x": 0,
+          "y": 1,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.8
+        },
+        {
+          "type": "text",
+          "text": "Genel toplam: {Sum([$tutar]):N2}",
+          "x": 0,
+          "y": 3,
+          "width": 68,
+          "height": 6,
+          "bold": true,
+          "fontSize": 10
+        },
+        {
+          "type": "text",
+          "text": "{Sum(Iif(DateDiffDay([$vade], Today()) <= 30, [$tutar], 0))}",
+          "x": 68,
+          "y": 3,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2",
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 30 And DateDiffDay([$vade], Today()) <= 60, [$tutar], 0))}",
+          "x": 96,
+          "y": 3,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2",
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 60 And DateDiffDay([$vade], Today()) <= 90, [$tutar], 0))}",
+          "x": 124,
+          "y": 3,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2",
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum(Iif(DateDiffDay([$vade], Today()) > 90, [$tutar], 0))}",
+          "x": 152,
+          "y": 3,
+          "width": 28,
+          "height": 6,
+          "align": "Right",
+          "format": "N2",
+          "bold": true
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}

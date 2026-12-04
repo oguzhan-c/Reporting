@@ -1,0 +1,104 @@
+{
+  "name": "FiyatEtiketi",
+  "title": "Fiyat etiketi",
+  "category": "Etiket",
+  "description": "Üç sütunlu raf etiketi: ürün adı, barkod ve fiyat (A4 etiket kâğıdına yazdırılır).",
+  "slots": [
+    {
+      "name": "ad",
+      "caption": "Ürün adı alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "kod",
+      "caption": "Barkod / stok kodu alanı",
+      "description": "Barkoda çevrilecek değer.",
+      "hints": [
+        "barcode",
+        "barkod",
+        "sku",
+        "code",
+        "kod",
+        "productid",
+        "id"
+      ]
+    },
+    {
+      "name": "fiyat",
+      "caption": "Fiyat alanı",
+      "type": "Number",
+      "hints": [
+        "unitprice",
+        "price",
+        "fiyat",
+        "birimfiyat"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait",
+      "marginLeft": 10,
+      "marginRight": 10,
+      "marginTop": 10,
+      "marginBottom": 10
+    },
+    "detail": {
+      "height": 34,
+      "items": [
+        {
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 60,
+          "height": 32,
+          "borderColor": "#CBD5E1",
+          "borderWidth": 0.3
+        },
+        {
+          "type": "text",
+          "text": "{[$ad]}",
+          "x": 2,
+          "y": 2,
+          "width": 56,
+          "height": 6,
+          "bold": true,
+          "fontSize": 9
+        },
+        {
+          "type": "barcode",
+          "symbology": "Code128",
+          "text": "{[$kod]}",
+          "x": 2,
+          "y": 9,
+          "width": 56,
+          "height": 12,
+          "fontSize": 7
+        },
+        {
+          "type": "text",
+          "text": "{[$fiyat]}",
+          "x": 2,
+          "y": 22,
+          "width": 56,
+          "height": 8,
+          "align": "Right",
+          "bold": true,
+          "fontSize": 16,
+          "format": "N2"
+        }
+      ],
+      "columnCount": 3,
+      "columnSpacing": 4,
+      "keepTogether": true
+    }
+  }
+}

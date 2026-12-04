@@ -1,0 +1,269 @@
+{
+  "name": "Bilanco",
+  "title": "Bilanço / mizan",
+  "category": "Mali",
+  "description": "İki düzeyli toplamlı tablo: tür (ör. aktif / pasif), alt grup ve hesaplar; her düzeyde ara toplam ve genel toplam.",
+  "slots": [
+    {
+      "name": "tur",
+      "caption": "Ana grup alanı",
+      "description": "Ör. Aktif / Pasif.",
+      "type": "String",
+      "hints": [
+        "type",
+        "tur",
+        "class",
+        "sinif",
+        "kind"
+      ]
+    },
+    {
+      "name": "grup",
+      "caption": "Alt grup alanı",
+      "type": "String",
+      "hints": [
+        "group",
+        "grup",
+        "category",
+        "kategori",
+        "accountgroup"
+      ]
+    },
+    {
+      "name": "hesap",
+      "caption": "Hesap alanı",
+      "type": "String",
+      "hints": [
+        "account",
+        "hesap",
+        "name",
+        "ad",
+        "description",
+        "aciklama"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Tutar alanı",
+      "type": "Number",
+      "hints": [
+        "amount",
+        "tutar",
+        "balance",
+        "bakiye",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "A4",
+      "orientation": "Portrait"
+    },
+    "reportHeader": {
+      "height": 14,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$$title]",
+          "x": 0,
+          "y": 0,
+          "width": 180,
+          "height": 10,
+          "fontSize": 18,
+          "bold": true,
+          "color": "#1F4E79"
+        }
+      ]
+    },
+    "pageHeader": {
+      "height": 8,
+      "items": [
+        {
+          "type": "text",
+          "text": "[$hesap.caption]",
+          "x": 0,
+          "y": 1,
+          "width": 130,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Left"
+        },
+        {
+          "type": "text",
+          "text": "[$tutar.caption]",
+          "x": 130,
+          "y": 1,
+          "width": 50,
+          "height": 6,
+          "bold": true,
+          "background": "#1F4E79",
+          "color": "#FFFFFF",
+          "align": "Right"
+        }
+      ]
+    },
+    "groups": [
+      {
+        "expression": "[$tur]",
+        "header": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$tur]}",
+              "x": 0,
+              "y": 1,
+              "width": 180,
+              "height": 7,
+              "bold": true,
+              "fontSize": 12,
+              "color": "#1F4E79",
+              "background": "#E8EFF8"
+            }
+          ]
+        },
+        "footer": {
+          "height": 9,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$tur]} toplamı",
+              "x": 0,
+              "y": 1,
+              "width": 130,
+              "height": 7,
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 130,
+              "y": 1,
+              "width": 50,
+              "height": 7,
+              "bold": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      },
+      {
+        "expression": "[$grup]",
+        "header": {
+          "height": 7,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]}",
+              "x": 4,
+              "y": 0.5,
+              "width": 176,
+              "height": 6,
+              "bold": true
+            }
+          ]
+        },
+        "footer": {
+          "height": 7,
+          "items": [
+            {
+              "type": "text",
+              "text": "{[$grup]} ara toplam",
+              "x": 4,
+              "y": 0.5,
+              "width": 126,
+              "height": 6,
+              "italic": true
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 130,
+              "y": 0.5,
+              "width": 50,
+              "height": 6,
+              "italic": true,
+              "align": "Right",
+              "format": "N2"
+            }
+          ]
+        }
+      }
+    ],
+    "detail": {
+      "height": 6,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$hesap]}",
+          "x": 8,
+          "y": 0,
+          "width": 122,
+          "height": 6
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    },
+    "reportFooter": {
+      "height": 10,
+      "items": [
+        {
+          "type": "line",
+          "x": 0,
+          "y": 1,
+          "width": 180,
+          "height": 0,
+          "color": "#1F4E79",
+          "thickness": 0.6
+        },
+        {
+          "type": "text",
+          "text": "Genel toplam",
+          "x": 0,
+          "y": 3,
+          "width": 130,
+          "height": 6,
+          "bold": true
+        },
+        {
+          "type": "text",
+          "text": "{Sum([$tutar])}",
+          "x": 130,
+          "y": 3,
+          "width": 50,
+          "height": 6,
+          "bold": true,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    },
+    "pageFooter": {
+      "height": 6,
+      "items": [
+        {
+          "type": "pageinfo",
+          "x": 130,
+          "y": 0,
+          "width": 50,
+          "height": 6,
+          "kind": "NumberOfTotal",
+          "align": "Right"
+        }
+      ]
+    }
+  }
+}
