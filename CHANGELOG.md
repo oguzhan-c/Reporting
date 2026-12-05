@@ -14,6 +14,40 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 
 ## [Unreleased]
 
+### Değişti
+
+- İlk sayfada rapor başlığı artık sayfa başlığının üstünde basılır (önce başlık, sonra sütun başlıkları; DevExpress'teki sıra).
+
+### Eklendi
+- Web tasarımcı: koşullu biçimlendirme kuralları ve stiller, veri kaynağı / parametre / filtre pencereleri, tablo / grafik / matris
+  düzenleyicileri, çoklu seçim (Shift + tık, lastik bant, Cmd + A) ve *Arrange* menüsü (hizala, aynı boyut, dağıt), araç çubuğunda
+  kağıt ve yön seçimi (hazır özel ölçülerle), katlanır yan paneller.
+- Web okuyucu: **Schedule…** penceresi (zamanlanmış e-posta gönderimi; `/subscriptions` uçları).
+- `POST /documents/{name}/pages`, `/pages/stream` ve `/export` isteklerinde `definition`: tasarımcının kaydedilmemiş tanımı saklı
+  rapor yerine basılır (tasarım yetkisi ister). Web tasarımcı önizleme ve dışa aktarmada bunu kullanır.
+
+- Hazır şablonlar (9 yeni, toplam 26): stok: `StokHareket` (yürüyen bakiyeli stok defteri), `StokDurum` (stok değeri), `KritikStok`,
+  `SayimListesi`; mali: `Yaslandirma` (0-30 / 31-60 / 61-90 / 90+ gün); satış: `SatisAnalizi` (pay yüzdeli); e-posta:
+  `EpostaSiparisOnayi`, `EpostaStokUyarisi`, `EpostaOdemeHatirlatma`.
+- Web tasarımcı (`clients/reporting-designer`): **Preview** sekmesi (çıktıyı tasarımcının içinde gösterir), rapor sihirbazında
+  **şablon galerisi** (yuvalar alanlara otomatik eşlenir; `templates.js`, yoksa `/templates` uçları) ve **ifade düzenleyici**
+  (alan / fonksiyon listesi, Tab ile tamamlama, hızlı denetim; özellik panelindeki *ƒ* düğmesi ya da metne çift tıklama).
+  İstemciye `sources`, `source`, `functions`, `templates`, `applyTemplate` eklendi.
+- Rapor şablonları (DevExpress'teki Report Gallery'nin karşılığı): düzen veri kaynağından bağımsız tanımlanır, alanlar yerine
+  adlı **yuvalar** (`[$tutar]`, başlık için `[$tutar.caption]`, rapor başlığı için `[$$title]`) kullanır. Şablon bir veri
+  kaynağına uygulanınca yuvalar alanlara eşlenir ve normal bir rapor üretilir (`ReportTemplateApplier.Suggest` / `Apply`).
+  Otomatik eşleme alan adı ve başlık ipuçlarından yapılır; eşlenemeyen yuvalar kullanıcıdan istenir.
+- Kitaplıkla gelen şablonlar (17): liste ve belge: `Liste`, `GrupluListe`, `Belge` (ana-detay), `Fatura` (belge başına sayfa),
+  `KayitKarti`, `Mektup` (posta birleştirme); katalog: `UrunKartlari`, `Menu`; etiket: `FiyatEtiketi` (barkodlu), `Rozet`
+  (QR'li kartvizit); mali: `Bilanco`, `Ekstre`; e-posta (dar sayfa, HTML'e dışa aktarılıp ileti gövdesi yapılır):
+  `EpostaBildirim`, `EpostaHosgeldin`, `EpostaSifreSifirlama`, `EpostaFatura`, `EpostaDuyuru`. `tools/gen_templates.py` ile üretilir. Assembly'lere gömülü `*.cfxtemplate` dosyaları
+  `AddDocuments` / `AddTemplates` ile yüklenir; kullanıcı şablonları `IReportTemplateStore` ile saklanır
+  (`AddInMemoryTemplateStore`, EF Core: `UseEntityFrameworkStore` yeni `ReportTemplates` tablosunu kullanır, **migration gerekir**).
+- React: `TemplateWizard` (şablon galerisi → alan eşleme → ad) ve istemcide `templates`, `template`, `suggestTemplate`,
+  `applyTemplate`, `saveDocument`; metinler `turkishTemplateLabels` / `englishTemplateLabels`.
+- Uçlar: `GET /templates`, `GET /templates/{ad}`, `POST /templates/{ad}/suggest`, `POST /templates/{ad}/apply`
+  (rapor tanımını döndürür, kaydetmez), `PUT` ve `DELETE /templates/{ad}` (tasarım yetkisi).
+
 ## [0.7.0] - 2026-11-30
 
 İlk sürüm bu repodan; kod 0.6.0 ile aynı, yalnızca yeri ve paket bilgileri değişti. CanFx (Core) 0.6.0 ile.

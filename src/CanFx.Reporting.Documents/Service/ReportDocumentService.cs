@@ -453,6 +453,7 @@ public static class ReportDocumentServiceCollectionExtensions
         ReportDocumentLibrary library = Library(builder.Services);
         foreach (Assembly assembly in assemblies)
             library.AddEmbedded(assembly);
+        builder.AddTemplates(assemblies); // hazır şablonlar ve assembly'lerdeki .cfxtemplate dosyaları
         return builder;
     }
 

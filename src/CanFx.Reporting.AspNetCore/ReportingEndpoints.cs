@@ -239,6 +239,7 @@ public static partial class ReportingEndpoints
 
         MapSaved(group.MapGroup("/saved"), options);
         MapDocuments(group.MapGroup("/documents"), options);
+        MapTemplates(group.MapGroup("/templates"), options);
         MapJobs(group, options);
         MapDashboards(group.MapGroup("/dashboards"), options);
         MapFonts(group.MapGroup("/fonts"), options);

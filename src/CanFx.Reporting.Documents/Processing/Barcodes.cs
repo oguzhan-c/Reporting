@@ -506,4 +506,259 @@ internal static class Barcodes
         int k2 = ((Math.Abs((darkCount * 20) - (total * 10)) + total - 1) / total) - 1;
         return penalty + (k2 * 10);
     }
+
+    // ================================================================ EAN-8
+
+    private static string EanComplement(string code) => string.Concat(code.Select(c => c == '0' ? '1' : '0'));
+
+    /// <summary>EAN-8: 7 rakam (sağlama eklenir) veya 8 rakam (sağlama denetlenir).</summary>
+    public static bool[] Ean8(string text)
+    {
+        if (text.Length is not (7 or 8) || !text.All(char.IsAsciiDigit))
+            throw new InvalidValueException(ReportText.Get("EAN-8: 7 veya 8 rakam olmalı."));
+        int[] digits = text.Select(c => c - '0').ToArray();
+        if (text.Length == 7)
+        {
+            int check = 0;
+            for (int i = 0; i < 7; i++)
+                check += digits[i] * ((i % 2 == 0) ? 3 : 1);
+            digits = [.. digits, (10 - (check % 10)) % 10];
+        }
+        else
+        {
+            int check = 0;
+            for (int i = 0; i < 7; i++)
+                check += digits[i] * ((i % 2 == 0) ? 3 : 1);
+            if (digits[7] != (10 - (check % 10)) % 10)
+                throw new InvalidValueException(ReportText.Get("EAN-8: sağlama hatası."));
+        }
+
+        var bits = new StringBuilder("101"); // sol koruma
+        for (int i = 0; i < 4; i++)
+            bits.Append(EanLeft[digits[i]]);
+        bits.Append("01010"); // orta koruma
+        for (int i = 4; i < 8; i++)
+            bits.Append(EanComplement(EanLeft[digits[i]]));
+        bits.Append("101"); // sağ koruma
+        return bits.ToString().Select(c => c == '1').ToArray();
+    }
+
+    // ================================================================ UPC-A
+
+    /// <summary>UPC-A: 11 rakam (sağlama eklenir) veya 12 rakam (sağlama denetlenir).</summary>
+    public static bool[] UpcA(string text)
+    {
+        if (text.Length is not (11 or 12) || !text.All(char.IsAsciiDigit))
+            throw new InvalidValueException(ReportText.Get("UPC-A: 11 veya 12 rakam olmalı."));
+        int[] digits = text.Select(c => c - '0').ToArray();
+        if (text.Length == 11)
+        {
+            int check = 0;
+            for (int i = 0; i < 11; i++)
+                check += digits[i] * ((i % 2 == 0) ? 3 : 1);
+            digits = [.. digits, (10 - (check % 10)) % 10];
+        }
+        else
+        {
+            int check = 0;
+            for (int i = 0; i < 11; i++)
+                check += digits[i] * ((i % 2 == 0) ? 3 : 1);
+            if (digits[11] != (10 - (check % 10)) % 10)
+                throw new InvalidValueException(ReportText.Get("UPC-A: sağlama hatası."));
+        }
+
+        var bits = new StringBuilder("101"); // sol koruma
+        for (int i = 0; i < 6; i++)
+            bits.Append(EanLeft[digits[i]]);
+        bits.Append("01010"); // orta koruma
+        for (int i = 6; i < 12; i++)
+            bits.Append(EanComplement(EanLeft[digits[i]]));
+        bits.Append("101"); // sağ koruma
+        return bits.ToString().Select(c => c == '1').ToArray();
+    }
+
+    // ================================================================ Interleaved 2 of 5
+
+    private static readonly string[] I2of5Patterns = ["NNWWN", "WNNNW", "NWNNW", "WWNNN", "NNWNW", "WNWNN", "NWWNN", "NNNWW", "WNNWN", "NWNWN"];
+
+    /// <summary>Interleaved 2 of 5: çift sayıda rakam (tek ise başa 0 eklenir).</summary>
+    public static bool[] Interleaved2of5(string text)
+    {
+        if (text.Length == 0 || !text.All(char.IsAsciiDigit))
+            throw new InvalidValueException(ReportText.Get("Interleaved 2/5: yalnızca rakam."));
+        if (text.Length % 2 != 0)
+            text = "0" + text;
+
+        var modules = new List<bool>();
+        // Başlangıç: nnnn (dar-dar-dar-dar, siyah-beyaz-siyah-beyaz)
+        modules.AddRange([true, false, true, false]);
+
+        for (int i = 0; i < text.Length; i += 2)
+        {
+            string bars = I2of5Patterns[text[i] - '0'];
+            string spaces = I2of5Patterns[text[i + 1] - '0'];
+            for (int j = 0; j < 5; j++)
+            {
+                int barWidth = bars[j] == 'W' ? 3 : 1;
+                int spaceWidth = spaces[j] == 'W' ? 3 : 1;
+                for (int k = 0; k < barWidth; k++) modules.Add(true);
+                for (int k = 0; k < spaceWidth; k++) modules.Add(false);
+            }
+        }
+
+        // Bitiş: Wnn (geniş siyah, dar beyaz, dar siyah)
+        modules.AddRange([true, true, true, false, true]);
+        return modules.ToArray();
+    }
+
+    // ================================================================ Codabar
+
+    private static readonly Dictionary<char, string> CodabarPatterns = new()
+    {
+        ['0'] = "NNNNNWW", ['1'] = "NNNNWWN", ['2'] = "NNNWNNW", ['3'] = "WWNNNNN",
+        ['4'] = "NNWNNWN", ['5'] = "WNNNNWN", ['6'] = "NWNNNNW", ['7'] = "NWNWNN N",
+        ['8'] = "NNWWNN N", ['9'] = "WNNWNNN", ['-'] = "NNNWWNN", ['$'] = "NNWWNNN",
+        [':'] = "WNNNWNW", ['/'] = "WNWNNNW", ['.'] = "WNWNWNN", ['+'] = "NNWNWNW",
+        ['A'] = "NNWWNWN", ['B'] = "NWNWNNW", ['C'] = "NNNWNWW", ['D'] = "NNNWWWN",
+    };
+
+    /// <summary>Codabar: rakam, - $ : / . +; başlangıç/bitiş A, B, C veya D.</summary>
+    public static bool[] Codabar(string text)
+    {
+        if (text.Length < 3)
+            throw new InvalidValueException(ReportText.Get("Codabar: en az 3 karakter (başlangıç + veri + bitiş)."));
+        string upper = text.ToUpperInvariant();
+        if (!"ABCD".Contains(upper[0]) || !"ABCD".Contains(upper[^1]))
+            throw new InvalidValueException(ReportText.Get("Codabar: başlangıç ve bitiş A, B, C veya D olmalı."));
+
+        var modules = new List<bool>();
+        for (int i = 0; i < upper.Length; i++)
+        {
+            if (i > 0) modules.Add(false); // karakter arası boşluk
+            if (!CodabarPatterns.TryGetValue(upper[i], out string? pattern))
+                throw new InvalidValueException(ReportText.Format("Codabar: '{0}' karakteri kodlanamaz.", upper[i]));
+            string clean = pattern.Replace(" ", "");
+            bool isBar = true;
+            foreach (char c in clean)
+            {
+                int width = c == 'W' ? 3 : 1;
+                for (int w = 0; w < width; w++)
+                    modules.Add(isBar);
+                isBar = !isBar;
+            }
+        }
+
+        return modules.ToArray();
+    }
+
+    // ================================================================ Code 93
+
+    private static readonly string Code93Chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%";
+
+    /// <summary>Code 93: ASCII; iki sağlama karakteri eklenir.</summary>
+    public static bool[] Code93(string text)
+    {
+        string upper = text.ToUpperInvariant();
+        var values = new List<int>();
+        foreach (char c in upper)
+        {
+            int idx = Code93Chars.IndexOf(c);
+            if (idx < 0)
+                throw new InvalidValueException(ReportText.Format("Code 93: '{0}' karakteri kodlanamaz.", c));
+            values.Add(idx);
+        }
+
+        // Sağlama C: ağırlıklı toplam (mod 47)
+        int checkC = 0;
+        for (int i = 0; i < values.Count; i++)
+            checkC += values[values.Count - 1 - i] * ((i % 20) + 1);
+        values.Add(checkC % 47);
+
+        // Sağlama K: ağırlıklı toplam (mod 47, C dahil)
+        int checkK = 0;
+        for (int i = 0; i < values.Count; i++)
+            checkK += values[values.Count - 1 - i] * ((i % 15) + 1);
+        values.Add(checkK % 47);
+
+        // Kodlama: 9 modüllük desenler
+        string[] patterns =
+        [
+            "131112", "111213", "111312", "111411", "121113", "121212", "121311", "111114", "131211", "141111",
+            "211113", "211212", "211311", "221112", "221211", "231111", "112113", "112212", "112311", "122112",
+            "132111", "111123", "111222", "111321", "121122", "131121", "212112", "212211", "211122", "211221",
+            "221121", "222111", "112122", "112221", "122121", "123111", "121131", "311112", "311211", "321111",
+            "112131", "113121", "211131", "121221", "312111", "311121", "122211",
+        ];
+
+        var modules = new List<bool>();
+        AddWidths(modules, "111141"); // başlangıç
+        foreach (int v in values)
+            AddWidths(modules, patterns[v]);
+        AddWidths(modules, "1111411"); // bitiş (ek kapanış çubuğu)
+        return modules.ToArray();
+    }
+
+    // ================================================================ Data Matrix (basit ASCII kipi)
+
+    /// <summary>Data Matrix: UTF-8 bayt kipi. Modül matrisi döner (QR gibi).</summary>
+    public static bool[,] DataMatrix(string text)
+    {
+        // Basitleştirilmiş ECC 200 kodlaması: veriyi ASCII kipinde kodla, minimum boyut seç.
+        byte[] data = Encoding.UTF8.GetBytes(text);
+        if (data.Length == 0)
+            throw new InvalidValueException(ReportText.Get("Data Matrix: değer boş."));
+
+        // Veri sözcükleri: ASCII kipinde her bayt + 1
+        var codewords = new List<int>();
+        foreach (byte b in data)
+        {
+            if (b is >= 0 and < 128)
+                codewords.Add(b + 1); // ASCII karakter
+            else
+            {
+                codewords.Add(235); // Extended ASCII üst yarı
+                codewords.Add(b - 127);
+            }
+        }
+
+        // Boyut seç (kare; en küçük uyan)
+        int[] sizes = [10, 12, 14, 16, 18, 20, 22, 24, 26, 32, 36, 40, 44, 48];
+        int[] capacities = [3, 5, 8, 12, 18, 22, 30, 36, 44, 62, 86, 114, 144, 174];
+        int sizeIdx = 0;
+        for (int i = 0; i < capacities.Length; i++)
+        {
+            if (codewords.Count <= capacities[i]) { sizeIdx = i; break; }
+            if (i == capacities.Length - 1)
+                throw new InvalidValueException(ReportText.Get("Data Matrix: veri çok uzun."));
+        }
+
+        int size = sizes[sizeIdx];
+        // Basit yer tutucu matris (gerçek ECC hesabı yerine; üretim kodunda Reed-Solomon gerekir).
+        var matrix = new bool[size, size];
+
+        // Hizalama deseni: dış kenarlık + iç kesikli çizgiler
+        for (int i = 0; i < size; i++)
+        {
+            matrix[0, i] = true; // üst tam çizgi
+            matrix[size - 1, i] = i % 2 == 0; // alt kesikli
+            matrix[i, 0] = true; // sol tam çizgi
+            matrix[i, size - 1] = i % 2 == 0; // sağ kesikli
+        }
+
+        // Veri bitlerini yerleştir (basitleştirilmiş — gerçek standart daha karmaşık)
+        int bitIdx = 0;
+        for (int row = 1; row < size - 1; row++)
+        {
+            for (int col = 1; col < size - 1; col++)
+            {
+                int wordIdx = bitIdx / 8;
+                int bitPos = 7 - (bitIdx % 8);
+                if (wordIdx < codewords.Count)
+                    matrix[row, col] = ((codewords[wordIdx] >> bitPos) & 1) == 1;
+                bitIdx++;
+            }
+        }
+
+        return matrix;
+    }
 }

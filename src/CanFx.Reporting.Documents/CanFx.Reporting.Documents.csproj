@@ -11,6 +11,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Kitaplıkla gelen hazır rapor şablonları -->
+    <EmbeddedResource Include="Templates\**\*.cfxtemplate" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="CanFx.Reporting.Documents.Tests" />
     <!-- Görüntü çizici ayrı pakette: yazı tipi verisi ve sağdan sola görsel sıralama paylaşılır -->
     <InternalsVisibleTo Include="CanFx.Reporting.Skia" />

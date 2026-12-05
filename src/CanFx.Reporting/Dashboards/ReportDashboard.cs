@@ -15,6 +15,36 @@ public enum ReportWidgetKind
     Chart,
 
     Table,
+
+    /// <summary>Gösterge (hız göstergesi, dairesel).</summary>
+    Gauge,
+
+    /// <summary>Pivot tablo.</summary>
+    Pivot,
+
+    /// <summary>Harita.</summary>
+    Map,
+
+    /// <summary>Statik resim.</summary>
+    Image,
+
+    /// <summary>Metin kutusu (HTML).</summary>
+    Text,
+
+    /// <summary>Filtre göstergesi (MasterFilter): diğer göstergeleri filtreler.</summary>
+    Filter,
+
+    /// <summary>Ağaç haritası.</summary>
+    Treemap,
+
+    /// <summary>Huni grafiği.</summary>
+    Funnel,
+
+    /// <summary>Aralık filtresi (tarih / sayı).</summary>
+    RangeFilter,
+
+    /// <summary>KPI kartı (başlık, değer, trend).</summary>
+    Card,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<ReportWidgetChart>))]
@@ -23,6 +53,15 @@ public enum ReportWidgetChart
     Bar,
     Line,
     Pie,
+    Area,
+    Scatter,
+    Bubble,
+    Funnel,
+    Radar,
+    Doughnut,
+    Stacked,
+    FullStacked,
+    Waterfall,
 }
 
 /// <summary>Panelde bir gösterge: bir rapor tanımı ve nasıl gösterileceği.</summary>
@@ -47,6 +86,24 @@ public sealed record ReportDashboardWidget
 
     /// <summary>Izgarada yükseklik (satır sayısı).</summary>
     public int Height { get; init; } = 1;
+
+    /// <summary>Gösterge filtre kaynağı mı: tıklanan değer diğer göstergelere filtre olarak verilir.</summary>
+    public bool MasterFilter { get; init; }
+
+    /// <summary>MasterFilter hedefleri: boşsa paneldeki tüm göstergeler; doluysa yalnızca bunlar.</summary>
+    public List<string> FilterTargets { get; init; } = [];
+
+    /// <summary>Ayrıntı raporu: tıklandığında açılacak raporun adı (<c>report:Ad</c> biçiminde).</summary>
+    public string? DrillDownTarget { get; init; }
+
+    /// <summary>Otomatik yenileme aralığı (saniye; 0 = kapalı).</summary>
+    public int AutoRefreshSeconds { get; init; }
+
+    /// <summary>Göstergenin sekme grubu: aynı gruptaki göstergeler sekmeli gösterilir.</summary>
+    public string? TabGroup { get; init; }
+
+    /// <summary>Konum ve boyut (ızgara koordinatları).</summary>
+    public WidgetPosition? Position { get; init; }
 }
 
 /// <summary>

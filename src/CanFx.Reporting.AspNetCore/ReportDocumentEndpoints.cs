@@ -46,6 +46,12 @@ public sealed record ReportDocumentRunRequest
 
     /// <summary>Basılacak dil (<c>en-US</c>); boşsa raporun dili.</summary>
     public string? Culture { get; init; }
+
+    /// <summary>
+    /// Tasarımcının kaydedilmemiş tanımı (<c>.cfxreport</c> metni): verilirse saklı rapor yerine bu basılır (önizleme);
+    /// tasarım yetkisi ister.
+    /// </summary>
+    public string? Definition { get; init; }
 }
 
 /// <summary>Belge raporunu dışa aktarma.</summary>
@@ -56,6 +62,9 @@ public sealed record ReportDocumentExportRequest
     public string? Culture { get; init; }
 
     public ReportDocumentFormat Format { get; init; } = ReportDocumentFormat.Pdf;
+
+    /// <summary>Tasarımcının kaydedilmemiş tanımı; bkz. <see cref="ReportDocumentRunRequest.Definition"/>.</summary>
+    public string? Definition { get; init; }
 
     /// <summary>
     /// Bu aktarmanın seçenekleri (sayfa aralığı, PDF parolası / izinleri, CSV ayırıcısı…): raporun seçeneklerinin üstüne
@@ -139,7 +148,7 @@ public static partial class ReportingEndpoints
         documents.MapPost("/{name}/pages", async (string name, ReportDocumentRunRequest? request, HttpContext http) =>
         {
             var scope = new Scope(http, options);
-            (PrintedDocument? printed, _, IResult? error) = await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture).ConfigureAwait(false);
+            (PrintedDocument? printed, _, IResult? error) = await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture, definition: request?.Definition).ConfigureAwait(false);
             return error ?? TypedResults.Ok(printed);
         });
 
@@ -151,7 +160,7 @@ public static partial class ReportingEndpoints
             var channel = Channel.CreateUnbounded<ReportRenderProgress>(new UnboundedChannelOptions { SingleReader = true });
             var progress = new ChannelProgress(channel.Writer, TimeSpan.FromMilliseconds(200));
             Task<(PrintedDocument? Printed, IReportDocumentService? Service, IResult? Error)> render = Task.Run(
-                () => RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture, progress), http.RequestAborted);
+                () => RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture, progress, request?.Definition), http.RequestAborted);
             _ = render.ContinueWith(_ => channel.Writer.TryComplete(), TaskScheduler.Default);
 
             JsonSerializerOptions json = http.RequestServices.GetService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()?.Value.SerializerOptions
@@ -200,7 +209,7 @@ public static partial class ReportingEndpoints
             if (ReportDocumentExporter.IsImage(format) && images is null)
                 return NotFound(ReportText.Get("Görüntü dışa aktarma kayıtlı değil (AddSkiaImageExport)."));
             (PrintedDocument? printed, IReportDocumentService? service, IResult? error) =
-                await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture).ConfigureAwait(false);
+                await RenderDocumentAsync(scope, http, name, request?.Parameters, request?.Culture, definition: request?.Definition).ConfigureAwait(false);
             if (error is not null)
                 return error;
 
@@ -402,11 +411,40 @@ public static partial class ReportingEndpoints
     }
 
     private static async Task<(PrintedDocument? Printed, IReportDocumentService? Service, IResult? Error)> RenderDocumentAsync(
-        Scope scope, HttpContext http, string name, Dictionary<string, JsonElement>? parameters, string? culture, IProgress<ReportRenderProgress>? progress = null)
+        Scope scope, HttpContext http, string name, Dictionary<string, JsonElement>? parameters, string? culture, IProgress<ReportRenderProgress>? progress = null,
+        string? definition = null)
     {
-        (ReportDocument? document, IReportDocumentService? service, IResult? error) = await FindDocumentAsync(scope, http, name).ConfigureAwait(false);
-        if (error is not null)
-            return (null, null, error);
+        ReportDocument? document;
+        IReportDocumentService? service;
+        if (string.IsNullOrWhiteSpace(definition))
+        {
+            (document, service, IResult? error) = await FindDocumentAsync(scope, http, name).ConfigureAwait(false);
+            if (error is not null)
+                return (null, null, error);
+        }
+        else
+        {
+            // Tasarımcının kaydedilmemiş tanımı: saklı rapor aranmaz; tasarım yetkisi ve veri kaynağına erişim denetlenir.
+            if (!scope.Access.CanDesign)
+                return (null, null, Forbidden(ReportText.Get("Rapor tasarlama yetkin yok.")));
+            service = DocumentService(http);
+            if (service is null)
+                return (null, null, NotFound(ReportText.Get("Rapor bulunamadı.")));
+            try
+            {
+                document = ReportDocumentJson.Deserialize(definition);
+                if (string.IsNullOrWhiteSpace(document.Name))
+                    document.Name = name;
+                ReportDocument effective = await service.InheritAsync(document, Context(scope), http.RequestAborted).ConfigureAwait(false);
+                if (Source(scope, effective.DataSource, out _) is { } sourceError)
+                    return (null, null, sourceError);
+            }
+            catch (ReportDefinitionException e)
+            {
+                return (null, null, Invalid(e.Message, e.Errors));
+            }
+        }
+
         if (ParseCulture(culture, out CultureInfo? target) is { } invalid)
             return (null, null, invalid);
         if (LookupSources(scope, document!.ToDefinition()) is { } lookupError)

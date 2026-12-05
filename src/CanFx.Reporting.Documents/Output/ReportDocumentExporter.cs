@@ -25,6 +25,8 @@ public enum ReportDocumentFormat
     Text,
     /// <summary>Excel 97-2003 (BIFF8).</summary>
     Xls,
+    /// <summary>Vektörel SVG: tek sayfa SVG, birden fazla sayfa ZIP.</summary>
+    Svg,
 }
 
 /// <summary>Sayfalanmış belgeyi dosyaya çevirir: HTML (önizleme, e-posta), PDF, Excel, CSV ve Word.</summary>
@@ -56,6 +58,7 @@ public static class ReportDocumentExporter
             ReportDocumentFormat.Rtf => ReportDocumentTextFormats.ToRtf(pages),
             ReportDocumentFormat.Mht => ReportDocumentTextFormats.ToMht(ToHtml(pages, effective.Html?.EmbedFonts == false ? null : fonts, effective.Html), pages.Title),
             ReportDocumentFormat.Text => Encoding.UTF8.GetBytes(ReportDocumentTextFormats.ToText(pages)),
+            ReportDocumentFormat.Svg => ReportDocumentSvg.ToSvg(pages),
             _ => throw new ArgumentOutOfRangeException(nameof(format)),
         };
     }
@@ -73,6 +76,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Mht => "multipart/related",
         ReportDocumentFormat.Text => "text/plain; charset=utf-8",
         ReportDocumentFormat.Xls => "application/vnd.ms-excel",
+        ReportDocumentFormat.Svg => "image/svg+xml",
         _ => "application/octet-stream",
     };
 
@@ -100,6 +104,7 @@ public static class ReportDocumentExporter
         ReportDocumentFormat.Mht => ".mht",
         ReportDocumentFormat.Text => ".txt",
         ReportDocumentFormat.Xls => ".xls",
+        ReportDocumentFormat.Svg => ".svg",
         _ => string.Empty,
     };
 

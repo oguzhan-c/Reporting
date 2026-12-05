@@ -226,7 +226,8 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(engine);
 
-        IQueryable<T> query = Secured(services);
+        IQueryable<T> source = Secured(services);
+        IQueryable<T> query = source;
         try
         {
             query = DatabasePlan.ApplyFilters(query, definition, _visible, Fields, engine.Options);
@@ -236,7 +237,17 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             // filtreler bellekte uygulanır
         }
 
-        List<object?[]> rows = await ReadAsync(query, cancellationToken).ConfigureAwait(false);
+        List<object?[]> rows;
+        try
+        {
+            rows = await ReadAsync(query, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!ReferenceEquals(query, source) && ex is not OperationCanceledException)
+        {
+            // Sağlayıcı süzgeci çalıştıramadı (ör. Npgsql: 'timestamp with time zone' sütunu türü belirsiz tarih sabitiyle
+            // karşılaştırılamaz): satırlar süzgeçsiz okunur, süzme aşağıda bellekte yapılır.
+            rows = await ReadAsync(source, cancellationToken).ConfigureAwait(false);
+        }
 
         // Filtreler bellekte yeniden uygulanır (veritabanında uygulananlar için zararsız), hesaplanmış alanlar eklenir.
         return engine.Filter(definition, new ReportDataSet(Fields, rows));

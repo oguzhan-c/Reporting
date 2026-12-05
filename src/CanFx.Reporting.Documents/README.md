@@ -33,6 +33,25 @@ ReportDocument (.cfxreport) ──► IReportDocumentService.RenderAsync
 
 Ölçüler: tanımda milimetre, `PrintedDocument`'ta punto (1 mm = 72 / 25,4 pt).
 
+## Şablondan rapor üretmek
+
+Şablon (`.cfxtemplate`), veri kaynağından bağımsız bir düzendir: alan adı yerine adlı yuvalar yazar (`{[$tutar]}`), sütun
+başlığı için `[$tutar.caption]`, rapor başlığı için `[$$title]`. Şablonu bir veri kaynağına uygulamak, yuvaları alanlara
+eşleyip normal bir `ReportDocument` üretir; üretilen rapor şablonu sonradan izlemez (şablon değişince değişmez; bunun için
+`BaseReport` kalıtımı vardır).
+
+```csharp
+ReportTemplate template = library.Find("GrupluListe")!;
+ReportTemplateSuggestion suggestion = ReportTemplateApplier.Suggest(template, source.Fields);   // yuva → alan önerisi
+ReportDocument document = ReportTemplateApplier.Apply(template, "sales-lines", source.Fields, suggestion.Mapping, "SatisOzeti", "Satış özeti");
+```
+
+Hazır şablonlar (kategori → ad): **Liste** `Liste`, `GrupluListe`; **Belge** `Belge`, `Fatura`, `KayitKarti`, `Mektup`;
+**Katalog** `UrunKartlari`, `Menu`; **Etiket** `FiyatEtiketi` (barkod), `Rozet` (QR); **Mali** `Bilanco`, `Ekstre`;
+**E-posta** `EpostaBildirim`, `EpostaHosgeldin`, `EpostaSifreSifirlama`, `EpostaFatura`, `EpostaDuyuru`. E-posta şablonları
+dar sayfada her kaydı ayrı ileti olarak basar; HTML'e dışa aktarılan çıktı ileti gövdesi olarak kullanılır. Kendi şablonun için projeye `Templates\**\*.cfxtemplate` dosyalarını gömülü kaynak
+olarak ekle ve `AddDocuments(typeof(Program).Assembly)` (ya da `AddTemplates`) çağır.
+
 ## Başka dilde basmak
 
 FastReport'taki gibi çeviriler rapor dosyasında durur. `culture` raporun yazıldığı dil ve biçim kültürüdür;

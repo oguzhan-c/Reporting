@@ -58,6 +58,57 @@ public sealed class EfReportDocumentStore<TContext>(TContext context) : IReportD
 }
 
 /// <summary>Dışa aktarma işleri (<c>ReportExports</c>).</summary>
+public sealed class EfReportTemplateStore<TContext>(TContext context) : IReportTemplateStore
+    where TContext : DbContext
+{
+    private DbSet<StoredReportTemplate> Templates => context.Set<StoredReportTemplate>();
+
+    public async Task<IReadOnlyList<StoredReportTemplate>> ListAsync(string? tenantId, CancellationToken cancellationToken = default)
+    {
+        List<StoredReportTemplate> list = await Templates.AsNoTracking()
+            .Where(t => t.TenantId == tenantId || t.TenantId == null)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return list.OrderBy(t => t.TenantId is null).ThenBy(t => t.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public async Task<StoredReportTemplate?> FindAsync(string? tenantId, string name, CancellationToken cancellationToken = default)
+    {
+        // Ad karşılaştırması veritabanının harmanlamasına bırakılmaz: adaylar okunur, burada karşılaştırılır.
+        string lower = name.ToLowerInvariant();
+        List<StoredReportTemplate> candidates = await Templates
+            .Where(t => (t.TenantId == tenantId || t.TenantId == null) && t.Name.ToLower() == lower)
+            .ToListAsync(cancellationToken)
+            .ConfigureAwait(false);
+        return candidates
+            .Where(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase))
+            .OrderBy(t => t.TenantId is null)
+            .FirstOrDefault();
+    }
+
+    public async Task SaveAsync(StoredReportTemplate template, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        if (context.Entry(template).State == EntityState.Detached)
+        {
+            bool exists = await Templates.AsNoTracking().AnyAsync(t => t.Id == template.Id, cancellationToken).ConfigureAwait(false);
+            if (exists)
+                Templates.Update(template);
+            else
+                Templates.Add(template);
+        }
+
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task DeleteAsync(StoredReportTemplate template, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        Templates.Remove(template);
+        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+    }
+}
+
 public sealed class EfReportExportStore<TContext>(TContext context) : IReportExportStore
     where TContext : DbContext
 {

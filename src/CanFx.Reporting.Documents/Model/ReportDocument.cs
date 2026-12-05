@@ -1504,6 +1504,57 @@ public enum BarcodeSymbology
 
     /// <summary>QR kodu (UTF-8, sürüm 1-40).</summary>
     QRCode,
+
+    /// <summary>EAN-8 (7 rakam: sağlama eklenir; 8 rakam: denetlenir).</summary>
+    Ean8,
+
+    /// <summary>UPC-A (11 rakam: sağlama eklenir; 12 rakam: denetlenir).</summary>
+    UpcA,
+
+    /// <summary>UPC-E (6 rakam: sıkıştırılmış UPC-A).</summary>
+    UpcE,
+
+    /// <summary>Interleaved 2 of 5 (çift sayıda rakam).</summary>
+    Interleaved2of5,
+
+    /// <summary>Codabar (rakam, <c>- $ : / . +</c>; başlangıç/bitiş: A, B, C, D).</summary>
+    Codabar,
+
+    /// <summary>Code 93 (ASCII; Code 39'un yoğun versiyonu).</summary>
+    Code93,
+
+    /// <summary>MSI (Plessey) barkodu (rakamlar; sağlama: Mod 10).</summary>
+    Msi,
+
+    /// <summary>PDF417 (iki boyutlu; büyük veri kapasitesi).</summary>
+    Pdf417,
+
+    /// <summary>Data Matrix (iki boyutlu; küçük alanlara çok veri).</summary>
+    DataMatrix,
+
+    /// <summary>GS1-128 (eski adıyla EAN/UCC-128; uygulama tanımlayıcılı).</summary>
+    Gs1_128,
+
+    /// <summary>Aztec (iki boyutlu; hata düzeltmeli).</summary>
+    Aztec,
+
+    /// <summary>MaxiCode (posta ve ulaşım; sabit boyut).</summary>
+    MaxiCode,
+
+    /// <summary>ITF-14 (Interleaved 2 of 5 varyantı; 14 rakam; koli barkodu).</summary>
+    Itf14,
+
+    /// <summary>GS1 DataBar (eski adıyla RSS; meyve/sebze barkodu).</summary>
+    Gs1DataBar,
+
+    /// <summary>Posta kodu: Intelligent Mail Barcode (USPS; 65 çubuklu).</summary>
+    IntelligentMail,
+
+    /// <summary>Posta kodu: Royal Mail 4-State (Birleşik Krallık).</summary>
+    RoyalMail4State,
+
+    /// <summary>Pharmacode (ilaç endüstrisi; 3–131072 arası tamsayı).</summary>
+    Pharmacode,
 }
 
 /// <summary>QR hata düzeltme düzeyi (kurtarılabilen oran: L %7, M %15, Q %25, H %30).</summary>
@@ -1766,6 +1817,33 @@ public enum ChartKind
 
     /// <summary>Kabarcık: saçılım gibi, nokta büyüklüğü serinin <see cref="ChartSeries.Weight"/> toplamıyla orantılı.</summary>
     Bubble,
+
+    /// <summary>Huni grafiği: yukarıdan aşağıya daralan dilimler (satış hunisi, dönüşüm oranı).</summary>
+    Funnel,
+
+    /// <summary>Piramit grafiği: aşağıdan yukarıya daralan dilimler (huni tersi).</summary>
+    Pyramid,
+
+    /// <summary>Radar (örümcek) grafiği: kategoriler çokgenin köşelerinde, değerler merkezden dışa.</summary>
+    Radar,
+
+    /// <summary>Kutupsal grafik: radar gibi ama dolgulu alanlarla.</summary>
+    Polar,
+
+    /// <summary>Şelale grafiği: ardışık artış ve azalışları gösteren kayan sütunlar (finansal analiz).</summary>
+    Waterfall,
+
+    /// <summary>Ağaç haritası: kategorilerin alanları değere orantılı iç içe dikdörtgenler.</summary>
+    Treemap,
+
+    /// <summary>Aralık çubuğu: her kategorinin alt ve üst değerleri arasında kayan çubuk (Gantt, sıcaklık aralığı).</summary>
+    RangeBar,
+
+    /// <summary>Kutu grafiği (box-and-whisker): min, Q1, medyan, Q3, max değerlerini gösterir (istatistik dağılım).</summary>
+    BoxPlot,
+
+    /// <summary>Mum grafiği (OHLC): açılış, en yüksek, en düşük, kapanış değerleri (finansal grafik).</summary>
+    Candlestick,
 }
 
 /// <summary>Sabit çizgi (DevExpress'teki ConstantLine).</summary>

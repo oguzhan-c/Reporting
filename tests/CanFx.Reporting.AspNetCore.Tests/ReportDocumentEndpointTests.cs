@@ -178,4 +178,23 @@ public sealed class ReportDocumentEndpointTests
         string csv = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(cancellationToken: TestContext.Current.CancellationToken));
         Assert.Contains("Çeşni;40", csv, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Unsaved_definition_is_exported_for_designers_only()
+    {
+        await using ReportingHost host = await Start();
+        ReportDocument draft = Sales();
+        draft.Detail = new ReportBand { Height = 6, Items = [new TextItem { Text = "{[country]}", Width = 50 }, new TextItem { X = 50, Text = "{[amount]}", Width = 30 }] };
+        var request = new { format = "Csv", definition = ReportDocumentJson.Serialize(draft) };
+
+        HttpResponseMessage refused = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", request, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+
+        host.Identity.As("admin", roles: ["Admin"]);
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync("/api/reporting/documents/Satislar/export", request, cancellationToken: TestContext.Current.CancellationToken);
+
+        string csv = Encoding.UTF8.GetString(await response.Content.ReadAsByteArrayAsync(cancellationToken: TestContext.Current.CancellationToken));
+        Assert.Contains("DE;40", csv, StringComparison.Ordinal);
+        Assert.DoesNotContain("Çeşni", csv, StringComparison.Ordinal);
+    }
 }

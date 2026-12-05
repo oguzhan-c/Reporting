@@ -56,6 +56,20 @@ public static class ReportingModelBuilderExtensions
             b.HasIndex(d => new { d.TenantId, d.Name }).IsUnique();
         });
 
+        modelBuilder.Entity<StoredReportTemplate>(b =>
+        {
+            b.ToTable("ReportTemplates", schema);
+            b.HasKey(t => t.Id);
+            b.Property(t => t.Id).ValueGeneratedNever();
+            b.Property(t => t.TenantId).HasMaxLength(64);
+            b.Property(t => t.Name).HasMaxLength(StoredReportTemplate.NameMaxLength).IsRequired();
+            b.Property(t => t.Title).HasMaxLength(400);
+            b.Property(t => t.Category).HasMaxLength(100);
+            b.Property(t => t.Content).IsRequired();
+            b.Property(t => t.UpdatedBy).HasMaxLength(200);
+            b.HasIndex(t => new { t.TenantId, t.Name }).IsUnique();
+        });
+
         modelBuilder.Entity<ReportExportJob>(b =>
         {
             b.ToTable("ReportExports", schema);
@@ -156,6 +170,8 @@ public static class ReportingEntityFrameworkBuilderExtensions
         builder.Services.AddScoped<ISavedReportStore, EfSavedReportStore<TContext>>();
         builder.Services.RemoveAll<IReportDocumentStore>();
         builder.Services.AddScoped<IReportDocumentStore, EfReportDocumentStore<TContext>>();
+        builder.Services.RemoveAll<IReportTemplateStore>();
+        builder.Services.AddScoped<IReportTemplateStore, EfReportTemplateStore<TContext>>();
         builder.Services.RemoveAll<IReportExportStore>();
         builder.Services.AddScoped<IReportExportStore, EfReportExportStore<TContext>>();
         builder.Services.RemoveAll<IReportSubscriptionStore>();

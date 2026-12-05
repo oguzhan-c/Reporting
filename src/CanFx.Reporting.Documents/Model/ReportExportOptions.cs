@@ -116,6 +116,13 @@ public sealed record PdfExportOptions
     public bool? PdfA { get; init; }
 
     /// <summary>
+    /// PDF/A uyumluluk seviyesi: <see cref="PdfALevel.None"/> dışında bir değer verilirse PDF/A çıktısı üretilir.
+    /// <see cref="PdfA"/> = true geriye uyumlu olarak <see cref="Documents.PdfALevel.PdfA2b"/> anlamına gelir;
+    /// bu özellik daha hassas kontrol sağlar (1b, 2b, 3b).
+    /// </summary>
+    public PdfALevel PdfALevel { get; init; }
+
+    /// <summary>
     /// Etiketli PDF / PDF/UA-1 (erişilebilirlik): metinler paragraf, resimler alternatif metinli şekil (<see cref="ReportItem.AccessibleDescription"/>),
     /// çizgi ve kutular süs olarak işaretlenir; belge dili ve başlığı gösterilir. Bütün yazı tipleri gömülü olmalı.
     /// </summary>
@@ -145,6 +152,7 @@ public sealed record PdfExportOptions
             AllowAnnotations = over.AllowAnnotations ?? baseline.AllowAnnotations,
             ShowDocumentMap = over.ShowDocumentMap ?? baseline.ShowDocumentMap,
             PdfA = over.PdfA ?? baseline.PdfA,
+            PdfALevel = over.PdfALevel != PdfALevel.None ? over.PdfALevel : baseline.PdfALevel,
             Signature = over.Signature ?? baseline.Signature,
             Tagged = over.Tagged ?? baseline.Tagged,
         };

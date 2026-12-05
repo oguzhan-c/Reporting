@@ -1665,9 +1665,11 @@ public sealed class ReportDocumentEngine
 
                 try
                 {
-                    if (code.Symbology == BarcodeSymbology.QRCode)
+                    if (code.Symbology is BarcodeSymbology.QRCode or BarcodeSymbology.DataMatrix)
                     {
-                        bool[,] matrix = Barcodes.QrCode(System.Text.Encoding.UTF8.GetBytes(value), (int)code.ErrorCorrection);
+                        bool[,] matrix = code.Symbology == BarcodeSymbology.DataMatrix
+                            ? Barcodes.DataMatrix(value)
+                            : Barcodes.QrCode(System.Text.Encoding.UTF8.GetBytes(value), (int)code.ErrorCorrection);
                         int n = matrix.GetLength(0);
                         double module = code.Module is { } fixedModule && fixedModule > 0
                             ? TextLayout.Millimeters(fixedModule)
@@ -1695,6 +1697,11 @@ public sealed class ReportDocumentEngine
                     {
                         BarcodeSymbology.Code39 => (Barcodes.Code39(value), value.ToUpperInvariant(), 10),
                         BarcodeSymbology.Ean13 => Ean(value),
+                        BarcodeSymbology.Ean8 => (Barcodes.Ean8(value), value, 10),
+                        BarcodeSymbology.UpcA => (Barcodes.UpcA(value), value, 10),
+                        BarcodeSymbology.Interleaved2of5 => (Barcodes.Interleaved2of5(value), value, 10),
+                        BarcodeSymbology.Codabar => (Barcodes.Codabar(value), value, 10),
+                        BarcodeSymbology.Code93 => (Barcodes.Code93(value), value, 10),
                         _ => (Barcodes.Code128(value), value, 10),
                     };
                     double textHeight = code.ShowText ? size * TextLayout.LineFactor : 0;
@@ -2879,11 +2886,34 @@ public sealed class ReportDocumentEngine
                 if (behind)
                     elements.AddRange(watermark);
 
-                if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
-                    AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), _run._top, number, total);
+                // İlk sayfada rapor başlığı sayfa başlığının üstündedir (DevExpress'teki sıra): gövdenin başındaki rapor başlığı
+                // bantları sayfa başlığına ayrılan yükseklik kadar yukarı alınır, sayfa başlığı onların altına basılır.
+                double headerTop = _run._top;
+                double leadShift = 0;
+                int leadCount = 0;
+                if (first && _run._document.PageHeader is { PrintOnFirstPage: true })
+                {
+                    while (leadCount < page.Bands.Count && page.Bands[leadCount].Item1.Kind == BandKind.ReportHeader)
+                        leadCount++;
+                    if (leadCount > 0 && leadCount < page.Bands.Count)
+                    {
+                        leadShift = page.Bands[0].Item2 - _run._top;
+                        headerTop = page.Bands[leadCount].Item2 - leadShift;
+                    }
+                    else
+                    {
+                        leadCount = 0;
+                    }
+                }
 
-                foreach ((Instance instance, double y, Slice? slice, double x) in page.Bands)
-                    AddBand(elements, instance, y, number, total, slice, x);
+                if (_run._document.PageHeader is { } header && (!first || header.PrintOnFirstPage) && (!last || header.PrintOnLastPage))
+                    AddBand(elements, Instance.ForBand(_run.Compiled(header), BandKind.PageHeader, firstRow, page.Rows), headerTop, number, total);
+
+                for (int i = 0; i < page.Bands.Count; i++)
+                {
+                    (Instance instance, double y, Slice? slice, double x) = page.Bands[i];
+                    AddBand(elements, instance, i < leadCount ? y - leadShift : y, number, total, slice, x);
+                }
                 if (_crossBands.TryGetValue(page, out List<PrintedElement>? crossing))
                     elements.AddRange(crossing);
                 if (!behind)

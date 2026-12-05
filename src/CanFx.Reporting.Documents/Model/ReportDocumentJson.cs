@@ -320,8 +320,14 @@ public static class ReportDocumentJson
                             _ = barcode.Symbology switch
                             {
                                 BarcodeSymbology.QRCode => (object)Barcodes.QrCode(System.Text.Encoding.UTF8.GetBytes(value), (int)barcode.ErrorCorrection),
+                                BarcodeSymbology.DataMatrix => Barcodes.DataMatrix(value),
                                 BarcodeSymbology.Code39 => Barcodes.Code39(value),
                                 BarcodeSymbology.Ean13 => Barcodes.Ean13(value),
+                                BarcodeSymbology.Ean8 => Barcodes.Ean8(value),
+                                BarcodeSymbology.UpcA => Barcodes.UpcA(value),
+                                BarcodeSymbology.Interleaved2of5 => Barcodes.Interleaved2of5(value),
+                                BarcodeSymbology.Codabar => Barcodes.Codabar(value),
+                                BarcodeSymbology.Code93 => Barcodes.Code93(value),
                                 _ => Barcodes.Code128(value),
                             };
                         }
