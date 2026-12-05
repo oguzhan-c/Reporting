@@ -5,7 +5,7 @@ window.CanFxSample = {
     page: { size: 'A4', orientation: 'Portrait', marginLeft: 15, marginTop: 15, marginRight: 15, marginBottom: 15 },
     reportHeader: { height: 14, items: [
       { type: 'text', text: 'Markalar', x: 0, y: 2, width: 105, height: 10, fontSize: 16, bold: true },
-      { type: 'text', text: '{Today()}', x: 140, y: 4, width: 40, height: 6, align: 'Right' }
+      { type: 'text', text: 'Brand list', x: 140, y: 4, width: 40, height: 6, align: 'Right' }
     ] },
     pageHeader: { height: 8, items: [
       { type: 'text', text: 'Name', x: 0, y: 1, width: 70, height: 6, bold: true, background: '#dbe6fa' },
@@ -13,14 +13,14 @@ window.CanFxSample = {
       { type: 'text', text: 'Product count', x: 125, y: 1, width: 55, height: 6, bold: true, background: '#dbe6fa', align: 'Right' }
     ] },
     groups: [{
-      expression: 'Country',
-      header: { height: 8, items: [{ type: 'text', text: '{Country}', x: 0, y: 1, width: 80, height: 6, bold: true }] },
-      footer: { height: 8, items: [{ type: 'text', text: '{Sum(ProductCount)}', x: 125, y: 1, width: 55, height: 6, bold: true, align: 'Right' }] }
+      expression: '[country]',
+      header: { height: 8, items: [{ type: 'text', text: '{[country]}', x: 0, y: 1, width: 80, height: 6, bold: true }] },
+      footer: { height: 8, items: [{ type: 'text', text: '{Sum([productCount])}', x: 125, y: 1, width: 55, height: 6, bold: true, align: 'Right' }] }
     }],
     detail: { height: 7, items: [
-      { type: 'text', text: '{Name}', x: 0, y: 0.5, width: 70, height: 6 },
-      { type: 'text', text: '{Country}', x: 70, y: 0.5, width: 55, height: 6 },
-      { type: 'text', text: '{ProductCount}', x: 125, y: 0.5, width: 55, height: 6, align: 'Right' }
+      { type: 'text', text: '{[name]}', x: 0, y: 0.5, width: 70, height: 6 },
+      { type: 'text', text: '{[country]}', x: 70, y: 0.5, width: 55, height: 6 },
+      { type: 'text', text: '{[productCount]}', x: 125, y: 0.5, width: 55, height: 6, align: 'Right' }
     ] },
     reportFooter: { height: 22, items: [
       { type: 'line', x: 0, y: 1, width: 180, height: 0 },
@@ -30,13 +30,14 @@ window.CanFxSample = {
     pageFooter: { height: 8, items: [{ type: 'pageinfo', x: 140, y: 1, width: 40, height: 6, kind: 'NumberOfTotal', align: 'Right' }] }
   },
   sources: [{ name: 'brands', caption: 'Brands', fields: [
-    { name: 'Name', type: 'String' }, { name: 'Country', type: 'String' }, { name: 'ProductCount', type: 'Number' }, { name: 'CreatedDate', type: 'Date' }
+    { name: 'name', type: 'String', caption: 'Name' }, { name: 'country', type: 'String', caption: 'Country' }, { name: 'productCount', type: 'Number', caption: 'Product count', format: 'N0' }, { name: 'isActive', type: 'Boolean', caption: 'Active' }, { name: 'createdDate', type: 'Date', caption: 'Created' }
   ] }]
 };
 
 // ------------------------------------------------------------------ görüntüleyici için sahte sunucu (viewer.html kullanır)
 // Gerçek uygulamada bunun yerine CanFxReporting.createClient({ baseUrl: '/api/reporting' }) verilir.
 (function () {
+  const SUBS = [];
   const COUNTRIES = ['Germany', 'Italy', 'Japan', 'Türkiye', 'United States'];
   const NAMES = ['Aster', 'Borea', 'Cinder', 'Delta', 'Ember', 'Fjord', 'Glint', 'Harbor', 'Indigo', 'Juniper', 'Kestrel', 'Lumen', 'Meridian', 'Nimbus'];
   const rows = [];
@@ -125,10 +126,44 @@ window.CanFxSample = {
     saveDocument: function () { return later({}); },
     documentDefinition: function () { return later(JSON.stringify(window.CanFxSample.report)); },
     // Sahte sunucu dosya üretemez: yalnızca akışı göstermek için küçük bir metin dosyası döner.
+    subscriptions: function () { return later(SUBS.slice()); },
+    createSubscription: function (x) { const made = Object.assign({ id: 'demo-' + (SUBS.length + 1), nextRunAt: new Date(Date.now() + 864e5).toISOString(), lastError: null }, x); SUBS.push(made); return later(made); },
+    updateSubscription: function (id, x) { const at = SUBS.findIndex(function (y) { return y.id === id; }); SUBS[at] = Object.assign({}, SUBS[at], x); return later(SUBS[at]); },
+    deleteSubscription: function (id) { const at = SUBS.findIndex(function (y) { return y.id === id; }); if (at >= 0) SUBS.splice(at, 1); return later(null); },
     exportDocument: function (name, request) {
+      if (request.format === 'Html') return later({ blob: new Blob([window.CanFxSample.previewHtml(name)], { type: 'text/html' }), fileName: name + '.html', format: 'Html' });
       const note = 'Demo: a real CanFx.Reporting server returns the ' + request.format + ' file here.\n';
       return later({ blob: new Blob([note], { type: 'text/plain' }), fileName: name + '-demo.txt', format: request.format });
     },
   };
 })();
 
+// Sihirbazın sahte arka ucu (index.html): gerçek uygulamada raporu canfxgen report auto üretir.
+window.CanFxSample.auto = function (message) {
+  const source = window.CanFxSample.sources[0];
+  const names = message.fields.length ? message.fields : source.fields.map(function (f) { return f.name; });
+  const fields = names.map(function (n) { return source.fields.find(function (f) { return f.name === n; }); }).filter(Boolean);
+  const width = 180 / fields.length;
+  const columns = fields.map(function (f, i) { return { field: f.name, caption: f.caption || f.name, x: i * width, width: width }; });
+  const layout = { columns: columns, groups: message.groups, groupCandidates: ['country'], totals: [], skipped: [], orientation: 'portrait', fontSize: 9 };
+  const report = {
+    name: 'Markalar', title: message.title || 'Markalar', dataSource: source.name, page: { size: 'A4', orientation: 'Portrait', marginLeft: 15, marginTop: 15, marginRight: 15, marginBottom: 15 },
+    reportHeader: { height: 12, items: [{ type: 'text', text: message.title || 'Markalar', x: 0, y: 0, width: 180, height: 10, fontSize: 16, bold: true }] },
+    pageHeader: { height: 8, items: columns.map(function (c) { return { type: 'text', text: c.caption, x: c.x, y: 1, width: c.width, height: 6, bold: true, background: '#E8EEF9' }; }) },
+    groups: message.groups.map(function (g) { return { expression: '[' + g + ']', header: { height: 8, items: [{ type: 'text', text: '{[' + g + ']}', x: 0, y: 1, width: 180, height: 6, bold: true }] }, footer: null }; }),
+    detail: { height: 6, items: columns.map(function (c) { return { type: 'text', text: '{[' + c.field + ']}', x: c.x, y: 0, width: c.width, height: 6 }; }) },
+  };
+  return { id: message.id, purpose: message.purpose, ok: true, layout: layout, report: JSON.stringify(report) };
+};
+
+
+// Önizleme sekmesinin sahte çıktısı (index.html): gerçek uygulamada HTML'i sunucu ya da canfxgen report preview üretir.
+window.CanFxSample.previewHtml = function (name) {
+  const rows = ['Aurora|Germany|12', 'Borealis|Italy|7', 'Cascade|Japan|21', 'Delta|T\u00fcrkiye|4'].map(function (r) {
+    const c = r.split('|');
+    return '<tr><td>' + c[0] + '</td><td>' + c[1] + '</td><td style="text-align:right">' + c[2] + '</td></tr>';
+  }).join('');
+  return '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' + name + '</title><style>body{margin:24px;font:13px Arial,sans-serif;color:#0f2147}' +
+    'h1{font-size:20px}table{border-collapse:collapse;width:100%}td,th{padding:4px 8px;border-bottom:1px solid #cbd5e1;text-align:left}th{background:#e8eef9}</style></head>' +
+    '<body><h1>' + name + '</h1><p>Demo preview: a real server renders the report here.</p><table><tr><th>Name</th><th>Country</th><th style="text-align:right">Products</th></tr>' + rows + '</table></body></html>';
+};

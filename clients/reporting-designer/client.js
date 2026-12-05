@@ -108,6 +108,20 @@
       /** Rapor tanımını saklar (sunucu doğrular; hata varsa error.errors dolu gelir). */
       saveDocument: function (name, definitionJson) { return json(doc(name), { method: 'PUT', body: definitionJson }); },
       deleteDocument: async function (name) { await request(doc(name), { method: 'DELETE' }); },
+      /** Zamanlanmış gönderimler (kullanıcının abonelikleri). request: { name, document, schedule (cron), recipients, format, parameters, culture, timeZone, subject, enabled } */
+      subscriptions: function (signal) { return json('/subscriptions', { signal: signal }); },
+      createSubscription: function (subscription) { return json('/subscriptions', post(subscription)); },
+      updateSubscription: function (id, subscription) { return json('/subscriptions/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(subscription) }); },
+      deleteSubscription: async function (id) { await request('/subscriptions/' + encodeURIComponent(id), { method: 'DELETE' }); },
+      /** Veri kaynakları: [{ name, caption }]; source(ad) alanlarıyla döner ({ name, caption, fields }). */
+      sources: function (signal) { return json('/sources', { signal: signal }); },
+      source: function (name, signal) { return json('/sources/' + encodeURIComponent(name), { signal: signal }); },
+      /** İfade fonksiyonları (ifade düzenleyici): [{ name, signature, description }]. */
+      functions: function (signal) { return json('/functions', { signal: signal }); },
+      /** Şablon galerisi: [{ name, title, description, category, slots }]. */
+      templates: function (signal) { return json('/templates', { signal: signal }); },
+      /** Şablondan rapor tanımı üretir (kaydetmez). request: { dataSource, name, title, mapping } → .cfxreport metni. */
+      applyTemplate: async function (name, applyRequest) { return (await request('/templates/' + encodeURIComponent(name) + '/apply', post(applyRequest))).text(); },
     };
   }
 

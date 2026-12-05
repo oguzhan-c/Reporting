@@ -15,7 +15,7 @@
   --hover: #22355c; --rule: #31456e; --err: #ff9b8f;
 }
 .cfx *, .cfx *::before, .cfx *::after { box-sizing: border-box; }
-.cfx button, .cfx input, .cfx select { font: inherit; color: inherit; }
+.cfx button, .cfx input, .cfx select, .cfx textarea { font: inherit; color: inherit; }
 .cfx button { cursor: pointer; }
 .cfx button:disabled { cursor: default; opacity: .4; }
 .cfx :focus-visible { outline: 2px solid var(--acc); outline-offset: 1px; }
@@ -69,3 +69,12 @@
 .cfx-node.cfx-on { background: var(--bar); color: #ffffff; }
 .cfx-node.cfx-child { padding-left: 22px; }
 .cfx-node.cfx-head { font-weight: 600; }
+.cfx { position: relative; }
+.cfx-context { top: auto; right: auto; min-width: 230px; }
+.cfx-dim { color: var(--dim); }
+
+/* sürükleme hayaleti ve pencere */
+.cfx-ghost { position: absolute; z-index: 40; pointer-events: none; padding: 3px 8px; border: 1px solid var(--lo2); border-radius: 4px; background: var(--bar); color: #ffffff; box-shadow: 2px 2px 0 var(--lo2); }
+.cfx-ghost[hidden], .cfx-modal[hidden] { display: none; }
+.cfx-modal { position: absolute; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center; background: rgba(8, 16, 36, .45); }
+.cfx-dialog { width: 560px; max-width: calc(100% - 32px); max-height: calc(100% - 32px); display: flex; flex-direction: column; gap: 6px; padding: 3px; }

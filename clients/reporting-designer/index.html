@@ -12,6 +12,7 @@
 <div id="designer"></div>
 <script src="icons.js"></script>
 <script src="client.js"></script>
+<script src="templates.js"></script>
 <script src="designer.js"></script>
 <script src="sample.js"></script>
 <script>
@@ -19,7 +20,8 @@
   window.designer = CanFxDesigner.mount(document.getElementById('designer'), {
     report: CanFxSample.report,
     sources: CanFxSample.sources,
-    client: CanFxSample.client,   // gerçek uygulamada: CanFxReporting.createClient({ baseUrl: '/api/reporting' })
+    client: CanFxSample.client,
+    onAuto: function (message) { setTimeout(function () { window.designer.autoResult(CanFxSample.auto(message)); }, 150); },   // gerçek uygulamada: CanFxReporting.createClient({ baseUrl: '/api/reporting' })
     theme: new URLSearchParams(location.search).get('theme') || 'auto'
   });
 </script>

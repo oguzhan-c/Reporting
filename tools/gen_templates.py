@@ -544,4 +544,15 @@ email("EpostaOdemeHatirlatma", "E-posta: ödeme hatırlatma", "Vadesi geçen bel
       + button(94, "Şimdi öde", "{[$baglanti]}")
       + [line(0, 116, W), text(0, 119, W, 5, "Sorularınız için bu iletiyi yanıtlayabilirsiniz.", fontSize=8, color=GRAY)], 130)
 
+# ================================================================== TASARIMCI GALERİSİ
+# Web tasarımcının sihirbazı (clients/reporting-designer, Rider eklentisi) şablonları tek betikten okur: window.CanFxTemplates.
+GALLERY = OUT.parents[2] / "clients/reporting-designer/templates.js"
+gallery = []
+for path in sorted(OUT.glob("*.cfxtemplate")):
+    template = json.loads(path.read_text(encoding="utf-8"))
+    template.setdefault("name", path.stem)
+    gallery.append(template)
+GALLERY.write_text("// templates.js: hazır rapor şablonları (src/CanFx.Reporting.Documents/Templates). Üretilir: python3 tools/gen_templates.py\n"
+                   "window.CanFxTemplates = " + json.dumps(gallery, ensure_ascii=False, separators=(",", ":")) + ";\n", encoding="utf-8")
+
 print("ok:", len(list(OUT.glob("*.cfxtemplate"))), "şablon")

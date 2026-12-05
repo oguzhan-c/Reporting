@@ -1,48 +1,110 @@
-# CanFx Report Designer (web)
+# CanFx Reporting (web)
 
-`.cfxreport` dosyaları için tarayıcıda çalışan tasarımcı. Saf HTML, CSS ve JavaScript: bağımlılık ve derleme adımı yok.
+`.cfxreport` raporları için tarayıcıda çalışan **tasarımcı** ve **görüntüleyici**. Saf HTML, CSS ve JavaScript: bağımlılık ve derleme adımı yok.
 
-Denemek için `index.html` dosyasını tarayıcıda aç. Örnek rapor yüklenir; **Open** ile kendi `.cfxreport` dosyanı açabilir, **Save** ile indirebilirsin.
+Denemek için dosyaları tarayıcıda aç:
+
+- `index.html`: tasarımcı
+- `viewer.html`: görüntüleyici
+
+İkisi de `sample.js` içindeki sahte sunucuyla çalışır; gerçek veri ve gerçek dosya çıktısı için CanFx.Reporting sunucusuna (`app.MapCanReporting`) bağlanmak gerekir.
 
 ## Dosyalar
 
 | Dosya | İçerik |
 |---|---|
-| `designer.js` | Tasarımcı: model, tuval, sürükleme, özellik paneli, geçmiş |
-| `designer.css` | Görünüm; açık ve koyu tema (`.cfx` / `.cfx-dark`) |
+| `canfx.css` | Ortak görünüm: açık / koyu tema, ikonlar, düğmeler, menü |
 | `icons.js` | Özgün ikon seti (SVG yolları) |
-| `index.html`, `sample.js` | Tek başına deneme sayfası ve örnek rapor |
+| `client.js` | Sunucu uçlarının istemcisi (`CanFxReporting.createClient`) |
+| `designer.js`, `designer.css` | Tasarımcı |
+| `templates.js` | Hazır rapor şablonları (`window.CanFxTemplates`); `python3 tools/gen_templates.py` üretir |
+| `viewer.js`, `viewer.css` | Görüntüleyici |
+| `index.html`, `viewer.html`, `sample.js` | Deneme sayfaları, örnek rapor ve sahte sunucu |
 
-## Kullanım
+## Görüntüleyici
 
 ```html
-<link rel="stylesheet" href="designer.css">
-<div id="designer" style="height: 100vh"></div>
+<link rel="stylesheet" href="canfx.css">
+<link rel="stylesheet" href="viewer.css">
+<div id="viewer" style="height: 100vh"></div>
 <script src="icons.js"></script>
-<script src="designer.js"></script>
+<script src="client.js"></script>
+<script src="viewer.js"></script>
 <script>
-  const designer = CanFxDesigner.mount(document.getElementById('designer'), {
-    report: reportJsonTextOrObject,
-    sources: [{ name: 'brands', caption: 'Brands', fields: [{ name: 'Name', type: 'String' }] }],
-    theme: 'auto',                       // 'light' | 'dark' | 'auto'
-    onChange: (json) => { /* her değişiklikten sonra dosya metni */ },
-    onSave: (json) => { /* verilirse Save bunu çağırır, Open düğmesi gizlenir */ },
-    onRequest: (name, json) => { /* preview, validate, wizard, dataSource, parameters, filter */ },
+  const client = CanFxReporting.createClient({ baseUrl: '/api/reporting' });
+  const viewer = CanFxViewer.mount(document.getElementById('viewer'), {
+    client,
+    report: 'Fatura',                  // verilmezse kullanıcının görebildiği raporlar listelenir
+    parameters: { invoiceId: 42 },
+    culture: 'tr-TR',
+    theme: 'auto',
   });
-  designer.getJson(); designer.setReport(json); designer.setTheme('dark');
-  designer.setSources(sources); designer.setStatus('No errors');
 </script>
 ```
 
-## Şu an yapabildikleri
+Yapabildikleri: rapor seçimi, parametre formu (metin, sayı, tarih, evet/hayır, seçenekli, çok değerli, aralık, kademeli seçenekler), sayfalar arası gezinme, yakınlaştırma ve genişliğe sığdırma, belgede arama, içindekiler (yer imleri), bağlantılar (web, belge içi çapa, ayrıntı raporu ve geri dönüş), dışa aktarma (sunucunun desteklediği biçimler: PDF, HTML, Excel, Word, CSV...) ve yazdırma (PDF'i yeni sekmede açar).
+
+Sayfaları sunucu üretir; görüntüleyici yalnızca çizer. Bu yüzden ekrandaki sayfa ile dışa aktarılan dosya aynı düzendedir.
+
+Henüz olmayanlar: düzenlenebilir alanlar, sayfa yapısını görüntüleyiciden değiştirme, e-posta ile gönderme, arka planda dışa aktarma işleri, sıralama / daraltma etkileşimleri.
+
+## Tasarımcı
+
+```html
+<link rel="stylesheet" href="canfx.css">
+<link rel="stylesheet" href="designer.css">
+<div id="designer" style="height: 100vh"></div>
+<script src="icons.js"></script>
+<script src="client.js"></script>
+<script src="templates.js"></script>   <!-- isteğe bağlı: sihirbazın şablon galerisi -->
+<script src="designer.js"></script>
+<script>
+  const designer = CanFxDesigner.mount(document.getElementById('designer'), {
+    client,                              // verilirse Save sunucuya yazar, Export sunucudan dosya alır
+    reportName: 'Fatura',                // sunucudaki raporu açar; ya da report: json metni / nesnesi
+    sources: [{ name: 'brands', caption: 'Brands', fields: [{ name: 'Name', type: 'String' }] }],
+    theme: 'auto',                       // 'light' | 'dark' | 'auto'
+    onChange: (json) => { /* her değişiklikten sonra dosya metni */ },
+    onSave: (json) => { /* verilirse Save bunu çağırır (Rider: dosyaya yaz) */ },
+    onExport: (format, json) => { /* verilirse Export bunu çağırır (Rider: canfxgen report preview) */ },
+    onRequest: (name, json) => { /* validate, dataSource, parameters, filter */ },
+    onAuto: (message) => { /* sihirbazın otomatik düzeni; yanıt: designer.autoResult({ id, purpose, ok, layout, report }) */ },
+    onPreview: (message) => { /* önizleme sekmesi; yanıt: designer.previewResult({ id, ok, html, error, info }) */ },
+    functions: [{ name: 'Sum', signature: 'Sum(x)', description: 'Toplam' }],   // isteğe bağlı: ifade düzenleyicinin listesi
+    templates: [],                       // isteğe bağlı: .cfxtemplate nesneleri (verilmezse window.CanFxTemplates ya da sunucu)
+  });
+  designer.getJson(); designer.setReport(json); designer.load('Fatura'); designer.setTheme('dark');
+  designer.setSources(sources); designer.setStatus('No errors');
+  designer.setFunctions(list); designer.setTemplates(list); designer.setView('preview');
+</script>
+```
+
+**Dışa aktarma:** Export menüsü PDF, HTML, Excel, Word, CSV, RTF ve düz metin sunar. Dosyayı sunucu üretir ve saklı raporu basar; kaydedilmemiş değişiklik varsa tasarımcı önce kaydetmeni ister.
+
+**Önizleme sekmesi:** üstteki Design / Preview düğmeleri tuval ile çıktı arasında geçer. `onPreview` verilmişse HTML'i ev sahibi üretir (Rider: `canfxgen report preview`, sahte veriyle); verilmemişse sunucudan saklı raporun HTML çıktısı alınır (kaydedilmemiş değişiklik varsa önce kaydetmek gerekir).
+
+**Rapor sihirbazı:** iki yol sunar. *Automatic layout* alanlardan liste raporu kurar (`onAuto`). *From a template* hazır şablonlardan birini seçtirir; şablonun yuvaları kaynağın alanlarına otomatik eşlenir (sunucudaki `ReportTemplateApplier.Suggest` ile aynı kural), eşlenmeyenler elle seçilir. Şablonlar `templates.js` ile gelir; yoksa sunucunun `/templates` uçları kullanılır.
+
+**İfade düzenleyici:** özellik panelinde ifade alan satırların yanındaki *ƒ* düğmesi ya da metin öğesine çift tıklama açar. Alan ve fonksiyon listesinden tıklayarak ekleme, yazarken tamamlama (Tab), parantez / tırnak / bilinmeyen alan ve fonksiyon için hızlı denetim. Asıl denetimi yine motor yapar.
+
+**Pencereler:** araç çubuğundaki Data source, Parameters, Filter ve Styles düğmeleri artık tasarımcının kendi pencerelerini açar. Özellik panelindeki *Formatting rules…* koşullu biçimlendirme kurallarını (koşul → stil ya da gizle / göster) düzenler; tablo, grafik ve matris öğelerinde *Edit …* düğmesi (ya da çift tıklama) öğenin düzenleyicisini açar.
+
+**Çoklu seçim:** Shift / Cmd + tık ya da bandın boş yerinden sürükleme (lastik bant); Cmd + A banttaki hepsini seçer. Seçili öğeler birlikte taşınır, silinir, kopyalanır; *Arrange* menüsü hizalar, aynı boyuta getirir, eşit aralıkla dağıtır (aynı banttaki öğeler).
+
+**Kaydetmeden önizleme / dışa aktarma:** istemci tanımı istekle yollar (`definition`); sunucu saklı raporu değil tasarımcıdaki son hali basar (tasarım yetkisi ister).
+
+**Kağıt:** araç çubuğundan A4, A3, A5, Letter, Legal ve hazır özel ölçüler (A6, B5, zarf, etiket, fiş); yan paneller ok düğmeleriyle katlanır.
+
+### Şu an yapabildikleri
 
 - Bantlar: sabit bantlar, gruplar, alt bantlar, dikey bantlar, detay raporları (gösterim); bant ekleme, grup ekleme, bant kaldırma, yüksekliği sürükleyerek değiştirme
 - Öğeler: araç kutusundan tıklayarak ya da sürükleyerek ekleme; seçme, taşıma, boyutlandırma, bantlar arası taşıma; ızgaraya yapışma (Alt: serbest)
 - Metin, çizgi, dikdörtgen ve tablo gerçek görünümüyle; diğer türler ikonlu yer tutucu olarak çizilir
-- Özellik paneli (sık kullanılanlar ve "All properties"), alan listesi, rapor gezgini
+- Özellik paneli (sık kullanılanlar ve "All properties"), alan listesi, rapor gezgini; grup bandında gruplama ifadesi
+- Önizleme sekmesi, şablon galerili rapor sihirbazı, ifade düzenleyici
 - Geri al / yinele, kes / kopyala / yapıştır / çoğalt, ok tuşlarıyla kaydırma, yakınlaştırma
 - Bilinmeyen alanlar olduğu gibi korunur; çıktı biçimi Rider eklentisindeki `ReportJson.write` ile aynıdır
 
-## Henüz olmayanlar
+### Henüz olmayanlar
 
-Çoklu seçim ve hizalama komutları, tablo/matris/grafik düzenleyicileri, stiller, kural sayfası, parametreler, filtre, çeviriler, sihirbaz, önizleme (bunlar `onRequest` ile ev sahibi uygulamaya bırakılır), panel içindeki öğelerin düzenlenmesi, detay raporu bantlarının kaldırılması.
+Çeviriler, sıralama, hesaplanan alanlar, parametre seçenek listeleri ve arama kaynakları (bunlar için dosya elle ya da Classic Designer ile düzenlenir), panel içindeki öğelerin düzenlenmesi, detay raporu bantlarının kaldırılması.

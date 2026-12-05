@@ -208,6 +208,9 @@
       return el('span', { class: 'cfx-menu-wrap' }, [button, menu]);
     }
 
+    const modal = el('div', { class: 'cfx-modal', hidden: true });
+    const scheduleButton = el('button', { class: 'cfx-btn', type: 'button', text: 'Schedule\u2026', title: 'Send this report by e-mail on a schedule', on: { click: function () { openSchedule(); } } });
+    buttons.push({ node: scheduleButton, enabled: function () { return canSchedule(); } });
     const backButton = tool('Back', 'Back to the previous report', back, function () { return state.history.length > 0; });
     setKids(toolRow, [
       backButton, reportSelect,
@@ -234,6 +237,7 @@
         return names.map(function (f) { return [f, Reporting ? Reporting.formatLabel(f) : f]; });
       }, function (format) { exportAs(format, false); }, hasPages),
       tool('Print', 'Print (opens the PDF)', function () { exportAs('Pdf', true); }, hasPages),
+      scheduleButton,
       opts.themeToggle === false ? null : el('button', { class: 'cfx-btn', type: 'button', text: 'Light / Dark', on: { click: function () { setTheme(state.theme === 'dark' ? 'light' : 'dark'); } } }),
     ]);
 
@@ -243,9 +247,107 @@
         el('aside', { class: 'cfx-up cfv-side' }, [el('h2', { class: 'cfx-bar', text: 'Parameters' }), formEl, marksBar, marksEl]),
         pagesEl,
       ]),
-      statusEl,
+      statusEl, modal,
     ]);
     host.replaceChildren(rootEl);
+
+    // ---- zamanlanmış gönderim: rapor seçili parametrelerle belirli zamanlarda basılır ve e-posta eki olarak gönderilir
+
+    const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const sched = { list: [], note: '', error: false, busy: false, form: null };
+    function canSchedule() { return !!(client && client.subscriptions) && !!state.name; }
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    /** Formdaki sıklıktan 5 alanlı cron: dakika saat ayın-günü ay haftanın-günü. */
+    function cronOf(f) {
+      const time = String(f.time || '09:00').split(':'), h = clamp(Number(time[0]) || 0, 0, 23), m = clamp(Number(time[1]) || 0, 0, 59);
+      if (f.every === 'weekdays') return m + ' ' + h + ' * * 1-5';
+      if (f.every === 'weekly') return m + ' ' + h + ' * * ' + f.weekday;
+      if (f.every === 'monthly') return m + ' ' + h + ' ' + f.day + ' * *';
+      return m + ' ' + h + ' * * *';
+    }
+    function describeCron(cron) {
+      const p = String(cron || '').trim().split(/\s+/);
+      if (p.length !== 5 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1]) || p[3] !== '*') return cron;
+      const at = ' at ' + two(Number(p[1])) + ':' + two(Number(p[0]));
+      if (p[2] === '*' && p[4] === '*') return 'Every day' + at;
+      if (p[2] === '*' && p[4] === '1-5') return 'Weekdays' + at;
+      if (p[2] === '*' && /^[0-7]$/.test(p[4])) return 'Every ' + WEEKDAYS[Number(p[4]) % 7] + at;
+      if (/^\d+$/.test(p[2]) && p[4] === '*') return 'Day ' + p[2] + ' of every month' + at;
+      return cron;
+    }
+    function scheduleFail(error) { sched.busy = false; sched.error = true; sched.note = error && error.message ? error.message + (arr(error.errors).length ? ': ' + error.errors.join('; ') : '') : String(error); renderSchedule(); }
+    function loadSchedules() {
+      client.subscriptions().then(function (list) { sched.list = arr(list).filter(function (x) { return x.document === state.name; }); sched.busy = false; renderSchedule(); }).catch(scheduleFail);
+    }
+    function closeSchedule() { modal.hidden = true; }
+    function openSchedule() {
+      if (!canSchedule()) return;
+      const title = (state.info && state.info.title) || state.name;
+      sched.form = { name: title, every: 'weekly', weekday: '1', day: '1', time: '09:00', recipients: '', format: 'Pdf', subject: '' };
+      sched.list = []; sched.note = ''; sched.error = false; sched.busy = true;
+      modal.hidden = false;
+      renderSchedule();
+      loadSchedules();
+    }
+    function requestOf(x, enabled) {
+      return { name: x.name, document: x.document, schedule: x.schedule, recipients: x.recipients, format: x.format, parameters: x.parameters || {}, culture: x.culture || null, timeZone: x.timeZone || null, subject: x.subject || null, enabled: enabled };
+    }
+    function createSchedule() {
+      const f = sched.form;
+      const recipients = f.recipients.split(/[,;\n]/).map(function (r) { return r.trim(); }).filter(Boolean);
+      if (!recipients.length || recipients.some(function (r) { return !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(r); })) { sched.error = true; sched.note = 'Enter the recipients\u2019 e-mail addresses, separated by commas.'; renderSchedule(); return; }
+      if (missing().length) { sched.error = true; sched.note = 'Fill in the report parameters first: ' + missing().map(function (p) { return p.caption || p.name; }).join(', '); renderSchedule(); return; }
+      let zone = null;
+      try { zone = Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (error) { /* saat dilimi bilinmiyorsa sunucu UTC kullanır */ }
+      sched.busy = true; sched.note = ''; sched.error = false;
+      renderSchedule();
+      client.createSubscription({ name: f.name || state.name, document: state.name, schedule: cronOf(f), recipients: recipients.join(', '), format: f.format, parameters: cleanValues(), culture: state.culture || null, timeZone: zone, subject: f.subject || null, enabled: true })
+        .then(function () { sched.note = 'Scheduled.'; f.recipients = ''; loadSchedules(); }).catch(scheduleFail);
+    }
+    function renderSchedule() {
+      const f = sched.form;
+      function field(key, props) { return el('input', Object.assign({ class: 'cfx-field', value: f[key], on: { input: function (e) { f[key] = e.target.value; } } }, props)); }
+      function choice(key, options, label) {
+        return el('select', { class: 'cfx-field', 'aria-label': label, on: { change: function (e) { f[key] = e.target.value; renderSchedule(); } } }, options.map(function (o) { return el('option', { value: o[0], text: o[1], selected: f[key] === o[0] }); }));
+      }
+      function row(text, control) { return el('label', { class: 'cfv-lab' }, [el('span', { text: text }), control]); }
+      const formats = (state.formats || ['Pdf', 'Xlsx', 'Docx', 'Html', 'Csv']).filter(function (x) { return ['Png', 'Jpeg'].indexOf(x) < 0; });
+      const when = el('span', { class: 'cfv-when' }, [
+        choice('every', [['daily', 'Every day'], ['weekdays', 'Weekdays (Mon-Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month']], 'Frequency'),
+        f.every === 'weekly' ? choice('weekday', WEEKDAYS.map(function (d, i) { return [String(i), d]; }), 'Day of the week') : null,
+        f.every === 'monthly' ? choice('day', Array.from({ length: 28 }, function (_, i) { return [String(i + 1), 'Day ' + (i + 1)]; }), 'Day of the month') : null,
+        field('time', { type: 'time', 'aria-label': 'Time', style: { width: '110px' } }),
+      ]);
+      const list = sched.list.map(function (x) {
+        return el('div', { class: 'cfv-sub' }, [
+          el('div', null, [
+            el('div', { class: 'cfv-sub-title', text: x.name + (x.enabled ? '' : ' (paused)') }),
+            el('div', { class: 'cfx-dim', text: describeCron(x.schedule) + ' \u00b7 ' + (Reporting ? Reporting.formatLabel(x.format) : x.format) + ' \u00b7 ' + x.recipients }),
+            x.lastError ? el('div', { class: 'cfx-error', text: 'Last run failed: ' + x.lastError }) : x.nextRunAt && x.enabled ? el('div', { class: 'cfx-dim', text: 'Next: ' + new Date(x.nextRunAt).toLocaleString() }) : null,
+          ]),
+          el('button', { class: 'cfx-btn', type: 'button', text: x.enabled ? 'Pause' : 'Resume', on: { click: function () { sched.busy = true; client.updateSubscription(x.id, requestOf(x, !x.enabled)).then(loadSchedules).catch(scheduleFail); } } }),
+          el('button', { class: 'cfx-btn', type: 'button', text: 'Delete', 'aria-label': 'Delete the schedule ' + x.name, on: { click: function () { sched.busy = true; client.deleteSubscription(x.id).then(loadSchedules).catch(scheduleFail); } } }),
+        ]);
+      });
+      setKids(modal, [el('div', { class: 'cfx-up cfx-dialog', role: 'dialog', 'aria-label': 'Schedule' }, [
+        el('h2', { class: 'cfx-bar', text: 'Schedule: ' + ((state.info && state.info.title) || state.name) }),
+        el('div', { class: 'cfv-dbody' }, [
+          el('div', { class: 'cfx-hint', text: 'The report is produced with the parameter values chosen on the left and sent as an e-mail attachment.' }),
+          row('Name', field('name', { type: 'text' })),
+          row('When', when),
+          row('Recipients', field('recipients', { type: 'text', placeholder: 'name@example.com, other@example.com' })),
+          row('Format', choice('format', formats.map(function (x) { return [x, Reporting ? Reporting.formatLabel(x) : x]; }), 'Format')),
+          row('Subject', field('subject', { type: 'text', placeholder: '(report title)' })),
+          el('h3', { class: 'cfv-cat', text: 'Schedules of this report' }),
+        ].concat(list.length ? list : [el('div', { class: 'cfx-hint', text: sched.busy ? 'Loading\u2026' : 'None yet.' })])),
+        el('div', { class: 'cfx-hint' + (sched.error ? ' cfx-error' : ''), role: 'status', text: sched.note }),
+        el('div', { class: 'cfv-buttons' }, [
+          el('button', { class: 'cfx-btn', type: 'button', text: 'Close', on: { click: closeSchedule } }),
+          el('button', { class: 'cfx-btn cfx-on', type: 'button', text: sched.busy ? 'Working\u2026' : 'Add schedule', disabled: sched.busy, on: { click: createSchedule } }),
+        ]),
+      ])]);
+    }
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !modal.hidden) closeSchedule(); });
 
     // ---- durum
 
@@ -468,6 +570,13 @@
       for (let i = 0; i < pagesEl.children.length; i++) if (pagesEl.children[i].offsetTop - pagesEl.offsetTop <= top) current = i;
       if (current !== state.page) { state.page = current; renderToolbar(); }
     });
+
+    // Cmd / Ctrl + tekerlek (ve iki parmakla kıstırma): yakınlaştırma.
+    pagesEl.addEventListener('wheel', function (e) {
+      if ((!e.ctrlKey && !e.metaKey) || !hasPages()) return;
+      e.preventDefault();
+      setScale(state.scale + (e.deltaY < 0 ? 0.1 : -0.1));
+    }, { passive: false });
 
     function setScale(value) {
       const page = state.page;
