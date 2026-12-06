@@ -75,10 +75,33 @@
   /** Kağıt (mm): ReportPage.PaperMillimeters ile aynı kural. */
   // Motorun bildiği kağıtlar adıyla saklanır; diğer hazır ölçüler Custom + width / height olarak yazılır (kısa kenar, uzun kenar; mm).
   const PAPERS = ['A4', 'A3', 'A5', 'Letter', 'Legal'];
+  // [ad, kısa kenar, uzun kenar, grup, rulo mu]. Rulo kağıtta (fiş yazıcısı) yükseklik içeriğe göre uzar; ölçüdeki yükseklik yalnızca tasarım içindir.
   const CUSTOM_PAPERS = [
-    ['A6', 105, 148], ['B4', 250, 353], ['B5', 176, 250], ['Executive', 184.2, 266.7], ['Tabloid', 279.4, 431.8],
-    ['Envelope DL', 110, 220], ['Envelope C5', 162, 229], ['Label 100 \u00d7 150', 100, 150], ['Receipt 80 mm', 80, 297], ['Receipt 58 mm', 58, 297],
+    ['A0', 841, 1189, 'ISO A'], ['A1', 594, 841, 'ISO A'], ['A2', 420, 594, 'ISO A'], ['A6', 105, 148, 'ISO A'], ['A7', 74, 105, 'ISO A'],
+    ['B3', 353, 500, 'ISO B'], ['B4', 250, 353, 'ISO B'], ['B5', 176, 250, 'ISO B'], ['B6', 125, 176, 'ISO B'],
+    ['Executive', 184.2, 266.7, 'North America'], ['Tabloid', 279.4, 431.8, 'North America'], ['Statement', 139.7, 215.9, 'North America'], ['Folio', 215.9, 330.2, 'North America'],
+    ['Envelope DL', 110, 220, 'Envelopes'], ['Envelope C4', 229, 324, 'Envelopes'], ['Envelope C5', 162, 229, 'Envelopes'], ['Envelope C6', 114, 162, 'Envelopes'], ['Envelope #10', 104.8, 241.3, 'Envelopes'],
+    ['Label 100 \u00d7 150', 100, 150, 'Labels and cards'], ['Label 100 \u00d7 100', 100, 100, 'Labels and cards'], ['Label 62 \u00d7 100', 62, 100, 'Labels and cards'], ['Label 50 \u00d7 30', 30, 50, 'Labels and cards'],
+    ['Card 85.6 \u00d7 54', 54, 85.6, 'Labels and cards'], ['Photo 10 \u00d7 15', 100, 150.1, 'Labels and cards'],
+    ['Receipt 80 mm', 80, 297, 'Receipt rolls', true], ['Receipt 58 mm', 58, 297, 'Receipt rolls', true], ['Receipt 57 mm', 57, 297, 'Receipt rolls', true],
+    ['Receipt 76 mm', 76, 297, 'Receipt rolls', true], ['Receipt 110 mm', 110, 297, 'Receipt rolls', true],
   ];
+  const PAPER_GROUPS = ['ISO A', 'ISO B', 'North America', 'Envelopes', 'Labels and cards', 'Receipt rolls'];
+  /** Kağıt seçimini sayfaya yazar: yerleşik ad, hazır özel ölçü (genişlik / yükseklik, rulo) ya da geçerli ölçüyle Custom. */
+  function applyPaper(root, value) {
+    const current = paper(root);
+    if (!obj(root.page)) root.page = {};
+    const page = root.page, preset = CUSTOM_PAPERS.find(function (c) { return c[0] === value; });
+    if (PAPERS.indexOf(value) >= 0) { page.size = value; delete page.width; delete page.height; delete page.rollPaper; return; }
+    page.size = 'Custom';
+    page.width = preset ? preset[1] : round3(Math.min(current[0], current[1]));
+    page.height = preset ? preset[2] : round3(Math.max(current[0], current[1]));
+    if (preset && preset[4]) { page.rollPaper = true; page.orientation = 'Portrait'; }
+    else if (preset) delete page.rollPaper;
+    // Küçük kağıtta (fiş, etiket, kart) varsayılan 15 mm kenar boşluğu içeriğe yer bırakmaz: 3 mm'ye iner
+    if (preset && (preset[4] || num(page, 'marginLeft', 15) + num(page, 'marginRight', 15) > page.width * 0.3)) { page.marginLeft = 3; page.marginRight = 3; }
+    if (preset && (preset[4] || num(page, 'marginTop', 15) + num(page, 'marginBottom', 15) > page.height * 0.3)) { page.marginTop = 3; page.marginBottom = 3; }
+  }
   /** Seçili kağıdın anahtarı: yerleşik adı, hazır özel ölçünün adı ya da 'Custom'. */
   function paperName(root) {
     const page = obj(root.page) || {};
@@ -223,7 +246,7 @@
   const REPORT_PROPS = [['Report', [['name', 'Name', 'text'], ['title', 'Title', 'text'], ['dataSource', 'Data source', 'text'], ['culture', 'Culture', 'text']]]];
   const PAGE_PROPS = [['Page', [
     ['size', 'Paper', 'enum', ['A4', 'A3', 'A5', 'Letter', 'Legal', 'Custom']], ['orientation', 'Orientation', 'enum', ['Portrait', 'Landscape']],
-    ['width', 'Width', 'num'], ['height', 'Height', 'num'],
+    ['width', 'Width', 'num'], ['height', 'Height', 'num'], ['rollPaper', 'Roll paper', 'bool'],
     ['marginLeft', 'Margin left', 'num'], ['marginTop', 'Margin top', 'num'], ['marginRight', 'Margin right', 'num'], ['marginBottom', 'Margin bottom', 'num'],
   ]]];
 
@@ -714,28 +737,24 @@
 
     // Kağıt ve yön: araç çubuğundan seçilir (rapor özelliklerindeki Page bölümüyle aynı alanlar).
     const paperSelect = el('select', { class: 'cfx-field', title: 'Paper size', 'aria-label': 'Paper size', on: { change: function () {
-      const value = paperSelect.value, preset = CUSTOM_PAPERS.find(function (c) { return c[0] === value; });
-      const current = paper(state.root);
-      mutate(function () {
-        if (!obj(state.root.page)) state.root.page = {};
-        const page = state.root.page;
-        if (PAPERS.indexOf(value) >= 0) { page.size = value; delete page.width; delete page.height; }
-        else {
-          page.size = 'Custom';
-          page.width = preset ? preset[1] : round3(Math.min(current[0], current[1]));
-          page.height = preset ? preset[2] : round3(Math.max(current[0], current[1]));
-        }
-        if (value === 'Custom') { state.sel = null; state.tab = 'props'; }
-      });
-      if (value === 'Custom') setStatus('Set the paper width and height under Page in the properties panel.');
-    } } }, [
-      el('optgroup', { label: 'Standard' }, PAPERS.map(function (name) { return el('option', { value: name, text: name }); })),
-      el('optgroup', { label: 'More sizes' }, CUSTOM_PAPERS.map(function (c) { return el('option', { value: c[0], text: c[0] + '  (' + c[1] + ' \u00d7 ' + c[2] + ' mm)' }); })),
-      el('option', { value: 'Custom', text: 'Custom size\u2026' }),
-    ]);
+      const value = paperSelect.value;
+      mutate(function () { applyPaper(state.root, value); });
+      if (value === 'Custom') openPageSetup(); // genişlik ve yükseklik pencerede yazılır
+    } } }, paperOptions());
     const orientationSelect = el('select', { class: 'cfx-field', title: 'Orientation', 'aria-label': 'Orientation', on: { change: function () {
       mutate(function () { if (!obj(state.root.page)) state.root.page = {}; state.root.page.orientation = orientationSelect.value; });
     } } }, ['Portrait', 'Landscape'].map(function (o) { return el('option', { value: o, text: o }); }));
+
+    /** Kağıt listesi: yerleşikler, gruplu hazır ölçüler ve Custom. */
+    function paperOptions() {
+      return [el('optgroup', { label: 'Standard' }, PAPERS.map(function (name) { return el('option', { value: name, text: name }); }))]
+        .concat(PAPER_GROUPS.map(function (group) {
+          return el('optgroup', { label: group }, CUSTOM_PAPERS.filter(function (c) { return c[3] === group; }).map(function (c) {
+            return el('option', { value: c[0], text: c[0] + '  (' + c[1] + ' \u00d7 ' + (c[4] ? 'roll' : c[2]) + ' mm)' });
+          }));
+        }))
+        .concat([el('option', { value: 'Custom', text: 'Custom size\u2026' })]);
+    }
 
     function buildToolbars() {
       function viewButton(text, view) {
@@ -983,7 +1002,12 @@
       const scale = el('div', { class: 'cfx-ruler-scale', style: { width: px(width) + 'px' } });
       for (let mm = 0; mm < width; mm += 20) scale.appendChild(el('span', { text: String(mm), style: { left: px(mm) + 'px' } }));
       const page = obj(state.root.page) || {};
-      const rows = [el('div', { class: 'cfx-ruler' }, [el('div', { class: 'cfx-ruler-corner', text: paperName(state.root) + ' · mm' }), scale])];
+      const size = paper(state.root);
+      const corner = el('button', {
+        class: 'cfx-ruler-corner', type: 'button', title: 'Page setup: paper, size, orientation, margins (' + round3(size[0]) + ' \u00d7 ' + (page.rollPaper ? 'roll' : round3(size[1])) + ' mm)',
+        text: paperName(state.root) + (page.rollPaper ? ' · roll' : ' · mm') + ' \u25be', on: { click: openPageSetup },
+      });
+      const rows = [el('div', { class: 'cfx-ruler' }, [corner, scale])];
       Object.keys(bodyBySlot).forEach(function (k) { delete bodyBySlot[k]; });
       const grid = px(5);
       bands().forEach(function (entry) {
@@ -1862,6 +1886,74 @@
       });
     }
     const OPERATORS = [['Equal', '='], ['NotEqual', '≠'], ['LessThan', '<'], ['LessThanOrEqual', '≤'], ['GreaterThan', '>'], ['GreaterThanOrEqual', '≥'], ['Between', 'between'], ['In', 'in list'], ['NotIn', 'not in list'], ['Contains', 'contains'], ['StartsWith', 'starts with'], ['IsNull', 'is empty'], ['IsNotNull', 'is not empty']];
+    /** Sayfa yapısı: kağıt, ölçü, yön, kenar boşlukları ve rulo kağıt (fiş yazıcısı). Cetvelin köşesinden ya da kağıt listesinden açılır. */
+    function openPageSetup() {
+      openDialog(function () {
+        if (!obj(state.root.page)) state.root.page = {};
+        const page = state.root.page, size = paper(state.root), custom = page.size === 'Custom', again = function () { dlg.render(); };
+        const paperList = el('select', { class: 'cfx-field', 'aria-label': 'Paper', title: 'Paper', on: { change: function (e) {
+          const value = e.target.value;
+          change(function () { applyPaper(state.root, value); });
+        } } }, paperOptions());
+        paperList.value = paperName(state.root);
+        function side(key, label, fallback) {
+          const input = el('input', { class: 'cfx-field', type: 'number', min: 0, step: 'any', 'aria-label': label, title: label, value: String(round3(num(page, key, fallback))), on: { change: function (e) {
+            const v = Number(e.target.value);
+            if (!(v >= 0)) { dlg.render(); return; }
+            change(function () { page[key] = round3(v); });
+          } } });
+          return labeled(label, input);
+        }
+        // Ölçü alanları her zaman yazılabilir: yerleşik bir kağıtta değiştirilirse kağıt Custom olur.
+        function dimension(key, label, value) {
+          const input = el('input', { class: 'cfx-field', type: 'number', min: 10, max: 5000, step: 'any', 'aria-label': label, title: label, value: String(round3(value)), disabled: key === 'height' && !!page.rollPaper, on: { change: function (e) {
+            const v = Number(e.target.value);
+            if (!(v >= 10 && v <= 5000)) { dlg.render(); return; }
+            change(function () {
+              const current = paper(state.root);
+              page.size = 'Custom';
+              page.width = round3(key === 'width' ? v : current[0]);
+              page.height = round3(key === 'height' ? v : current[1]);
+              if (page.rollPaper && page.height < page.width) page.height = page.width; // ruloda genişlik her zaman kısa kenar
+              // Ölçüler yazıldığı gibi kalsın: yön, genişlik ve yüksekliğe göre belirlenir
+              page.orientation = page.width > page.height && !page.rollPaper ? 'Landscape' : 'Portrait';
+            });
+          } } });
+          return labeled(label, input);
+        }
+        const content = round3(size[0] - num(page, 'marginLeft', 15) - num(page, 'marginRight', 15));
+        frame('Page setup', [
+          el('div', { class: 'cfx-form' }, [
+            labeled('Paper', paperList),
+            dimension('width', 'Width (mm)', size[0]),
+            dimension('height', page.rollPaper ? 'Height (mm, design only)' : 'Height (mm)', size[1]),
+            labeled('Orientation', bound(page, 'orientation', { type: 'select', label: 'Orientation', options: ['Portrait', 'Landscape'], keep: true, after: again })),
+          ]),
+          el('div', { class: 'cfx-form' }, [
+            side('marginLeft', 'Margin left (mm)', 15), side('marginRight', 'Margin right (mm)', 15),
+            side('marginTop', 'Margin top (mm)', 15), side('marginBottom', 'Margin bottom (mm)', 15),
+          ]),
+          el('div', { class: 'cfx-form' }, [
+            labeled('Roll paper', bound(page, 'rollPaper', { type: 'checkbox', label: 'Roll paper (receipt and thermal printers)', after: function () {
+              if (!page.rollPaper) { dlg.render(); return; }
+              // Ruloda genişlik kısa kenardır ve yön dikeydir (motor ölçüyü böyle okur)
+              change(function () {
+                const current = paper(state.root);
+                page.size = 'Custom';
+                page.width = round3(Math.min(current[0], current[1]));
+                page.height = round3(Math.max(current[0], current[1]));
+                page.orientation = 'Portrait';
+              });
+            } })),
+            page.rollPaper ? labeled('Maximum length (mm)', bound(page, 'rollPaperMaxLength', { type: 'number', label: 'Maximum length (mm)', placeholder: '5000' })) : null,
+          ]),
+          el('div', { class: 'cfx-hint', text: page.rollPaper
+            ? 'Roll paper: the page grows with the content and prints as one long page, so only the width matters. Use small margins (2 to 4 mm) for receipt printers.'
+            : 'Printable width: ' + content + ' mm' + (custom ? '. Custom sizes are saved with the report.' : '.') + (content < 20 ? ' The margins leave almost no room for content.' : '') }),
+        ], [], false);
+      });
+    }
+
     function openFilter() {
       openDialog(function () {
         const byName = {};

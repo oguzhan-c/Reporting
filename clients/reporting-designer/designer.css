@@ -14,7 +14,8 @@
 .cfx-desk { flex: 1; min-width: 0; overflow: auto; padding: 20px; background: var(--desk); display: flex; flex-direction: column; align-items: flex-start; }
 .cfx-page { margin: 0 auto; background: #ffffff; border: 1px solid #12306b; border-radius: 2px; box-shadow: 4px 4px 0 var(--lo2); flex: none; }
 .cfx-ruler { display: flex; border-bottom: 1px solid var(--rule); background: var(--face); color: var(--ink); font-size: 10px; }
-.cfx-ruler-corner { width: 132px; flex: none; padding: 3px 6px; border-right: 1px solid var(--rule); }
+.cfx-ruler-corner { width: 132px; flex: none; padding: 3px 6px; border: 0; border-right: 1px solid var(--rule); background: transparent; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfx-ruler-corner:hover { background: var(--bar); color: #ffffff; }
 .cfx-ruler-scale { position: relative; height: 18px; flex: none; }
 .cfx-ruler-scale span { position: absolute; top: 3px; padding-left: 3px; border-left: 1px solid var(--rule); height: 12px; }
 .cfx-band { display: flex; border-bottom: 1px solid #9db1d6; position: relative; }
