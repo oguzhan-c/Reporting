@@ -1,0 +1,259 @@
+{
+  "name": "Fis",
+  "title": "Fiş (80 mm rulo)",
+  "category": "Belge",
+  "description": "Fiş ve termal yazıcılar için 80 mm rulo kağıt: her belge ayrı fiş; kalemler, adet ve tutar, altta toplam. Sayfa içeriğe göre uzar.",
+  "slots": [
+    {
+      "name": "belgeNo",
+      "caption": "Fiş numarası alanı",
+      "hints": [
+        "receiptno",
+        "fisno",
+        "invoiceno",
+        "belgeno",
+        "orderid",
+        "fis",
+        "belge",
+        "number",
+        "no",
+        "id"
+      ]
+    },
+    {
+      "name": "tarih",
+      "caption": "Tarih alanı",
+      "type": "Date",
+      "hints": [
+        "orderdate",
+        "invoicedate",
+        "date",
+        "tarih"
+      ]
+    },
+    {
+      "name": "urun",
+      "caption": "Ürün alanı",
+      "type": "String",
+      "hints": [
+        "productname",
+        "product",
+        "urun",
+        "description",
+        "aciklama",
+        "name",
+        "ad"
+      ]
+    },
+    {
+      "name": "miktar",
+      "caption": "Adet alanı",
+      "type": "Number",
+      "hints": [
+        "quantity",
+        "miktar",
+        "adet",
+        "qty"
+      ]
+    },
+    {
+      "name": "tutar",
+      "caption": "Tutar alanı",
+      "type": "Number",
+      "hints": [
+        "linetotal",
+        "tutar",
+        "amount",
+        "total"
+      ]
+    }
+  ],
+  "document": {
+    "page": {
+      "size": "Custom",
+      "width": 80,
+      "height": 200,
+      "orientation": "Portrait",
+      "rollPaper": true,
+      "marginLeft": 3,
+      "marginRight": 3,
+      "marginTop": 3,
+      "marginBottom": 3
+    },
+    "groups": [
+      {
+        "expression": "[$belgeNo]",
+        "pageBreakBefore": true,
+        "header": {
+          "height": 24,
+          "items": [
+            {
+              "type": "text",
+              "text": "[$$title]",
+              "x": 0,
+              "y": 0,
+              "width": 74,
+              "height": 7,
+              "fontSize": 13,
+              "bold": true,
+              "align": "Center"
+            },
+            {
+              "type": "text",
+              "text": "[$belgeNo.caption]: {[$belgeNo]}",
+              "x": 0,
+              "y": 8,
+              "width": 40,
+              "height": 5,
+              "fontSize": 8
+            },
+            {
+              "type": "text",
+              "text": "{[$tarih]}",
+              "x": 40,
+              "y": 8,
+              "width": 34,
+              "height": 5,
+              "fontSize": 8,
+              "align": "Right",
+              "format": "g"
+            },
+            {
+              "type": "line",
+              "x": 0,
+              "y": 14.5,
+              "width": 74,
+              "height": 0,
+              "color": "#000000",
+              "thickness": 0.3
+            },
+            {
+              "type": "text",
+              "text": "[$urun.caption]",
+              "x": 0,
+              "y": 16,
+              "width": 42,
+              "height": 5,
+              "fontSize": 8,
+              "bold": true
+            },
+            {
+              "type": "text",
+              "text": "[$miktar.caption]",
+              "x": 42,
+              "y": 16,
+              "width": 10,
+              "height": 5,
+              "fontSize": 8,
+              "bold": true,
+              "align": "Right"
+            },
+            {
+              "type": "text",
+              "text": "[$tutar.caption]",
+              "x": 52,
+              "y": 16,
+              "width": 22,
+              "height": 5,
+              "fontSize": 8,
+              "bold": true,
+              "align": "Right"
+            },
+            {
+              "type": "line",
+              "x": 0,
+              "y": 22.5,
+              "width": 74,
+              "height": 0,
+              "color": "#000000",
+              "thickness": 0.3
+            }
+          ]
+        },
+        "footer": {
+          "height": 22,
+          "items": [
+            {
+              "type": "line",
+              "x": 0,
+              "y": 1,
+              "width": 74,
+              "height": 0,
+              "color": "#000000",
+              "thickness": 0.3
+            },
+            {
+              "type": "text",
+              "text": "TOPLAM",
+              "x": 0,
+              "y": 3,
+              "width": 34,
+              "height": 7,
+              "bold": true,
+              "fontSize": 12
+            },
+            {
+              "type": "text",
+              "text": "{Sum([$tutar])}",
+              "x": 34,
+              "y": 3,
+              "width": 40,
+              "height": 7,
+              "align": "Right",
+              "bold": true,
+              "fontSize": 12,
+              "format": "N2"
+            },
+            {
+              "type": "text",
+              "text": "Teşekkür ederiz",
+              "x": 0,
+              "y": 13,
+              "width": 74,
+              "height": 5,
+              "fontSize": 8,
+              "align": "Center"
+            }
+          ]
+        }
+      }
+    ],
+    "detail": {
+      "height": 5,
+      "items": [
+        {
+          "type": "text",
+          "text": "{[$urun]}",
+          "x": 0,
+          "y": 0,
+          "width": 42,
+          "height": 5,
+          "fontSize": 8,
+          "canGrow": true
+        },
+        {
+          "type": "text",
+          "text": "{[$miktar]}",
+          "x": 42,
+          "y": 0,
+          "width": 10,
+          "height": 5,
+          "fontSize": 8,
+          "align": "Right",
+          "format": "N0"
+        },
+        {
+          "type": "text",
+          "text": "{[$tutar]}",
+          "x": 52,
+          "y": 0,
+          "width": 22,
+          "height": 5,
+          "fontSize": 8,
+          "align": "Right",
+          "format": "N2"
+        }
+      ]
+    }
+  }
+}

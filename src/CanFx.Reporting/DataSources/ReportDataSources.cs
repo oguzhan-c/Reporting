@@ -217,7 +217,7 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
         {
             // filtreler bellekte uygulanır
         }
-        List<object?[]> rows2 = await ReadAsync(filtered, cancellationToken).ConfigureAwait(false);
+        List<object?[]> rows2 = await ReadFilteredAsync(query, filtered, cancellationToken).ConfigureAwait(false);
         return engine.Run(definition, new ReportDataSet(Fields, rows2)) with { ModeReason = reason };
     }
 
@@ -237,20 +237,65 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             // filtreler bellekte uygulanır
         }
 
-        List<object?[]> rows;
-        try
-        {
-            rows = await ReadAsync(query, cancellationToken).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!ReferenceEquals(query, source) && ex is not OperationCanceledException)
-        {
-            // Sağlayıcı süzgeci çalıştıramadı (ör. Npgsql: 'timestamp with time zone' sütunu türü belirsiz tarih sabitiyle
-            // karşılaştırılamaz): satırlar süzgeçsiz okunur, süzme aşağıda bellekte yapılır.
-            rows = await ReadAsync(source, cancellationToken).ConfigureAwait(false);
-        }
+        List<object?[]> rows = await ReadFilteredAsync(source, query, cancellationToken).ConfigureAwait(false);
 
         // Filtreler bellekte yeniden uygulanır (veritabanında uygulananlar için zararsız), hesaplanmış alanlar eklenir.
         return engine.Filter(definition, new ReportDataSet(Fields, rows));
+    }
+
+    /// <summary>
+    /// Süzgeçli sorguyu okur. Sağlayıcı sorguyu çalıştıramazsa sırayla: (1) türü belirsiz tarih sabitleri UTC sayılarak
+    /// yeniden denenir (ör. Npgsql: <c>timestamp with time zone</c> sütunu yalnızca UTC tarihle karşılaştırılır; yalnızca
+    /// tarih girilen parametre türü belirsiz gelir), (2) satırlar süzgeçsiz okunur ve süzme bellekte yapılır. İki yolda da
+    /// sonuç aynıdır: bellekteki karşılaştırma tarihin türüne bakmaz.
+    /// </summary>
+    private async Task<List<object?[]>> ReadFilteredAsync(IQueryable<T> source, IQueryable<T> filtered, CancellationToken cancellationToken)
+    {
+        if (ReferenceEquals(source, filtered))
+            return await ReadAsync(source, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            return await ReadAsync(filtered, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsProviderFailure(ex))
+        {
+            var utc = new UtcDateConstants();
+            Expression rewritten = utc.Visit(filtered.Expression);
+            if (utc.Changed)
+            {
+                try
+                {
+                    return await ReadAsync(filtered.Provider.CreateQuery<T>(rewritten), cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception retry) when (IsProviderFailure(retry))
+                {
+                    // sorun tarih türü değil: bellekte süz
+                }
+            }
+
+            return await ReadAsync(source, cancellationToken).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Sağlayıcının sorguyu çalıştıramaması: iptal ve raporun kendi sınırları (ör. satır sınırı) bunlardan değildir.</summary>
+    private static bool IsProviderFailure(Exception ex) => ex is not (OperationCanceledException or ReportDefinitionException);
+
+    /// <summary>Türü belirsiz (<see cref="DateTimeKind.Unspecified"/>) tarih sabitlerini UTC yapar.</summary>
+    private sealed class UtcDateConstants : ExpressionVisitor
+    {
+        public bool Changed { get; private set; }
+
+        protected override Expression VisitConstant(ConstantExpression node)
+        {
+            if (node.Value is DateTime { Kind: DateTimeKind.Unspecified } date)
+            {
+                Changed = true;
+                return Expression.Constant(DateTime.SpecifyKind(date, DateTimeKind.Utc), node.Type);
+            }
+
+            return base.VisitConstant(node);
+        }
     }
 
     /// <summary>

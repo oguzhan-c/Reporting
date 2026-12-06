@@ -1,5 +1,5 @@
 // designer.js: CanFx rapor tasarımcısı (.cfxreport) — bağımlılıksız, derleme adımı olmayan tarayıcı modülü.
-// Kullanım: CanFxDesigner.mount(element, { report, theme, sources, templates, functions, client, onChange, onSave, onRequest, onAuto, onPreview })
+// Kullanım: CanFxDesigner.mount(element, { report, theme, locale, sources, templates, functions, client, onChange, onSave, onRequest, onAuto, onPreview })
 // Tasarımcı yalnızca rapor ağacını (JSON) değiştirir; bilmediği alanlara dokunmaz, böylece yeni sürümlerin alanları kaybolmaz.
 // Ölçüler milimetredir; ekrana zoom * 96 / 25.4 ile çevrilir (Rider eklentisindeki tuvalle aynı kural).
 (function () {
@@ -7,6 +7,16 @@
 
   const Icons = window.CanFxIcons;
   const MM = 96 / 25.4;
+
+  // Arayüz dili: mount(host, { locale: 'tr' }). Sözlük i18n.js'tedir; yüklenmemişse ya da dil yoksa arayüz İngilizce kalır.
+  // Sayfadaki tasarımcılar aynı dili kullanır (son mount belirler).
+  let T = function (text) { return text; };
+  /** Biçim dizesi: F('Row {0}, column {1}', 2, 3). Dizenin kendisi çevrilir, değerler olduğu gibi yerleştirilir. */
+  function F(text) {
+    const args = arguments;
+    return T(text).replace(/\{(\d)\}/g, function (_, i) { const v = args[Number(i) + 1]; return v === undefined || v === null ? '' : String(v); });
+  }
+  const TRANSLATED = { text: 1, title: 1, placeholder: 1, 'aria-label': 1, label: 1 };
   const TAG_WIDTH = 132;
 
   // Araç kutusu: [tür, görünen ad, ikon adı]
@@ -45,10 +55,11 @@
     const node = document.createElement(tag);
     if (props) {
       Object.keys(props).forEach(function (key) {
-        const value = props[key];
+        let value = props[key];
         if (value === undefined || value === null) return;
+        if (TRANSLATED[key] === 1 && typeof value === 'string') value = T(value); // arayüz metni; kullanıcı içeriği 'raw' ile yazılır
         if (key === 'class') node.className = value;
-        else if (key === 'text') node.textContent = value;
+        else if (key === 'text' || key === 'raw') node.textContent = value;
         else if (key === 'icon') node.innerHTML = Icons.svg(value, props.iconSize || 24); // ikonlar sabit, güvenilir metin
         else if (key === 'iconSize') return;
         else if (key === 'style') Object.assign(node.style, value);
@@ -57,6 +68,8 @@
         else if (key in node && key !== 'list') node[key] = value;
         else node.setAttribute(key, value);
       });
+      // Değeri verilmemiş seçenekte değer, çevrilmemiş metindir (çeviri kaydedilen değeri değiştirmesin).
+      if (tag === 'option' && props.value === undefined && typeof props.text === 'string') node.value = props.text;
     }
     arr(kids).forEach(function (kid) {
       if (kid === null || kid === undefined || kid === false) return;
@@ -132,6 +145,34 @@
     return Math.max(20, paper(root)[0] - num(page, 'marginLeft', 15) - num(page, 'marginRight', 15));
   }
 
+  /**
+   * Basılabilir genişlik küçüldüyse taşan bantları yeni genişliğe sığdırır: bandın öğelerinin x ve genişlikleri (tablo sütunları
+   * ve panel içindekiler dahil) aynı oranla küçültülür, böylece yerleşim bozulmaz. Sığan bantlara dokunulmaz.
+   * Dönen değer: değişen bant sayısı.
+   */
+  function fitToPage(root, widthBefore) {
+    const width = contentWidth(root);
+    if (!(width < widthBefore - 0.01)) return 0;
+    function scale(items, ratio) {
+      arr(items).forEach(function (item) {
+        if (!obj(item)) return;
+        if (typeof item.x === 'number') item.x = round3(item.x * ratio);
+        if (typeof item.width === 'number') item.width = round3(Math.max(1, item.width * ratio));
+        if (Array.isArray(item.columns) && item.columns.every(function (c) { return typeof c === 'number'; })) item.columns = item.columns.map(function (c) { return round3(Math.max(1, c * ratio)); });
+        if (Array.isArray(item.items)) scale(item.items, ratio);
+      });
+    }
+    let changed = 0;
+    bandsOf(root).forEach(function (entry) {
+      const items = arr(entry.band.items);
+      const right = items.reduce(function (max, item) { return obj(item) ? Math.max(max, num(item, 'x') + num(item, 'width')) : max; }, 0);
+      if (right <= width + 0.01) return;
+      scale(items, width / Math.max(right, widthBefore));
+      changed++;
+    });
+    return changed;
+  }
+
   /** Bantlar basılış düzeninde: { slot, label, band, kind }. slot, bandın dosyadaki yoludur (groups[0].header ...). */
   function bandsOf(root) {
     const out = [];
@@ -139,33 +180,33 @@
       const band = obj(value);
       if (!band) return;
       out.push({ slot: slot, label: label, band: band, kind: kind });
-      arr(band.subBands).forEach(function (sub, i) { add(slot + '.subBands[' + i + ']', label + ': Sub-Band ' + (i + 1), sub, kind); });
+      arr(band.subBands).forEach(function (sub, i) { add(slot + '.subBands[' + i + ']', F('{0}: Sub-Band {1}', label, i + 1), sub, kind); });
     }
     function expression(group) { return (obj(group) && group.expression) || '?'; }
     const groups = arr(root.groups);
-    add('topMargin', 'Top Margin', root.topMargin, 'page');
-    add('reportHeader', 'Report Header', root.reportHeader, 'report');
-    add('pageHeader', 'Page Header', root.pageHeader, 'page');
-    groups.forEach(function (g, i) { add('groups[' + i + '].header', 'Group Header: ' + expression(g), obj(g) && g.header, 'group'); });
-    add('detail', 'Detail', root.detail, 'detail');
+    add('topMargin', T('Top Margin'), root.topMargin, 'page');
+    add('reportHeader', T('Report Header'), root.reportHeader, 'report');
+    add('pageHeader', T('Page Header'), root.pageHeader, 'page');
+    groups.forEach(function (g, i) { add('groups[' + i + '].header', F('Group Header: {0}', expression(g)), obj(g) && g.header, 'group'); });
+    add('detail', T('Detail'), root.detail, 'detail');
     const vertical = obj(root.verticalBands);
-    if (vertical) VERTICAL.forEach(function (v) { add('verticalBands.' + v[0], v[1], vertical[v[0]], 'detail'); });
+    if (vertical) VERTICAL.forEach(function (v) { add('verticalBands.' + v[0], T(v[1]), vertical[v[0]], 'detail'); });
     arr(root.detailReports).forEach(function (entry, i) {
       const report = obj(entry) && obj(entry.report);
       if (!report) return;
-      const name = 'Detail Report ' + (entry.name || report.dataSource || (i + 1));
+      const name = T('Detail Report ') + (entry.name || report.dataSource || (i + 1));
       const prefix = 'detailReports[' + i + '].report';
       const child = arr(report.groups);
-      add(prefix + '.reportHeader', name + ': Header', report.reportHeader, 'report');
-      child.forEach(function (g, k) { add(prefix + '.groups[' + k + '].header', name + ': Group Header: ' + expression(g), obj(g) && g.header, 'group'); });
-      add(prefix + '.detail', name + ': Detail', report.detail, 'detail');
-      for (let k = child.length - 1; k >= 0; k--) add(prefix + '.groups[' + k + '].footer', name + ': Group Footer: ' + expression(child[k]), obj(child[k]) && child[k].footer, 'group');
-      add(prefix + '.reportFooter', name + ': Footer', report.reportFooter, 'report');
-      add(prefix + '.noData', name + ': No Data', report.noData, 'page');
+      add(prefix + '.reportHeader', F('{0}: Header', name), report.reportHeader, 'report');
+      child.forEach(function (g, k) { add(prefix + '.groups[' + k + '].header', F('{0}: Group Header: {1}', name, expression(g)), obj(g) && g.header, 'group'); });
+      add(prefix + '.detail', F('{0}: Detail', name), report.detail, 'detail');
+      for (let k = child.length - 1; k >= 0; k--) add(prefix + '.groups[' + k + '].footer', F('{0}: Group Footer: {1}', name, expression(child[k])), obj(child[k]) && child[k].footer, 'group');
+      add(prefix + '.reportFooter', F('{0}: Footer', name), report.reportFooter, 'report');
+      add(prefix + '.noData', F('{0}: No Data', name), report.noData, 'page');
     });
-    for (let i = groups.length - 1; i >= 0; i--) add('groups[' + i + '].footer', 'Group Footer: ' + expression(groups[i]), obj(groups[i]) && groups[i].footer, 'group');
-    add('reportFooter', 'Report Footer', root.reportFooter, 'report');
-    add('pageFooter', 'Page Footer', root.pageFooter, 'page');
+    for (let i = groups.length - 1; i >= 0; i--) add('groups[' + i + '].footer', F('Group Footer: {0}', expression(groups[i])), obj(groups[i]) && groups[i].footer, 'group');
+    add('reportFooter', T('Report Footer'), root.reportFooter, 'report');
+    add('pageFooter', T('Page Footer'), root.pageFooter, 'page');
     add('bottomMargin', 'Bottom Margin', root.bottomMargin, 'page');
     add('noData', 'No Data', root.noData, 'page');
     return out;
@@ -210,7 +251,7 @@
 
   function typeLabel(item) {
     const tool = TOOL_BY_TYPE[item.type || 'text'];
-    return tool ? tool[1] : (item.type || 'Item');
+    return tool ? T(tool[1]) : (item.type || T('Item'));
   }
 
   /** Dosyaya yazılan metin: 2 boşluk girinti, sayılar 3 ondalığa yuvarlanır, sonda satır sonu (ReportJson.write ile aynı). */
@@ -297,7 +338,7 @@
     arr(template.slots).forEach(function (slot) {
       const field = byName[String(mapping[slot.name] || '').toLowerCase()];
       if (!field) errors.push('No field is chosen for: ' + (slot.caption || slot.name));
-      else if (!slotFits(slot, field)) errors.push((slot.caption || slot.name) + ' needs a ' + slot.type + ' field; ' + field.name + ' is ' + field.type + '.');
+      else if (!slotFits(slot, field)) errors.push(F('{0} needs a {1} field; {2} is {3}.', slot.caption || slot.name, T(slot.type), field.name, T(field.type)));
       else resolved[slot.name.toLowerCase()] = field;
     });
     if (errors.length) throw new Error(errors.join(' '));
@@ -364,6 +405,7 @@
 
   function mount(host, options) {
     const opts = options || {};
+    T = window.CanFxI18n && opts.locale ? window.CanFxI18n.translator(opts.locale) : function (text) { return text; };
     const state = {
       root: {}, sel: null, zoom: 1, snap: true, step: 1, undo: [], redo: [], tab: 'props', clip: null,
       allProps: false, groupPos: 'inner', sources: arr(opts.sources), status: '', theme: 'light', dirty: false,
@@ -413,7 +455,7 @@
       function apply(open) {
         panel.hidden = !open;
         button.textContent = open ? openGlyph : closedGlyph;
-        button.title = (open ? 'Hide the ' : 'Show the ') + name;
+        button.title = F(open ? 'Hide the {0}' : 'Show the {0}', T(name));
         button.setAttribute('aria-label', button.title);
         button.setAttribute('aria-expanded', String(open));
       }
@@ -472,7 +514,12 @@
       state.undo.push(JSON.stringify(state.root));
       if (state.undo.length > 200) state.undo.shift();
       state.redo = [];
+      const widthBefore = contentWidth(state.root);
       change();
+      // Sayfa daraldıysa (kağıt, yön ya da kenar boşluğu) taşan bantların öğeleri yeni genişliğe oranlanır; geri al eskisine döndürür.
+      const FIT_NOTE = 'Items were scaled to fit the new page width. Undo restores them.';
+      if (fitToPage(state.root, widthBefore) > 0) state.status = FIT_NOTE;
+      else if (state.status === FIT_NOTE) state.status = '';
       fixSelection();
       renderAll(keepSide);
       emit();
@@ -750,7 +797,7 @@
       return [el('optgroup', { label: 'Standard' }, PAPERS.map(function (name) { return el('option', { value: name, text: name }); }))]
         .concat(PAPER_GROUPS.map(function (group) {
           return el('optgroup', { label: group }, CUSTOM_PAPERS.filter(function (c) { return c[3] === group; }).map(function (c) {
-            return el('option', { value: c[0], text: c[0] + '  (' + c[1] + ' \u00d7 ' + (c[4] ? 'roll' : c[2]) + ' mm)' });
+            return el('option', { value: c[0], raw: T(c[0]) + '  (' + c[1] + ' \u00d7 ' + (c[4] ? T('roll') : c[2]) + ' mm)' });
           }));
         }))
         .concat([el('option', { value: 'Custom', text: 'Custom size\u2026' })]);
@@ -829,8 +876,8 @@
       sizeInput.value = item && isTextItem() ? num(item, 'fontSize', 9) : '';
       paperSelect.value = paperName(state.root);
       orientationSelect.value = obj(state.root.page) && state.root.page.orientation === 'Landscape' ? 'Landscape' : 'Portrait';
-      titleEl.textContent = (state.root.name || 'Report') + '.cfxreport';
-      chipEl.textContent = state.status || (state.root.dataSource ? 'Data source: ' + state.root.dataSource : 'No data source');
+      titleEl.textContent = (state.root.name || T('Report')) + '.cfxreport';
+      chipEl.textContent = state.status ? T(state.status) : state.root.dataSource ? T('Data source: ') + state.root.dataSource : T('No data source');
     }
 
     // ---- araç kutusu
@@ -853,7 +900,7 @@
       arr(state.root.groups).forEach(function (group, index) {
         if (!obj(group)) return;
         ['header', 'footer'].forEach(function (part) {
-          if (!obj(group[part])) out.push({ label: 'Group ' + (part === 'header' ? 'Header' : 'Footer') + ': ' + (group.expression || '?'), run: function () { addGroupPart(index, part); } });
+          if (!obj(group[part])) out.push({ label: F(part === 'header' ? 'Group Header: {0}' : 'Group Footer: {0}', group.expression || '?'), run: function () { addGroupPart(index, part); } });
         });
       });
       const band = selBand();
@@ -942,7 +989,7 @@
           let width = 0;
           for (let i = 0; i < span; i++) width += widths[column + i];
           column += span;
-          rowEl.appendChild(el('div', { class: 'cfx-td', text: cell.text || '', style: { width: px(width * scale) + 'px', fontWeight: cell.bold ? '700' : '', background: cell.background || '', color: cell.color || '' } }));
+          rowEl.appendChild(el('div', { class: 'cfx-td', raw: cell.text || '', style: { width: px(width * scale) + 'px', fontWeight: cell.bold ? '700' : '', background: cell.background || '', color: cell.color || '' } }));
         });
         return rowEl;
       }));
@@ -958,7 +1005,7 @@
         else if (item.color) node.style.background = item.color;
       } else if (TEXT_TYPES.indexOf(type) >= 0) {
         const text = type === 'pageinfo' ? '[' + (item.kind || 'Page') + ']' : (type === 'checkbox' ? '☐ ' : '') + (item.text || '');
-        node.appendChild(el('span', { text: text }));
+        node.appendChild(el('span', { raw: text }));
         if (item.wordWrap === false) node.classList.add('cfx-nowrap');
         node.style.fontSize = fontPx(item) + 'px';
         if (item.fontFamily) node.style.fontFamily = '"' + String(item.fontFamily).replace(/"/g, '') + '", Inter, Arial, sans-serif';
@@ -1004,8 +1051,8 @@
       const page = obj(state.root.page) || {};
       const size = paper(state.root);
       const corner = el('button', {
-        class: 'cfx-ruler-corner', type: 'button', title: 'Page setup: paper, size, orientation, margins (' + round3(size[0]) + ' \u00d7 ' + (page.rollPaper ? 'roll' : round3(size[1])) + ' mm)',
-        text: paperName(state.root) + (page.rollPaper ? ' · roll' : ' · mm') + ' \u25be', on: { click: openPageSetup },
+        class: 'cfx-ruler-corner', type: 'button', title: F('Page setup: paper, size, orientation, margins ({0} \u00d7 {1} mm)', round3(size[0]), page.rollPaper ? T('roll') : round3(size[1])),
+        raw: T(paperName(state.root)) + (page.rollPaper ? ' · ' + T('roll') : ' · mm') + ' \u25be', on: { click: openPageSetup },
       });
       const rows = [el('div', { class: 'cfx-ruler' }, [corner, scale])];
       Object.keys(bodyBySlot).forEach(function (k) { delete bodyBySlot[k]; });
@@ -1413,7 +1460,7 @@
       if (!result.ok) {
         // Ev sahibinin hatası uzun olabilir (komutun yardım metni): ilk satırı gösterilir.
         const first = String(result.error || '').split(/\r?\n|(?<=[.:]) (?=canfxgen )/)[0].trim();
-        wizard.note = first ? (first.length > 220 ? first.slice(0, 220) + '\u2026' : first) + ' (Is canfxgen up to date?)' : 'The report could not be generated.';
+        wizard.note = first ? F('{0} (Is canfxgen up to date?)', first.length > 220 ? first.slice(0, 220) + '\u2026' : first) : 'The report could not be generated.';
         renderWizard();
         return;
       }
@@ -1449,11 +1496,11 @@
         const field = byName[name] || { name: name };
         const candidate = arr(wizard.candidates).indexOf(name) >= 0;
         return el('div', { class: 'cfx-wrow' }, [
-          el('label', null, [el('input', { type: 'checkbox', checked: !!wizard.checked[name], on: { change: function (e) { wizard.checked[name] = e.target.checked; } } }), el('span', { text: field.caption || name })]),
+          el('label', null, [el('input', { type: 'checkbox', checked: !!wizard.checked[name], on: { change: function (e) { wizard.checked[name] = e.target.checked; } } }), el('span', { raw: field.caption || name })]),
           el('span', { class: 'cfx-dim', text: field.type || '' }),
           el('label', { title: 'Group the rows by this field' }, [el('input', { type: 'checkbox', checked: !!wizard.groups[name], on: { change: function (e) { wizard.groups[name] = e.target.checked; } } }), el('span', { text: candidate ? 'Group (suggested)' : 'Group' })]),
-          el('button', { class: 'cfx-tb', text: '↑', title: 'Move up', 'aria-label': 'Move ' + name + ' up', disabled: index === 0, on: { click: function () { move(index, -1); } } }),
-          el('button', { class: 'cfx-tb', text: '↓', title: 'Move down', 'aria-label': 'Move ' + name + ' down', disabled: index === wizard.fields.length - 1, on: { click: function () { move(index, 1); } } }),
+          el('button', { class: 'cfx-tb', text: '↑', title: 'Move up', 'aria-label': F('Move {0} up', name), disabled: index === 0, on: { click: function () { move(index, -1); } } }),
+          el('button', { class: 'cfx-tb', text: '↓', title: 'Move down', 'aria-label': F('Move {0} down', name), disabled: index === wizard.fields.length - 1, on: { click: function () { move(index, 1); } } }),
         ]);
       });
       return [
@@ -1478,8 +1525,8 @@
           const id = 'cfx-w-slot-' + slot.name;
           const fields = arr(source && source.fields).filter(function (f) { return slotFits(slot, f); });
           const select = el('select', { id: id, on: { change: function (e) { if (e.target.value) wizard.mapping[slot.name] = e.target.value; else delete wizard.mapping[slot.name]; renderWizard(); } } },
-            [el('option', { value: '', text: fields.length ? '(choose a field)' : '(no ' + String(slot.type || '').toLowerCase() + ' field)', selected: !wizard.mapping[slot.name] })].concat(fields.map(function (f) {
-              return el('option', { value: f.name, text: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name, selected: wizard.mapping[slot.name] === f.name });
+            [el('option', { value: '', text: fields.length ? '(choose a field)' : F('(no {0} field)', T(String(slot.type || ''))), selected: !wizard.mapping[slot.name] })].concat(fields.map(function (f) {
+              return el('option', { value: f.name, raw: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name, selected: wizard.mapping[slot.name] === f.name });
             })));
           map.push(el('div', { class: 'cfx-prow' }, [
             el('label', { htmlFor: id, class: wizard.mapping[slot.name] ? '' : 'cfx-error', text: slot.caption || slot.name, title: slot.description || slot.caption || slot.name }),
@@ -1497,7 +1544,7 @@
         wizard.source = e.target.value; wizard.groups = {}; wizard.note = '';
         if (auto) askSuggestion(); else pickTemplate(wizard.template);
       } } }, state.sources.map(function (x) {
-        return el('option', { value: x.name, text: x.caption || x.name, selected: x.name === wizard.source });
+        return el('option', { value: x.name, raw: x.caption || x.name, selected: x.name === wizard.source });
       }));
       const form = [
         el('label', { htmlFor: 'cfx-w-source', text: 'Data source' }), sourceSelect,
@@ -1646,7 +1693,7 @@
       }));
       expr.suggestions = exprSuggestions();
       const plain = expr.mode === 'text' && value.indexOf('{') < 0;
-      expr.status.textContent = problems.length ? problems.join(' · ') : value === '' ? 'Empty' : plain ? 'Plain text. Put expressions in braces: {[field]}' : 'No problems found';
+      expr.status.textContent = problems.length ? problems.map(T).join(' · ') : T(value === '' ? 'Empty' : plain ? 'Plain text. Put expressions in braces: {[field]}' : 'No problems found');
       expr.status.classList.toggle('cfx-error', problems.length > 0);
     }
     function exprLists() {
@@ -1655,7 +1702,7 @@
       const fields = [];
       exprFields().filter(function (f) { return hit(f.name) || hit(f.caption); }).forEach(function (f) {
         fields.push(el('button', { class: 'cfx-node', title: 'Insert [' + f.name + ']', on: { click: function () { exprInsert('[' + f.name + ']'); } } }, [
-          el('span', { text: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: f.type || '' }),
+          el('span', { raw: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: f.type || '' }),
         ]));
       });
       if (!fields.length) fields.push(el('div', { class: 'cfx-hint', text: exprFields().length ? 'No field matches.' : 'The report has no data source with known fields.' }));
@@ -1665,8 +1712,8 @@
         parameters.forEach(function (p) { fields.push(el('button', { class: 'cfx-node', text: '?' + p, title: 'Insert ?' + p, on: { click: function () { exprInsert('?' + p); } } })); });
       }
       const functions = state.functions.filter(function (f) { return hit(f.name) || hit(f.description); }).map(function (f) {
-        function show() { expr.help.textContent = f.signature + (f.description ? ': ' + f.description : ''); }
-        return el('button', { class: 'cfx-node', text: f.signature, title: f.description || f.signature, on: { click: function () { show(); exprInsert(f.name + '()', 1); }, mouseenter: show, focus: show } });
+        function show() { expr.help.textContent = f.signature + (f.description ? ': ' + T(f.description) : ''); }
+        return el('button', { class: 'cfx-node', raw: f.signature, title: f.description || f.signature, on: { click: function () { show(); exprInsert(f.name + '()', 1); }, mouseenter: show, focus: show } });
       });
       if (!functions.length) functions.push(el('div', { class: 'cfx-hint', text: 'No function matches.' }));
       setKids(expr.fieldList, [el('h3', { class: 'cfx-cat', text: 'Fields' })].concat(fields));
@@ -1698,7 +1745,7 @@
         ? 'Text with expressions in braces, for example: Total: {Sum([amount]):N2}. Click a field or a function to insert it.'
         : 'A single expression, for example: [amount] > 1000. Click a field or a function to insert it.' });
       setKids(modal, [el('div', { class: 'cfx-up cfx-dialog cfx-dialog-wide', role: 'dialog', 'aria-label': 'Expression editor' }, [
-        el('h2', { class: 'cfx-bar', text: 'Expression Editor' + (options.title ? ': ' + options.title : '') }),
+        el('h2', { class: 'cfx-bar', raw: T('Expression Editor') + (options.title ? ': ' + T(options.title) : '') }),
         expr.input, expr.suggest,
         el('input', { class: 'cfx-field cfx-expr-filter', type: 'search', placeholder: 'Search fields and functions', 'aria-label': 'Search fields and functions',
           on: { input: function (e) { expr.filter = e.target.value; exprLists(); }, keydown: function (e) { if (e.key === 'Escape') closeExpr(); e.stopPropagation(); } } }),
@@ -1762,10 +1809,10 @@
       const input = el('input', Object.assign(common, { type: 'text', value: isEmpty(value) ? '' : String(value), on: { change: function (e) { write(opt.parse ? opt.parse(e.target.value) : e.target.value); } } }));
       if (type === 'color') {
         const hex = /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff';
-        return el('span', { class: 'cfx-pair' }, [el('input', { type: 'color', value: hex, 'aria-label': (opt.label || 'Color') + ' picker', on: { change: function (e) { input.value = e.target.value; write(e.target.value); } } }), input]);
+        return el('span', { class: 'cfx-pair' }, [el('input', { type: 'color', value: hex, 'aria-label': F('{0} picker', T(opt.label || 'Color')), on: { change: function (e) { input.value = e.target.value; write(e.target.value); } } }), input]);
       }
       if (!opt.fx) return input;
-      return el('span', { class: 'cfx-pair' }, [input, el('button', { class: 'cfx-fx', text: 'ƒ', title: 'Expression editor', 'aria-label': 'Edit ' + (opt.label || 'value') + ' in the expression editor', on: { click: function () {
+      return el('span', { class: 'cfx-pair' }, [input, el('button', { class: 'cfx-fx', text: 'ƒ', title: 'Expression editor', 'aria-label': F('Edit {0} in the expression editor', T(opt.label || 'value')), on: { click: function () {
         openExpr({ title: opt.label, mode: opt.fx, value: isEmpty(target[key]) ? '' : String(target[key]), commit: function (text) { write(text); } });
       } } })]);
     }
@@ -1791,7 +1838,7 @@
         const names = styleNames();
         if (names.indexOf(dlg.data.name) < 0) dlg.data.name = names[0] || null;
         const style = dlg.data.name ? state.root.styles[dlg.data.name] : null;
-        const list = names.map(function (n) { return el('button', { class: 'cfx-node' + (n === dlg.data.name ? ' cfx-on' : ''), text: n, on: { click: function () { dlg.data.name = n; dlg.render(); } } }); });
+        const list = names.map(function (n) { return el('button', { class: 'cfx-node' + (n === dlg.data.name ? ' cfx-on' : ''), raw: n, on: { click: function () { dlg.data.name = n; dlg.render(); } } }); });
         if (!list.length) list.push(el('div', { class: 'cfx-hint', text: 'No styles yet. A style is a named look (font, colors, border) that items, bands and formatting rules can use.' }));
         const form = [];
         if (style) {
@@ -1843,7 +1890,7 @@
         const source = state.sources.find(function (x) { return x.name === current; });
         const options = [['', '(none)']].concat(state.sources.map(function (x) { return [x.name, x.caption && x.caption !== x.name ? x.caption + ' (' + x.name + ')' : x.name]; }));
         const fields = arr(source && source.fields).map(function (f) {
-          return el('div', { class: 'cfx-node' }, [el('span', { text: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: f.type || '' })]);
+          return el('div', { class: 'cfx-node' }, [el('span', { raw: f.caption && f.caption !== f.name ? f.caption + ' (' + f.name + ')' : f.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: f.type || '' })]);
         });
         frame('Data source', [
           el('div', { class: 'cfx-form' }, [labeled('Data source', bound(state.root, 'dataSource', { type: 'select', options: options, label: 'Data source', after: function () { dlg.render(); } }))]),
@@ -1949,7 +1996,7 @@
           ]),
           el('div', { class: 'cfx-hint', text: page.rollPaper
             ? 'Roll paper: the page grows with the content and prints as one long page, so only the width matters. Use small margins (2 to 4 mm) for receipt printers.'
-            : 'Printable width: ' + content + ' mm' + (custom ? '. Custom sizes are saved with the report.' : '.') + (content < 20 ? ' The margins leave almost no room for content.' : '') }),
+            : F('Printable width: {0} mm.', content) + (custom ? ' ' + T('Custom sizes are saved with the report.') : '') + (content < 20 ? ' ' + T('The margins leave almost no room for content.') : '') }),
         ], [], false);
       });
     }
@@ -2007,7 +2054,7 @@
               bound(row, 'header', { type: 'select', label: 'Row kind', options: [['', 'Data row'], ['true', 'Header row']], parse: function (v) { return v === 'true' ? true : null; }, after: function () { mutate(function () { if (row.header) delete row.repeat; else row.repeat = true; }, true); } }),
             ]),
           ].concat(row.cells.slice(0, columns.length).map(function (cell, c) {
-            return bound(cell, 'text', { label: 'Row ' + (r + 1) + ', column ' + (c + 1), placeholder: row.header ? 'Caption' : '{[field]}', fx: 'text', keep: true });
+            return bound(cell, 'text', { label: F('Row {0}, column {1}', r + 1, c + 1), placeholder: row.header ? 'Caption' : '{[field]}', fx: 'text', keep: true });
           })).concat([removeButton('Remove row ' + (r + 1), function () { change(function () { item.rows.splice(r, 1); }); })]));
         });
         frame('Table', [
@@ -2054,12 +2101,12 @@
           const list = Array.isArray(item[key]) ? item[key] : (item[key] = []);
           return [el('h3', { class: 'cfx-cat', text: title })].concat(list.length ? [] : [el('div', { class: 'cfx-hint', text: hint })]).concat(list.map(function (d, index) {
             return el('div', { class: 'cfx-grid cfx-g-dim' }, [
-              bound(d, 'field', { type: 'select', label: title + ' field', options: fieldOptions([['', '(field)']]), keep: true }),
+              bound(d, 'field', { type: 'select', label: F('{0} field', T(title)), options: fieldOptions([['', '(field)']]), keep: true }),
               bound(d, 'caption', { label: 'Caption', placeholder: 'Caption' }),
               bound(d, 'dateGrouping', { type: 'select', label: 'Date grouping', options: [['', '(no date grouping)'], 'Year', 'Quarter', 'Month', 'Day'] }),
-              removeButton('Remove ' + title.toLowerCase() + ' field ' + (index + 1), function () { change(function () { item[key].splice(index, 1); }); }),
+              removeButton(F('Remove {0} field {1}', T(title), index + 1), function () { change(function () { item[key].splice(index, 1); }); }),
             ]);
-          })).concat([el('div', { class: 'cfx-add' }, [addButton('Add to ' + title.toLowerCase(), function () { change(function () { item[key].push({ field: (exprFields()[0] || {}).name || '' }); }); })])]);
+          })).concat([el('div', { class: 'cfx-add' }, [addButton(F('Add to {0}', T(title)), function () { change(function () { item[key].push({ field: (exprFields()[0] || {}).name || '' }); }); })])]);
         }
         const measures = Array.isArray(item.measures) ? item.measures : (item.measures = []);
         const measureRows = measures.map(function (m, index) {
@@ -2130,7 +2177,7 @@
 
     const preview = { pending: 0 };
     function canPreview() { return !!opts.onPreview || !!opts.client; }
-    function previewNoteText(text, error) { previewNote.textContent = text || ''; previewNote.classList.toggle('cfx-error', !!error); }
+    function previewNoteText(text, error) { previewNote.textContent = T(text || ''); previewNote.classList.toggle('cfx-error', !!error); }
     /** Ev sahibinin yanıtı: { id, ok, html, error, info }. */
     function previewResult(result) {
       if (!result || result.id !== preview.pending) return;
@@ -2190,14 +2237,14 @@
         on: { change: function (e) { const text = e.target.value; commit(text === '' && key !== 'text' ? null : text); } } });
       if (kind === 'text' && EXPR_KEYS[key] && target !== state.root && target !== state.root.page) {
         // Düğme sırada önce gelir (son denetim etiketin bağlandığı girdidir), CSS ile sağda gösterilir.
-        return [el('button', { class: 'cfx-fx', text: '\u0192', title: 'Expression editor', 'aria-label': 'Edit ' + def[1] + ' in the expression editor', on: { click: function () {
+        return [el('button', { class: 'cfx-fx', text: '\u0192', title: 'Expression editor', 'aria-label': F('Edit {0} in the expression editor', T(def[1])), on: { click: function () {
           openExpr({ title: def[1], mode: EXPR_KEYS[key], value: target[key] === null || target[key] === undefined ? '' : String(target[key]),
             commit: function (text) { if (text !== (target[key] === null || target[key] === undefined ? '' : String(target[key]))) commit(text === '' && key !== 'text' ? null : text); } });
         } } }), input];
       }
       if (kind !== 'color') return [input];
       const hex = /^#[0-9a-f]{6}$/i.test(value || '') ? value : '#ffffff';
-      return [el('input', { type: 'color', value: hex, 'aria-label': def[1] + ' picker', on: { change: function (e) { input.value = e.target.value; commit(e.target.value); } } }), input];
+      return [el('input', { type: 'color', value: hex, 'aria-label': F('{0} picker', T(def[1])), on: { change: function (e) { input.value = e.target.value; commit(e.target.value); } } }), input];
     }
 
     function propRows(target, groups, always) {
@@ -2238,13 +2285,13 @@
         const special = itemEditor(item);
         rows.push(el('div', { class: 'cfx-stack' }, [
           special ? el('button', { class: 'cfx-btn', text: special[0], on: { click: function () { special[1](item); } } }) : null,
-          el('button', { class: 'cfx-btn', text: 'Formatting rules' + (arr(item.rules).length ? ' (' + item.rules.length + ')' : '') + '\u2026', on: { click: function () { openRules(item, typeLabel(item)); } } }),
+          el('button', { class: 'cfx-btn', raw: T('Formatting rules') + (arr(item.rules).length ? ' (' + item.rules.length + ')' : '') + '\u2026', on: { click: function () { openRules(item, typeLabel(item)); } } }),
         ]));
       } else if (band) {
         rows = propRows(band.band, BAND_PROPS, ['height']);
         const groupIndex = groupIndexOf(band.slot);
         if (groupIndex >= 0 && obj(arr(state.root.groups)[groupIndex])) rows = propRows(state.root.groups[groupIndex], [['Group', [['expression', 'Group by', 'text']]]], ['expression']).concat(rows);
-        rows.push(el('div', { class: 'cfx-stack' }, [el('button', { class: 'cfx-btn', text: 'Formatting rules' + (arr(band.band.rules).length ? ' (' + band.band.rules.length + ')' : '') + '\u2026', on: { click: function () { openRules(band.band, band.label); } } })]));
+        rows.push(el('div', { class: 'cfx-stack' }, [el('button', { class: 'cfx-btn', raw: T('Formatting rules') + (arr(band.band.rules).length ? ' (' + band.band.rules.length + ')' : '') + '\u2026', on: { click: function () { openRules(band.band, band.label); } } })]));
         if (removableBand(band.slot)) rows.push(el('div', { class: 'cfx-stack' }, [el('button', { class: 'cfx-btn', text: 'Remove this band', on: { click: function () { removeBand(band.slot); } } })]));
       } else {
         if (!obj(state.root.page)) state.root.page = {};
@@ -2261,10 +2308,10 @@
       }
       const rows = [];
       state.sources.forEach(function (source) {
-        rows.push(el('h3', { class: 'cfx-cat', text: (source.caption || source.name) + (source.name === state.root.dataSource ? ' (report source)' : '') }));
+        rows.push(el('h3', { class: 'cfx-cat', raw: source.name === state.root.dataSource ? F('{0} (report source)', source.caption || source.name) : (source.caption || source.name) }));
         arr(source.fields).forEach(function (field) {
           const row = el('button', { class: 'cfx-node cfx-field-row', title: 'Drag onto a band, or click to add to the selected band' }, [
-            el('span', { text: field.caption || field.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: field.type || '' }),
+            el('span', { raw: field.caption || field.name }), el('span', { class: 'cfx-grow' }), el('span', { class: 'cfx-dim', text: field.type || '' }),
           ]);
           row.addEventListener('pointerdown', function (e) {
             if (e.button !== 0) return;
@@ -2296,7 +2343,7 @@
         return el('button', { class: 'cfx-btn' + (state.tab === t[0] ? ' cfx-on' : ''), text: t[1], on: { click: function () { state.tab = t[0]; renderSide(); } } });
       }));
       const band = selBand(), item = selItem();
-      targetEl.textContent = item ? typeLabel(item) + (item.text ? ': ' + String(item.text).split('\n')[0] : '') + ' (' + band.label + ')' : band ? band.label : 'Report: ' + (state.root.name || '');
+      targetEl.textContent = item ? typeLabel(item) + (item.text ? ': ' + String(item.text).split('\n')[0] : '') + ' (' + band.label + ')' : band ? band.label : T('Report: ') + (state.root.name || '');
       if (state.tab === 'fields') renderFields();
       else if (state.tab === 'explorer') renderExplorer();
       else renderProps();
@@ -2304,15 +2351,15 @@
 
     function renderStatus() {
       const band = selBand(), item = selItem();
-      const where = multi() ? selIndexes().length + ' items selected (' + band.label + ')' : item
+      const where = multi() ? F('{0} items selected ({1})', selIndexes().length, band.label) : item
         ? typeLabel(item) + ' · x ' + round3(num(item, 'x')) + ', y ' + round3(num(item, 'y')) + ' · ' + round3(num(item, 'width')) + ' × ' + round3(num(item, 'height')) + ' mm'
-        : band ? band.label + ' · height ' + round3(num(band.band, 'height')) + ' mm' : 'Nothing selected';
+        : band ? F('{0} · height {1} mm', band.label, round3(num(band.band, 'height'))) : T('Nothing selected');
       const groups = arr(state.root.groups).map(function (g) { return obj(g) && g.expression; }).filter(Boolean);
       setKids(statusEl, [
-        el('span', { text: where }),
-        el('span', { text: 'Groups: ' + (groups.length ? groups.join(', ') : 'none') }),
+        el('span', { raw: where }),
+        el('span', { raw: T('Groups: ') + (groups.length ? groups.join(', ') : T('none')) }),
         el('div', { class: 'cfx-grow' }),
-        el('span', { text: 'Grid ' + state.step + ' mm · snap ' + (state.snap ? 'on' : 'off') }),
+        el('span', { raw: F('Grid {0} mm · snap {1}', state.step, T(state.snap ? 'on' : 'off')) }),
         el('span', { text: Math.round(state.zoom * 100) + '%' })
       ]);
     }

@@ -25,10 +25,27 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 
 ### Düzeltildi
 
+- `ReportEngine.DrillDown`: yıldan bağımsız tarih gruplamalarında (çeyrek, ay, haftanın günü, ayın günü, saat, yıl-hafta) ve
+  aralık / ilk harf gruplamalarında hücrenin satırları bulunamıyordu. Artık her satırın anahtarı pivotla aynı kuralla
+  hesaplanıp karşılaştırılır; boyut sayısından fazla anahtar verilirse hata döner.
+
 - EF Core kaynağında veritabanı sağlayıcısı süzgeçli sorguyu çalıştıramazsa (ör. Npgsql: `timestamp with time zone`
-  sütununun türü belirsiz tarihle karşılaştırılması) rapor artık hata vermez: satırlar okunur, süzme bellekte yapılır.
+  sütununun türü belirsiz tarihle karşılaştırılması) rapor artık hata vermez: sorgu önce tarih sabitleri UTC sayılarak
+  yeniden denenir (süzme veritabanında kalır), o da olmazsa satırlar okunur ve süzme bellekte yapılır. Pivot raporların
+  bellek modundaki okuması da aynı yolu kullanır.
 
 ### Eklendi
+- Web tasarımcı: sayfa daralınca (kağıt, yön ya da kenar boşluğu) taşan bantların öğeleri yeni genişliğe orantılı sığdırılır
+  (tablo sütunları ve panel içindekiler dahil); sığan bantlara dokunulmaz, geri al eski haline döndürür.
+- Hazır şablon: **Fiş (80 mm rulo)** (`Fis`): fiş ve termal yazıcılar için; her belge ayrı fiş, kalemler ve toplam.
+- Belge tasarımcısı ve görüntüleyici Türkçe: `CanFxDesigner.mount(el, { locale: 'tr' })`, `CanFxViewer.mount(el, { locale: 'tr' })`.
+  Çeviriler `i18n.js` dosyasındadır (yüklenmezse ya da dil verilmezse arayüz İngilizce kalır); yeni dil
+  `CanFxI18n.add('de', { ... })` ile eklenir. Yalnızca arayüz çevrilir: raporun içeriği, alan adları ve dosyaya yazılan
+  değerler aynı kalır. `tests/i18n.test.js` kaynak koddaki her arayüz metninin çevirisi olduğunu denetler.
+- Pivot hücresinden ayrıntıya inme: `POST /drilldown` hücreyi oluşturan ham satırları sayfalı ve sıralı döner
+  (`IReportService.DrillDownAsync`; hücre anahtarları kaynakta ön filtre olur, böylece yalnızca ilgili satırlar okunur).
+  Pivot arayüzünde hücreye tıklayınca ayrıntı penceresi açılır (sütun başlığına tıkla: sırala; önceki / sonraki sayfa).
+  `client.js`: `drillDown`.
 - Web tasarımcı: **Page setup** penceresi (cetvelin köşesindeki kağıt adına tıkla): 34 hazır kağıt (ISO A / B, Kuzey Amerika,
   zarflar, etiket ve kartlar, fiş ruloları), elle genişlik / yükseklik, yön, kenar boşlukları ve **rulo kağıt** (fiş ve termal
   yazıcılar: sayfa içeriğe göre uzar). Küçük kağıt seçilince kenar boşlukları 3 mm'ye iner. `tests/designer.test.js`.
@@ -36,6 +53,7 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
   boyut / değer / filtre ayarları, hesaplanmış alan), ara toplamlı ve açılır kapanır tablo, sütun / çizgi / pasta grafik,
   kaydet / aç / sil, Excel / PDF / CSV, gösterge paneli (`CanFxPivot.dashboard`); Türkçe ve İngilizce arayüz (`locale`).
   `client.js`: `run`, `validate`, `exportReport`, kayıtlı raporlar ve gösterge paneli yöntemleri. Deneme: `pivot.html`.
+  Parametreler: tanım penceresi (ad, tip, başlık, isteğe bağlı), filtreyi parametreye bağlama ve değer formu.
 - `tests/CanFx.Reporting.Postgres.Tests`: gerçek PostgreSQL'e karşı testler (`CAN_TEST_POSTGRES` verilirse çalışır).
 - Web tasarımcı: koşullu biçimlendirme kuralları ve stiller, veri kaynağı / parametre / filtre pencereleri, tablo / grafik / matris
   düzenleyicileri, çoklu seçim (Shift + tık, lastik bant, Cmd + A) ve *Arrange* menüsü (hizala, aynı boyut, dağıt), araç çubuğunda

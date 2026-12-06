@@ -113,11 +113,44 @@
     return out;
   }
 
-  function run(definition) {
+  function axes(definition, parameters) {
     const rowDimensions = definition.rows || [], columnDimensions = definition.columns || [], measures = definition.measures || [];
-    const matched = ROWS.filter(function (row) { return (definition.filters || []).every(function (f) { return matches(row, f); }); });
+    // Parametreye bağlı filtre değerini parametreden alır; değer verilmemişse (isteğe bağlı) uygulanmaz
+    const filters = (definition.filters || []).map(function (f) {
+      if (!f.parameter) return f;
+      const value = (parameters || {})[f.parameter];
+      return value === undefined || value === null || value === '' ? null : Object.assign({}, f, { values: [value] });
+    }).filter(Boolean);
+    const matched = ROWS.filter(function (row) { return filters.every(function (f) { return matches(row, f); }); });
     const rows = headers(matched, rowDimensions, { groupFirst: true, subtotals: definition.showSubtotals !== false, grandTotal: definition.showRowGrandTotal !== false });
     const columns = headers(matched, columnDimensions, { groupFirst: false, subtotals: definition.showSubtotals !== false, grandTotal: definition.showColumnGrandTotal !== false });
+    return { rowDimensions: rowDimensions, columnDimensions: columnDimensions, measures: measures, matched: matched, rows: rows, columns: columns };
+  }
+
+  /** Hücrenin ham satırları: başlık anahtarlarıyla eşleşen satır ve sütun kümelerinin kesişimi. */
+  function drillDown(request) {
+    const a = axes(request.definition || {}, request.parameters);
+    function pick(list, keys) {
+      const wanted = JSON.stringify(keys || []);
+      const header = list.find(function (h) { return JSON.stringify(h.keys) === wanted; });
+      return header ? header.rows : (keys || []).length === 0 ? a.matched : [];
+    }
+    const inColumn = new Set(pick(a.columns, request.columnKeys));
+    const cell = pick(a.rows, request.rowKeys).filter(function (row) { return inColumn.has(row); });
+    if (request.sortField) {
+      const field = request.sortField, sign = request.sortDescending ? -1 : 1;
+      cell.sort(function (x, y) { return x[field] > y[field] ? sign : x[field] < y[field] ? -sign : 0; });
+    }
+    const offset = Math.max(0, request.offset || 0), limit = Math.max(1, request.limit || 100);
+    return {
+      fields: FIELDS, totalCount: cell.length, offset: offset, limit: limit,
+      rows: cell.slice(offset, offset + limit).map(function (row) { return FIELDS.map(function (f) { return row[f.name]; }); }),
+    };
+  }
+
+  function run(definition, parameters) {
+    const a = axes(definition, parameters);
+    const rowDimensions = a.rowDimensions, columnDimensions = a.columnDimensions, measures = a.measures, matched = a.matched, rows = a.rows, columns = a.columns;
     const values = rows.map(function (r) {
       const inRow = new Set(r.rows);
       const line = [];
@@ -153,8 +186,9 @@
     client: {
       sources: function () { return later([{ name: 'sales', caption: 'Satışlar' }]); },
       source: function () { return later({ name: 'sales', caption: 'Satışlar', fields: FIELDS }); },
-      run: function (definition) { return later(run(definition)); },
+      run: function (definition, parameters) { return later(run(definition, parameters)); },
       validate: function () { return later({ valid: true, errors: [] }); },
+      drillDown: function (request) { return later(drillDown(request)); },
       exportReport: function () { return Promise.reject(new Error('Sahte sunucu dosya üretmez; gerçek çıktı için CanFx.Reporting sunucusuna bağlan.')); },
       savedReports: function () { return later(saved); },
       savedReport: function (id) { return later(saved.find(function (r) { return r.id === id; })); },

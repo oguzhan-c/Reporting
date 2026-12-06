@@ -1,5 +1,5 @@
 // viewer.js: CanFx rapor görüntüleyicisi — bağımlılıksız tarayıcı modülü.
-// Kullanım: CanFxViewer.mount(element, { client, report, parameters, culture, theme })
+// Kullanım: CanFxViewer.mount(element, { client, report, parameters, culture, locale, theme })
 // Sayfaları sunucu üretir (POST /documents/{ad}/pages): öğeler punto cinsinden konumlarıyla gelir, burada yalnızca çizilir.
 // Böylece ekrandaki sayfa ile PDF / Excel / Word çıktısı aynı düzeni paylaşır.
 (function () {
@@ -7,6 +7,15 @@
 
   const Icons = window.CanFxIcons;
   const Reporting = window.CanFxReporting;
+
+  // Arayüz dili: mount(host, { locale: 'tr' }). Sözlük i18n.js'tedir; yüklenmemişse ya da dil yoksa arayüz İngilizce kalır.
+  // Raporun içeriği (sayfalar, parametre başlıkları, seçenekler) çevrilmez: 'raw' ile yazılır.
+  let T = function (text) { return text; };
+  function F(text) {
+    const args = arguments;
+    return T(text).replace(/\{(\d)\}/g, function (_, i) { const v = args[Number(i) + 1]; return v === undefined || v === null ? '' : String(v); });
+  }
+  const TRANSLATED = { text: 1, title: 1, placeholder: 1, 'aria-label': 1, label: 1 };
   const PT = 96 / 72;
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const IMAGE_TYPES = /^image\/(png|jpeg|gif|bmp)$/;
@@ -19,10 +28,11 @@
     const node = document.createElement(tag);
     if (props) {
       Object.keys(props).forEach(function (key) {
-        const value = props[key];
+        let value = props[key];
         if (value === undefined || value === null) return;
+        if (TRANSLATED[key] === 1 && typeof value === 'string') value = T(value);
         if (key === 'class') node.className = value;
-        else if (key === 'text') node.textContent = value;
+        else if (key === 'text' || key === 'raw') node.textContent = value;
         else if (key === 'icon') node.innerHTML = Icons.svg(value, 24); // ikonlar sabit, güvenilir metin
         else if (key === 'style') Object.assign(node.style, value);
         else if (key === 'on') Object.keys(value).forEach(function (k) { node.addEventListener(k, value[k]); });
@@ -71,7 +81,7 @@
       if (e.borderLeft) frame.borderLeft = border;
     }
     const text = arr(e.lines).join('\n');
-    const content = top ? [text] : [el('span', { text: text })];
+    const content = top ? [text] : [el('span', { raw: text })];
     const cls = 'cfv-el cfv-text' + (highlight ? ' cfv-match' : '');
     const angle = e.angle || 0;
     if (angle === 90 || angle === 180 || angle === 270) {
@@ -160,6 +170,7 @@
 
   function mount(host, options) {
     const opts = options || {};
+    T = window.CanFxI18n && opts.locale ? window.CanFxI18n.translator(opts.locale) : function (text) { return text; };
     const client = opts.client;
     const state = {
       reports: [], name: null, info: null, values: {}, lookups: {}, printed: null, scale: 1, page: 0,
@@ -268,11 +279,11 @@
     function describeCron(cron) {
       const p = String(cron || '').trim().split(/\s+/);
       if (p.length !== 5 || !/^\d+$/.test(p[0]) || !/^\d+$/.test(p[1]) || p[3] !== '*') return cron;
-      const at = ' at ' + two(Number(p[1])) + ':' + two(Number(p[0]));
-      if (p[2] === '*' && p[4] === '*') return 'Every day' + at;
-      if (p[2] === '*' && p[4] === '1-5') return 'Weekdays' + at;
-      if (p[2] === '*' && /^[0-7]$/.test(p[4])) return 'Every ' + WEEKDAYS[Number(p[4]) % 7] + at;
-      if (/^\d+$/.test(p[2]) && p[4] === '*') return 'Day ' + p[2] + ' of every month' + at;
+      const at = two(Number(p[1])) + ':' + two(Number(p[0]));
+      if (p[2] === '*' && p[4] === '*') return F('Every day at {0}', at);
+      if (p[2] === '*' && p[4] === '1-5') return F('Weekdays at {0}', at);
+      if (p[2] === '*' && /^[0-7]$/.test(p[4])) return F('Every {0} at {1}', T(WEEKDAYS[Number(p[4]) % 7]), at);
+      if (/^\d+$/.test(p[2]) && p[4] === '*') return F('Day {0} of every month at {1}', p[2], at);
       return cron;
     }
     function scheduleFail(error) { sched.busy = false; sched.error = true; sched.note = error && error.message ? error.message + (arr(error.errors).length ? ': ' + error.errors.join('; ') : '') : String(error); renderSchedule(); }
@@ -321,8 +332,8 @@
       const list = sched.list.map(function (x) {
         return el('div', { class: 'cfv-sub' }, [
           el('div', null, [
-            el('div', { class: 'cfv-sub-title', text: x.name + (x.enabled ? '' : ' (paused)') }),
-            el('div', { class: 'cfx-dim', text: describeCron(x.schedule) + ' \u00b7 ' + (Reporting ? Reporting.formatLabel(x.format) : x.format) + ' \u00b7 ' + x.recipients }),
+            el('div', { class: 'cfv-sub-title', raw: x.enabled ? x.name : F('{0} (paused)', x.name) }),
+            el('div', { class: 'cfx-dim', raw: describeCron(x.schedule) + ' \u00b7 ' + (Reporting ? Reporting.formatLabel(x.format) : x.format) + ' \u00b7 ' + x.recipients }),
             x.lastError ? el('div', { class: 'cfx-error', text: 'Last run failed: ' + x.lastError }) : x.nextRunAt && x.enabled ? el('div', { class: 'cfx-dim', text: 'Next: ' + new Date(x.nextRunAt).toLocaleString() }) : null,
           ]),
           el('button', { class: 'cfx-btn', type: 'button', text: x.enabled ? 'Pause' : 'Resume', on: { click: function () { sched.busy = true; client.updateSubscription(x.id, requestOf(x, !x.enabled)).then(loadSchedules).catch(scheduleFail); } } }),
@@ -364,16 +375,16 @@
       pageCount.textContent = '/ ' + total;
       zoomLabel.textContent = Math.round(state.scale * 100) + '%';
       const matches = matchCount();
-      matchLabel.textContent = state.query ? matches + (matches === 1 ? ' match' : ' matches') : '';
+      matchLabel.textContent = state.query ? F(matches === 1 ? '{0} match' : '{0} matches', matches) : '';
     }
 
     function renderStatus() {
       const printed = state.printed;
       setKids(statusEl, [
-        el('span', { class: state.error ? 'cfx-error' : '', text: state.message || (state.busy ? 'Working\u2026' : printed ? (printed.title || state.name) : 'No report') }),
+        el('span', { class: state.error ? 'cfx-error' : '', raw: state.message ? T(state.message) : state.busy ? T('Working\u2026') : printed ? (printed.title || state.name) : T('No report') }),
         el('div', { class: 'cfx-grow' }),
-        printed ? el('span', { text: printed.rowCount + (printed.rowCount === 1 ? ' row' : ' rows') }) : null,
-        printed ? el('span', { text: printed.pages.length + (printed.pages.length === 1 ? ' page' : ' pages') }) : null,
+        printed ? el('span', { raw: F(printed.rowCount === 1 ? '{0} row' : '{0} rows', printed.rowCount) }) : null,
+        printed ? el('span', { raw: F(printed.pages.length === 1 ? '{0} page' : '{0} pages', printed.pages.length) }) : null,
       ]);
     }
 
@@ -405,7 +416,7 @@
           const picked = Array.prototype.filter.call(select.options, function (o) { return o.selected && o.value !== ''; }).map(function (o) { return choices[Number(o.value)].value; });
           setValue(p, p.multiValue ? picked : (picked.length ? picked[0] : null));
         } } }, (p.multiValue ? [] : [el('option', { value: '', text: p.allowNull ? '(all)' : '(choose)' })]).concat(choices.map(function (o, i) {
-          return el('option', { value: String(i), text: o.label === null || o.label === undefined ? String(o.value) : o.label, selected: selected.indexOf(String(o.value)) >= 0 });
+          return el('option', { value: String(i), raw: o.label === null || o.label === undefined ? String(o.value) : o.label, selected: selected.indexOf(String(o.value)) >= 0 });
         })));
         if (p.multiValue) select.style.height = Math.min(120, 22 * Math.max(3, choices.length)) + 'px';
         return [select];
@@ -422,8 +433,8 @@
       function show(v) { return isEmpty(v) ? '' : p.type === 'Date' ? String(v).slice(0, 10) : String(v); }
       if (p.range) {
         const pair = Array.isArray(value) ? value : [null, null];
-        const from = el('input', { class: 'cfx-field', id: id, type: type, value: show(pair[0]), 'aria-label': (p.caption || p.name) + ' from' });
-        const to = el('input', { class: 'cfx-field', type: type, value: show(pair[1]), 'aria-label': (p.caption || p.name) + ' to' });
+        const from = el('input', { class: 'cfx-field', id: id, type: type, value: show(pair[0]), 'aria-label': F('{0} from', p.caption || p.name) });
+        const to = el('input', { class: 'cfx-field', type: type, value: show(pair[1]), 'aria-label': F('{0} to', p.caption || p.name) });
         function change() { const a = read(from.value), b = read(to.value); setValue(p, a === null && b === null ? null : [a, b]); }
         from.addEventListener('change', change);
         to.addEventListener('change', change);
@@ -442,7 +453,7 @@
       const languages = arr(state.info && state.info.languages);
       const rows = parameters.map(function (p) {
         return el('div', { class: 'cfv-param' }, [
-          el('label', { htmlFor: 'cfv-p-' + p.name, text: (p.caption || p.name) + (p.allowNull ? '' : ' *'), title: p.description || '' }),
+          el('label', { htmlFor: 'cfv-p-' + p.name, raw: (p.caption || p.name) + (p.allowNull ? '' : ' *'), title: p.description || '' }),
         ].concat(control(p)));
       });
       if (languages.length > 1) {
@@ -593,7 +604,7 @@
       const rows = [];
       (function walk(list, depth) {
         arr(list).forEach(function (mark) {
-          rows.push(el('button', { class: 'cfx-node', type: 'button', text: mark.text, title: mark.text, style: { paddingLeft: 6 + depth * 14 + 'px' }, on: { click: function () { goTo(mark.page - 1, mark.y); } } }));
+          rows.push(el('button', { class: 'cfx-node', type: 'button', raw: mark.text, style: { paddingLeft: 6 + depth * 14 + 'px' }, on: { click: function () { goTo(mark.page - 1, mark.y); } } }));
           walk(mark.children, depth + 1);
         });
       })(state.printed && state.printed.bookmarks, 0);
@@ -687,7 +698,7 @@
       try {
         if (client.documentFormats) client.documentFormats().then(function (formats) { state.formats = arr(formats); }).catch(function () { /* varsayılan liste kullanılır */ });
         state.reports = arr(await client.documents(state.culture || undefined));
-        setKids(reportSelect, [el('option', { value: '', text: '(choose a report)' })].concat(state.reports.map(function (r) { return el('option', { value: r.name, text: r.title || r.name }); })));
+        setKids(reportSelect, [el('option', { value: '', text: '(choose a report)' })].concat(state.reports.map(function (r) { return el('option', { value: r.name, raw: r.title || r.name }); })));
         const first = opts.report || (state.reports[0] && state.reports[0].name);
         if (first) await open(first, opts.parameters || {});
       } catch (error) { fail(error); }

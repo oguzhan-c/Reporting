@@ -82,6 +82,10 @@
       saved: 'Report saved.', deleted: 'Report deleted.', noData: 'No data', total: 'Total', noSaved: 'No saved reports', theme: 'Light / Dark',
       records: 'records', inDatabase: 'calculated in the database', inMemory: 'calculated in memory', nameRequired: 'Name is required.',
       dashboard: 'Dashboard', noAccess: 'No access', count: 'Count', calculated: 'calculated',
+      details: 'Details', detailRows: '{0}–{1} of {2} rows', noDetails: 'No rows.', previous: '‹ Previous', next: 'Next ›', close: 'Close', detailsHint: 'Click a cell to see its rows',
+      parameters: 'Parameters', parameter: 'Parameter', parameterName: 'Name', parameterType: 'Type', allowNull: 'Optional', addParameter: '+ Parameter',
+      fixedValue: '(fixed value)', noParameters: 'No parameters. A parameter is a value asked before the report runs; bind a filter to it.', anyValue: '(any)',
+      types: { String: 'Text', Number: 'Number', Date: 'Date', Boolean: 'Yes / No' },
       aggregates: { Sum: 'Sum', Count: 'Count', CountDistinct: 'Distinct count', Average: 'Average', Min: 'Min', Max: 'Max', Median: 'Median', Percentile: 'Percentile', StdDev: 'Std. deviation (sample)', StdDevP: 'Std. deviation (population)', Var: 'Variance (sample)', VarP: 'Variance (population)', First: 'First', Last: 'Last', ApproxCountDistinct: 'Distinct count (approx.)', ApproxMedian: 'Median (approx.)', ApproxPercentile: 'Percentile (approx.)' },
       displays: { Value: 'Value', PercentOfRowTotal: '% of row total', PercentOfColumnTotal: '% of column total', PercentOfGrandTotal: '% of grand total', PercentOfParentRow: '% of parent row', PercentOfParentColumn: '% of parent column', RunningTotal: 'Running total', DifferenceFromPrevious: 'Difference from previous', PercentDifferenceFromPrevious: '% difference from previous', Rank: 'Rank' },
       groupings: { None: 'None', Date: 'Day', Year: 'Year', YearQuarter: 'Year / quarter', YearMonth: 'Year / month', YearWeek: 'Year / week', Quarter: 'Quarter', Month: 'Month', DayOfWeek: 'Day of week', DayOfMonth: 'Day of month', Hour: 'Hour' },
@@ -104,6 +108,10 @@
       saved: 'Rapor kaydedildi.', deleted: 'Rapor silindi.', noData: 'Veri yok', total: 'Toplam', noSaved: 'Kayıtlı rapor yok', theme: 'Açık / Koyu',
       records: 'kayıt', inDatabase: 'veritabanında hesaplandı', inMemory: 'bellekte hesaplandı', nameRequired: 'Ad zorunlu.',
       dashboard: 'Gösterge paneli', noAccess: 'Yetki yok', count: 'Adet', calculated: 'hesaplanmış',
+      details: 'Ayrıntı', detailRows: '{0}–{1} / {2} satır', noDetails: 'Satır yok.', previous: '‹ Önceki', next: 'Sonraki ›', close: 'Kapat', detailsHint: 'Satırlarını görmek için hücreye tıkla',
+      parameters: 'Parametreler', parameter: 'Parametre', parameterName: 'Ad', parameterType: 'Tip', allowNull: 'İsteğe bağlı', addParameter: '+ Parametre',
+      fixedValue: '(sabit değer)', noParameters: 'Parametre yok. Parametre, rapor çalışmadan önce sorulan değerdir; bir filtreyi ona bağla.', anyValue: '(hepsi)',
+      types: { String: 'Metin', Number: 'Sayı', Date: 'Tarih', Boolean: 'Evet / Hayır' },
       aggregates: { Sum: 'Toplam', Count: 'Adet', CountDistinct: 'Farklı değer sayısı', Average: 'Ortalama', Min: 'En küçük', Max: 'En büyük', Median: 'Ortanca', Percentile: 'Yüzdelik', StdDev: 'Standart sapma (örneklem)', StdDevP: 'Standart sapma (anakütle)', Var: 'Varyans (örneklem)', VarP: 'Varyans (anakütle)', First: 'İlk', Last: 'Son', ApproxCountDistinct: 'Farklı değer sayısı (yaklaşık)', ApproxMedian: 'Ortanca (yaklaşık)', ApproxPercentile: 'Yüzdelik (yaklaşık)' },
       displays: { Value: 'Değer', PercentOfRowTotal: 'Satır toplamına oranı', PercentOfColumnTotal: 'Sütun toplamına oranı', PercentOfGrandTotal: 'Genel toplama oranı', PercentOfParentRow: 'Üst satır grubuna oranı', PercentOfParentColumn: 'Üst sütun grubuna oranı', RunningTotal: 'Kümülatif toplam', DifferenceFromPrevious: 'Öncekinden fark', PercentDifferenceFromPrevious: 'Öncekinden % fark', Rank: 'Sıra' },
       groupings: { None: 'Yok', Date: 'Gün', Year: 'Yıl', YearQuarter: 'Yıl / çeyrek', YearMonth: 'Yıl / ay', YearWeek: 'Yıl / hafta', Quarter: 'Çeyrek', Month: 'Ay', DayOfWeek: 'Haftanın günü', DayOfMonth: 'Ayın günü', Hour: 'Saat' },
@@ -123,7 +131,7 @@
   function normalize(definition) {
     const d = definition || {};
     return Object.assign({ showSubtotals: true, showRowGrandTotal: true, showColumnGrandTotal: true }, d, {
-      calculatedFields: arr(d.calculatedFields).slice(), filters: arr(d.filters).slice(),
+      calculatedFields: arr(d.calculatedFields).slice(), filters: arr(d.filters).slice(), parameters: arr(d.parameters).slice(),
       rows: arr(d.rows).slice(), columns: arr(d.columns).slice(), measures: arr(d.measures).slice(),
     });
   }
@@ -255,6 +263,7 @@
     const caption = fieldCaption(fields, filter.field);
     const operator = String(L.operators[filter.operator] || filter.operator).toLowerCase();
     if (filter.operator === 'IsNull' || filter.operator === 'IsNotNull') return caption + ' ' + operator;
+    if (filter.parameter) return caption + ' ' + operator + ' ?' + filter.parameter;
     const values = arr(filter.values).filter(hasValue).map(String);
     if (values.length === 0) return caption;
     if (filter.operator === 'Between') return caption + ': ' + (hasValue(filter.values[0]) ? filter.values[0] : '…') + ' – ' + (hasValue(filter.values[1]) ? filter.values[1] : '…');
@@ -263,7 +272,7 @@
   }
 
   function isFilterComplete(filter) {
-    if (filter.operator === 'IsNull' || filter.operator === 'IsNotNull') return true;
+    if (filter.operator === 'IsNull' || filter.operator === 'IsNotNull' || filter.parameter) return true; // değer parametreden gelir
     return arr(filter.values).some(hasValue);
   }
 
@@ -273,7 +282,7 @@
       dataSource: dataSource,
       filterExpression: (definition.filterExpression || '').trim() || null,
       filters: definition.filters.filter(isFilterComplete).map(function (f) {
-        if (f.operator !== 'Between') return f;
+        if (f.operator !== 'Between' || f.parameter) return f;
         if (hasValue(f.values[0]) && !hasValue(f.values[1])) return Object.assign({}, f, { operator: 'GreaterThanOrEqual', values: [f.values[0]] });
         if (!hasValue(f.values[0])) return Object.assign({}, f, { operator: 'LessThanOrEqual', values: [f.values[1]] });
         return f;
@@ -669,7 +678,7 @@
     const state = {
       sources: [], source: opts.source || '', fields: [], def: normalize(opts.definition), result: null, error: '', busy: false,
       view: 'table', chartType: 'bar', chartMeasure: 0, auto: opts.autoRun !== false, saved: [], current: null, search: '',
-      theme: 'light', status: '', sequence: 0,
+      theme: 'light', status: '', sequence: 0, params: Object.assign({}, opts.parameters),
     };
 
     const rootEl = el('div', { class: 'cfx cfp', tabIndex: 0 });
@@ -677,13 +686,14 @@
     const fieldsEl = el('div', { class: 'cfp-fields cfx-dn' });
     const zonesEl = el('div', { class: 'cfp-zones' });
     const optionsEl = el('div', { class: 'cfp-options' });
+    const paramsEl = el('div', { class: 'cfp-params' });
     const resultEl = el('div', { class: 'cfp-result cfx-dn' });
     const statusEl = el('div', { class: 'cfx-status' });
     const modalEl = el('div', { class: 'cfx-modal', hidden: true });
     const ghostEl = el('div', { class: 'cfx-ghost', hidden: true });
     setKids(rootEl, [
       topEl,
-      el('div', { class: 'cfp-body' }, [fieldsEl, el('div', { class: 'cfp-main' }, [zonesEl, optionsEl, resultEl])]),
+      el('div', { class: 'cfp-body' }, [fieldsEl, el('div', { class: 'cfp-main' }, [zonesEl, optionsEl, paramsEl, resultEl])]),
       statusEl, modalEl, ghostEl,
     ]);
     host.replaceChildren(rootEl);
@@ -709,12 +719,23 @@
       if (opts.onChange) opts.onChange(getDefinition());
       renderZones();
       renderOptions();
+      renderParams();
       renderFields();
       if (!keepResult && state.auto) run();
       else renderTop();
     }
 
     function getDefinition() { return prepare(state.def, state.source, fields(), L); }
+
+    /** Tanımdaki parametrelerin değerleri (boş bırakılanlar gönderilmez: sunucu varsayılanı uygular). */
+    function parameterValues() {
+      const values = {};
+      state.def.parameters.forEach(function (parameter) {
+        const value = state.params[parameter.name];
+        if (value !== undefined && value !== null && value !== '') values[parameter.name] = value;
+      });
+      return values;
+    }
 
     async function run() {
       if (!client || !state.source || !isRunnable(state.def)) {
@@ -729,7 +750,7 @@
       state.error = '';
       renderStatus();
       try {
-        const result = await client.run(getDefinition(), opts.parameters);
+        const result = await client.run(getDefinition(), parameterValues());
         if (sequence !== state.sequence) return; // daha yeni bir istek var
         state.busy = false;
         state.result = result;
@@ -897,9 +918,13 @@
       const list = el('textarea', { class: 'cfx-field cfp-area', rows: 3, value: arr(item.values).filter(hasValue).join(', ') });
       const flag = el('input', { type: 'checkbox', checked: item.values[0] !== false });
       const fromRow = formRow(L.from, from), toRow = formRow(L.to, to), listRow = formRow(L.value, list, L.valuesHint), flagRow = formRow(L.value, flag);
+      // Değer sabit yazılır ya da bir parametreden gelir (kullanıcı raporu çalıştırırken girer)
+      const parameter = select([''].concat(state.def.parameters.map(function (p) { return p.name; })), item.parameter || '', function (name) { return name ? '?' + name : L.fixedValue; }, function () { layout(); });
+      const parameterRow = formRow(L.parameter, parameter);
+      parameterRow.hidden = state.def.parameters.length === 0;
       function layout() {
         const op = operator.value;
-        const none = op === 'IsNull' || op === 'IsNotNull';
+        const none = op === 'IsNull' || op === 'IsNotNull' || !!parameter.value;
         const many = op === 'In' || op === 'NotIn';
         const bool = field.type === 'Boolean' && !none;
         fromRow.hidden = none || many || bool;
@@ -917,15 +942,15 @@
         }
         return text;
       }
-      openDialog(fieldCaption(fields(), item.field), [formRow(L.operator, operator), fromRow, toRow, listRow, flagRow], function () {
+      openDialog(fieldCaption(fields(), item.field), [formRow(L.operator, operator), parameterRow, fromRow, toRow, listRow, flagRow], function () {
         const op = operator.value;
         let values;
-        if (op === 'IsNull' || op === 'IsNotNull') values = [];
+        if (op === 'IsNull' || op === 'IsNotNull' || parameter.value) values = [];
         else if (field.type === 'Boolean') values = [flag.checked];
         else if (op === 'In' || op === 'NotIn') values = parseValues(list.value, field.type);
         else if (op === 'Between') values = [typed(from.value), typed(to.value)];
         else values = [typed(from.value)];
-        replaceItem('filters', index, Object.assign({}, item, { operator: op, values: values }));
+        replaceItem('filters', index, Object.assign({}, item, { operator: op, values: values, parameter: op === 'IsNull' || op === 'IsNotNull' ? null : parameter.value || null }));
       }, removeButton('filters', index));
     }
 
@@ -952,6 +977,80 @@
         change(next);
         return true;
       }, extra);
+    }
+
+    /** Parametre tanımları: ad, tip, başlık, isteğe bağlı. Silinen parametreye bağlı filtreler sabit değere döner. */
+    function parametersDialog() {
+      let draft = state.def.parameters.map(function (p) { return Object.assign({}, p); });
+      const listEl = el('div', { class: 'cfp-param-list' });
+      function draw() {
+        setKids(listEl, draft.length === 0 ? [el('div', { class: 'cfx-hint', text: L.noParameters })] : draft.map(function (parameter, index) {
+          return el('div', { class: 'cfp-param-row' }, [
+            el('input', { class: 'cfx-field', placeholder: L.parameterName, 'aria-label': L.parameterName, value: parameter.name || '', on: { input: function (e) { parameter.name = e.target.value.trim(); } } }),
+            select(['String', 'Number', 'Date', 'Boolean'], parameter.type || 'String', function (t) { return L.types[t]; }, function (t) { parameter.type = t; }),
+            el('input', { class: 'cfx-field', placeholder: L.caption, 'aria-label': L.caption, value: parameter.caption || '', on: { input: function (e) { parameter.caption = e.target.value.trim() || null; } } }),
+            el('label', { class: 'cfp-check' }, [el('input', { type: 'checkbox', checked: parameter.allowNull !== false, on: { change: function (e) { parameter.allowNull = e.target.checked; } } }), L.allowNull]),
+            el('button', { class: 'cfp-x', type: 'button', title: L.remove, 'aria-label': L.remove, text: '×', on: { click: function () { draft.splice(index, 1); draw(); } } }),
+          ]);
+        }));
+      }
+      draw();
+      const add = el('button', { class: 'cfx-btn', type: 'button', text: L.addParameter, on: { click: function () {
+        let n = draft.length + 1;
+        while (draft.some(function (p) { return p.name === 'p' + n; })) n++;
+        draft.push({ name: 'p' + n, type: 'String', allowNull: true });
+        draw();
+      } } });
+      openDialog(L.parameters, [listEl], function (error) {
+        const names = draft.map(function (p) { return String(p.name || '').toLowerCase(); });
+        const bad = draft.find(function (p, i) { return !/^[A-Za-z_][A-Za-z0-9_]*$/.test(p.name || '') || names.indexOf(names[i]) !== i; });
+        if (bad) { error(L.parameterName + ': ' + (bad.name || '?') + ' (A-Z, 0-9, _)'); return false; }
+        const next = normalize(state.def);
+        next.parameters = draft.map(function (p) { return Object.assign({ allowNull: true }, p); });
+        next.filters = next.filters.map(function (f) {
+          return f.parameter && names.indexOf(String(f.parameter).toLowerCase()) < 0 ? Object.assign({}, f, { parameter: null }) : f;
+        });
+        Object.keys(state.params).forEach(function (key) { if (names.indexOf(key.toLowerCase()) < 0) delete state.params[key]; });
+        change(next);
+        return true;
+      }, add);
+    }
+
+    /** Parametre değerleri: rapor bunlarla çalışır. */
+    function renderParams() {
+      const shown = state.def.parameters.filter(function (p) { return !p.hidden; });
+      paramsEl.hidden = shown.length === 0;
+      setKids(paramsEl, shown.map(function (parameter) {
+        const current = state.params[parameter.name];
+        function set(value) {
+          state.params[parameter.name] = value;
+          if (state.auto) run();
+        }
+        let control;
+        if (arr(parameter.options).length > 0) {
+          control = select([''].concat(parameter.options.map(function (o) { return String(o.value); })), current === undefined || current === null ? '' : String(current), function (v) {
+            const option = parameter.options.find(function (o) { return String(o.value) === v; });
+            return v === '' ? L.anyValue : (option && option.label) || v;
+          }, function (v) {
+            const option = parameter.options.find(function (o) { return String(o.value) === v; });
+            set(option ? option.value : null);
+          });
+        } else if (parameter.type === 'Boolean') {
+          control = select(['', 'true', 'false'], current === true ? 'true' : current === false ? 'false' : '', function (v) { return v === '' ? L.anyValue : v === 'true' ? '✓' : '✗'; }, function (v) { set(v === '' ? null : v === 'true'); });
+        } else {
+          control = el('input', {
+            class: 'cfx-field', type: parameter.type === 'Date' ? 'date' : parameter.type === 'Number' ? 'number' : 'text',
+            value: current === undefined || current === null ? '' : String(current),
+            on: { change: function (e) {
+              const text = e.target.value.trim();
+              if (text === '') set(null);
+              else if (parameter.type === 'Number') set(Number.isNaN(Number(text.replace(',', '.'))) ? text : Number(text.replace(',', '.')));
+              else set(text);
+            } },
+          });
+        }
+        return el('label', { class: 'cfp-param' }, [el('span', { text: parameter.caption || parameter.name }), control]);
+      }));
     }
 
     function saveDialog(asNew) {
@@ -981,10 +1080,98 @@
       }
     }
 
+    // ---- ayrıntıya inme: hücreyi oluşturan ham satırlar (sunucuda sayfalanır ve sıralanır)
+
+    function detailsDialog(r, c) {
+      const result = state.result;
+      const row = result && result.rows[r], column = result && result.columns[c];
+      if (!row || !column || row.kind === 'Others' || column.kind === 'Others') return;
+
+      const definition = getDefinition(), parameters = parameterValues();
+      const view = { offset: 0, limit: 50, sortField: null, sortDescending: false, data: null, busy: false, error: null, token: 0 };
+      const where = arr(row.labels).concat(arr(column.labels)).join(' · ') || L.total;
+      const title = L.details + ': ' + where;
+      const bodyEl = el('div', { class: 'cfp-details-body' });
+      const statusEl = el('span', { class: 'cfx-dim cfp-details-status' });
+      const previous = el('button', { class: 'cfx-btn', type: 'button', text: L.previous, on: { click: function () { page(-1); } } });
+      const next = el('button', { class: 'cfx-btn', type: 'button', text: L.next, on: { click: function () { page(1); } } });
+
+      function page(direction) {
+        view.offset = Math.max(0, view.offset + direction * view.limit);
+        load();
+      }
+
+      function sortBy(name) {
+        view.sortDescending = view.sortField === name ? !view.sortDescending : false;
+        view.sortField = name;
+        view.offset = 0;
+        load();
+      }
+
+      function draw() {
+        const data = view.data;
+        previous.disabled = view.busy || view.offset === 0;
+        next.disabled = view.busy || !data || view.offset + view.limit >= data.totalCount;
+        if (view.error) { setKids(bodyEl, [el('div', { class: 'cfx-hint cfx-error', text: view.error })]); statusEl.textContent = ''; return; }
+        if (!data) { setKids(bodyEl, [el('div', { class: 'cfx-hint', text: L.running })]); statusEl.textContent = ''; return; }
+        if (data.totalCount === 0) { setKids(bodyEl, [el('div', { class: 'cfx-hint', text: L.noDetails })]); statusEl.textContent = ''; return; }
+
+        const fields = arr(data.fields);
+        const head = el('tr', null, fields.map(function (field) {
+          const mark = view.sortField === field.name ? (view.sortDescending ? ' ▾' : ' ▴') : '';
+          return el('th', { scope: 'col', class: 'cfp-clickable' + (field.type === 'Number' ? ' cfp-num' : ''), text: (field.caption || field.name) + mark,
+            on: { click: function () { sortBy(field.name); } } });
+        }));
+        const lines = arr(data.rows).map(function (values) {
+          return el('tr', null, fields.map(function (field, i) {
+            const value = values[i];
+            const text = value === null || value === undefined ? '' : typeof value === 'boolean' ? (value ? '✓' : '') : formatValue(value, field.format, fmt);
+            return el('td', { class: typeof value === 'number' ? 'cfp-num' : null, text: text });
+          }));
+        });
+        setKids(bodyEl, [el('table', { class: 'cfp-table cfp-details-table' }, [el('thead', null, [head]), el('tbody', null, lines)])]);
+        statusEl.textContent = L.detailRows.replace('{0}', String(view.offset + 1)).replace('{1}', String(Math.min(view.offset + view.limit, data.totalCount))).replace('{2}', String(data.totalCount));
+      }
+
+      async function load() {
+        const token = ++view.token;
+        view.busy = true; view.error = null;
+        draw();
+        try {
+          const data = await client.drillDown({
+            definition: definition, parameters: parameters, rowKeys: arr(row.keys), columnKeys: arr(column.keys),
+            offset: view.offset, limit: view.limit, sortField: view.sortField, sortDescending: view.sortDescending,
+          });
+          if (token !== view.token) return;
+          view.data = data;
+        } catch (error) {
+          if (token !== view.token) return;
+          view.error = (error && error.message) || String(error);
+        }
+        view.busy = false;
+        draw();
+      }
+
+      const dialog = el('div', { class: 'cfx-dialog cfx-up cfp-dialog cfp-details', role: 'dialog', 'aria-label': title, tabindex: '-1', on: { keydown: function (e) {
+        if (e.key === 'Escape') { e.stopPropagation(); view.token++; closeDialog(); }
+      } } }, [
+        el('div', { class: 'cfx-bar', text: title }),
+        bodyEl,
+        el('div', { class: 'cfp-dialog-buttons' }, [
+          statusEl, el('span', { class: 'cfx-grow' }), previous, next,
+          el('button', { class: 'cfx-btn cfx-on', type: 'button', text: L.close, on: { click: function () { view.token++; closeDialog(); } } }),
+        ]),
+      ]);
+      setKids(modalEl, [dialog]);
+      modalEl.hidden = false;
+      if (dialog.focus) dialog.focus();
+      load();
+    }
+
     async function exportAs(format) {
       if (!client || !client.exportReport || !isRunnable(state.def)) return;
       try {
-        const file = await client.exportReport({ definition: getDefinition(), parameters: opts.parameters, format: format, title: state.def.title || (state.current && state.current.name) || null });
+        const file = await client.exportReport({ definition: getDefinition(), parameters: parameterValues(), format: format, title: state.def.title || (state.current && state.current.name) || null });
         if (window.CanFxReporting && window.CanFxReporting.download) window.CanFxReporting.download(file);
       } catch (error) {
         fail(error);
@@ -1191,7 +1378,8 @@
         next.filterExpression = e.target.value.trim() || null;
         change(next);
       } } });
-      setKids(optionsEl, [title, check('showSubtotals'), check('showRowGrandTotal'), check('showColumnGrandTotal'), expression]);
+      const parameters = el('button', { class: 'cfx-btn', type: 'button', text: L.parameters + (state.def.parameters.length ? ' (' + state.def.parameters.length + ')' : '') + '…', on: { click: parametersDialog } });
+      setKids(optionsEl, [title, check('showSubtotals'), check('showRowGrandTotal'), check('showColumnGrandTotal'), parameters, expression]);
     }
 
     function renderResult() {
@@ -1202,9 +1390,10 @@
         return;
       }
       const common = { culture: fmt.culture, currency: fmt.currency, totalLabel: L.total, noDataLabel: L.noData };
+      const drill = client && client.drillDown ? { onCellClick: detailsDialog } : null;
       setKids(resultEl, [state.view === 'chart'
         ? chart(state.result, Object.assign({ type: state.chartType, measure: state.chartMeasure }, common))
-        : table(state.result, common)]);
+        : table(state.result, Object.assign({}, common, drill))]);
     }
 
     function renderStatus() {
@@ -1224,6 +1413,7 @@
       renderFields();
       renderZones();
       renderOptions();
+      renderParams();
       renderResult();
       renderStatus();
     }

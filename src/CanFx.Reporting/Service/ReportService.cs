@@ -83,6 +83,14 @@ public interface IReportService
     /// <exception cref="ReportDefinitionException">Kaynak satır okumayı desteklemiyor ya da tanım / parametre geçersiz.</exception>
     Task<ReportRows> ReadRowsAsync(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Pivot hücresinin ayrıntı satırları: hücreyi oluşturan ham satırları sayfalı ve sıralı döner. Tanım denetlenir, yetki
+    /// sorulur, filtreler ve hücre anahtarlarından türetilen ön filtreler kaynakta uygulanır. Kaynak <see cref="IReportRowSource"/> olmalı.
+    /// </summary>
+    /// <exception cref="ReportDefinitionException">Kaynak satır okumayı desteklemiyor, tanım / parametre geçersiz ya da anahtarlar boyutlara uymuyor.</exception>
+    Task<ReportDrillDownResult> DrillDownAsync(
+        ReportDefinition definition, ReportDrillDownRequest request, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default);
+
     /// <summary>Raporlama ayarları (kültür, etiketler, ifade sınırları, fonksiyonlar).</summary>
     CanReportingOptions Options { get; }
 }
@@ -193,6 +201,29 @@ internal sealed partial class ReportService : IReportService
         Dictionary<string, object?> values = await ResolveAsync(definition, parameters, engine, cancellationToken).ConfigureAwait(false);
         ReportDataSet data = await rowSource.ReadRowsAsync(definition.Bind(values), engine, _services, cancellationToken).ConfigureAwait(false);
         return new ReportRows(data, values);
+    }
+
+    public async Task<ReportDrillDownResult> DrillDownAsync(
+        ReportDefinition definition, ReportDrillDownRequest request, IReadOnlyDictionary<string, object?>? parameters = null, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(request);
+        IReportDataSource source = SourceOf(definition);
+        if (source is not IReportRowSource rowSource)
+            throw new ReportDefinitionException(ReportText.Format("'{0}' veri kaynağı satır okumayı desteklemiyor (IReportRowSource).", source.Name));
+        Authorize(source);
+        definition = ReportSemantics.Expand(definition, source);
+        definition.EnsureValid(source.Fields, _options.ExpressionLimits, _options.Functions);
+
+        ReportEngine engine = CreateEngine();
+        Dictionary<string, object?> values = await ResolveAsync(definition, parameters, engine, cancellationToken).ConfigureAwait(false);
+        ReportDefinition bound = definition.Bind(values);
+
+        // Kaynak yalnızca hücreyle ilgili satırları okusun: anahtarlar kaba ön filtre olarak eklenir.
+        ReportDefinition narrowed = bound.Copy();
+        narrowed.Filters = [.. bound.Filters, .. ReportEngine.DrillDownPrefilters(bound, request)];
+        ReportDataSet data = await rowSource.ReadRowsAsync(narrowed, engine, _services, cancellationToken).ConfigureAwait(false);
+        return engine.DrillDownFiltered(bound, data, request);
     }
 
     public async Task<IReadOnlyDictionary<string, object?>> ResolveParametersAsync(

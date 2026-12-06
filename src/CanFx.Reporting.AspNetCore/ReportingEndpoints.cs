@@ -52,6 +52,35 @@ public sealed record ReportRunRequest(ReportDefinition Definition)
     public Dictionary<string, JsonElement>? Parameters { get; init; }
 }
 
+/// <summary>Pivot hücresinin ayrıntı satırları: tanım, parametreler, hücrenin satır / sütun anahtarları ve sayfalama.</summary>
+/// <param name="Definition">Rapor tanımı (çalıştırılanla aynı).</param>
+public sealed record ReportDrillDownRunRequest(ReportDefinition Definition)
+{
+    /// <summary>Parametre değerleri.</summary>
+    public Dictionary<string, JsonElement>? Parameters { get; init; }
+
+    /// <summary>Hücrenin satır başlığındaki anahtarlar (<see cref="ReportHeader.Keys"/>); boşsa genel toplam satırı.</summary>
+    public List<JsonElement>? RowKeys { get; init; }
+
+    /// <summary>Hücrenin sütun başlığındaki anahtarlar; boşsa genel toplam sütunu.</summary>
+    public List<JsonElement>? ColumnKeys { get; init; }
+
+    /// <summary>Atlanacak satır sayısı.</summary>
+    public int Offset { get; init; }
+
+    /// <summary>Sayfa boyutu (varsayılan 100, en fazla 10 000).</summary>
+    public int Limit { get; init; } = 100;
+
+    /// <summary>Sıralama alanı.</summary>
+    public string? SortField { get; init; }
+
+    /// <summary>Azalan sıralama.</summary>
+    public bool SortDescending { get; init; }
+
+    /// <summary>Yalnızca bu alanlar (boşsa tümü).</summary>
+    public List<string>? Fields { get; init; }
+}
+
 /// <summary>Kayıtlı raporu çalıştırma.</summary>
 public sealed record SavedReportRunRequest
 {
@@ -128,6 +157,7 @@ public static partial class ReportingEndpoints
     /// <list type="bullet">
     /// <item><c>GET  /sources</c>, <c>GET /sources/{name}</c>: kullanıcının erişebildiği veri kaynakları ve alanları.</item>
     /// <item><c>POST /run</c>: <see cref="ReportRunRequest"/> (tanım + parametreler), <see cref="ReportResult"/> döner.</item>
+    /// <item><c>POST /drilldown</c>: pivot hücresini oluşturan ham satırlar (<see cref="ReportDrillDownRunRequest"/>), sayfalı ve sıralı.</item>
     /// <item><c>POST /export</c>: tanımı çalıştırıp CSV, Excel ya da PDF dosyası döner (alt başlık verilmezse parametre değerleri).</item>
     /// <item><c>POST /validate</c>: tanımı denetler, tüm hataları döner (tasarımcı).</item>
     /// <item><c>POST /parameters/{name}/options</c>: parametrenin seçenekleri (kademeli: diğer parametrelerin değerleriyle).</item>
@@ -180,6 +210,47 @@ public static partial class ReportingEndpoints
         {
             (ReportResult? result, IResult? error) = await RunAsync(request?.Definition, request?.Parameters, new Scope(http, options), http.RequestAborted).ConfigureAwait(false);
             return error ?? TypedResults.Ok(result);
+        });
+
+        group.MapPost("/drilldown", async (ReportDrillDownRunRequest request, HttpContext http) =>
+        {
+            var scope = new Scope(http, options);
+            if (request?.Definition is null)
+                return Invalid(ReportText.Get("Rapor tanımı boş."));
+            if (Source(scope, request.Definition.DataSource, out _) is { } error)
+                return error;
+            if (LookupSources(scope, request.Definition) is { } lookupError)
+                return lookupError;
+
+            var drill = new ReportDrillDownRequest
+            {
+                RowKeys = request.RowKeys?.Select(k => (object?)k).ToList() ?? [],
+                ColumnKeys = request.ColumnKeys?.Select(k => (object?)k).ToList() ?? [],
+                Options = new ReportDrillDownOptions
+                {
+                    Offset = request.Offset,
+                    Limit = request.Limit,
+                    SortField = request.SortField,
+                    SortDescending = request.SortDescending,
+                    Fields = request.Fields,
+                },
+            };
+
+            try
+            {
+                ReportDrillDownResult result = await scope.Reports
+                    .DrillDownAsync(request.Definition, drill, Values(request.Parameters), http.RequestAborted)
+                    .ConfigureAwait(false);
+                return TypedResults.Ok(result);
+            }
+            catch (ReportDefinitionException e)
+            {
+                return Invalid(e.Message, e.Errors);
+            }
+            catch (ReportAccessDeniedException e)
+            {
+                return Forbidden(e.Message);
+            }
         });
 
         group.MapPost("/export", async (ReportExportRequest request, HttpContext http) =>

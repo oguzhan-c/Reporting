@@ -60,8 +60,9 @@ public sealed record ReportDrillDownResult(
 public sealed partial class ReportEngine
 {
     /// <summary>
-    /// Pivot hücresinin detay satırları: tanımdaki filtreler + boyut anahtarlarından oluşturulan ek filtreler uygulanır,
-    /// ham satırlar sayfalı ve sıralı döner. Bellek modu.
+    /// Pivot hücresinin detay satırları: tanımdaki filtreler uygulanır, sonra her satırın gruplama anahtarı pivotun
+    /// kullandığı kuralla hesaplanıp istenen hücre anahtarlarıyla karşılaştırılır (tarih, aralık ve ilk harf gruplamaları dahil).
+    /// Ham satırlar sayfalı ve sıralı döner. Bellek modu.
     /// </summary>
     /// <param name="definition">Rapor tanımı (parametreleri bağlanmış).</param>
     /// <param name="data">Veri.</param>
@@ -75,129 +76,85 @@ public sealed partial class ReportEngine
         ArgumentNullException.ThrowIfNull(request);
 
         ReportDefinition bound = Bound(definition, parameters);
-        return new DrillDownExecution(bound, data, request, _options).Execute();
+        return new DrillDownExecution(bound, data, request, _options, applyFilters: true).Execute();
     }
+
+    /// <summary>Filtreleri kaynakta uygulanmış veriyle ayrıntıya inme (servis yolu): yalnızca hücre anahtarları eşleştirilir.</summary>
+    internal ReportDrillDownResult DrillDownFiltered(ReportDefinition bound, ReportDataSet data, ReportDrillDownRequest request) =>
+        new DrillDownExecution(bound, data, request, _options, applyFilters: false).Execute();
 
     /// <summary>
-    /// Boyut anahtarlarından ek filtreler oluşturur: her boyut değeri bir Equal filtresi olur. Bu filtreler tanımın
-    /// mevcut filtrelerine eklenerek yalnızca o hücreye katkı sağlayan satırlar seçilir.
+    /// Hücre anahtarlarından kaynağa gönderilebilecek kaba ön filtreler: veritabanı yalnızca ilgili satırları okusun diye.
+    /// Kesin eşleşmeyi yine bellekteki anahtar karşılaştırması yapar; bu yüzden tarih aralıkları birer gün geniş tutulur
+    /// ve çevrilemeyen gruplamalar (hafta, ay adı, aralık, ilk harf) ön filtre üretmez.
     /// </summary>
-    internal static List<ReportFilter> BuildDimensionFilters(
-        IReadOnlyList<ReportDimension> dimensions, IReadOnlyList<object?> keys)
+    internal static List<ReportFilter> DrillDownPrefilters(ReportDefinition definition, ReportDrillDownRequest request)
     {
         var filters = new List<ReportFilter>();
-        int count = Math.Min(dimensions.Count, keys.Count);
-        for (int i = 0; i < count; i++)
-        {
-            object? key = keys[i];
-            ReportDimension dim = dimensions[i];
-
-            // Boş anahtar (null): IsNull filtresi
-            if (key is null)
-            {
-                filters.Add(new ReportFilter(dim.Field, FilterOperator.IsNull, []));
-                continue;
-            }
-
-            // Tarih gruplama varsa aralık filtresine çevrilir
-            if (dim.DateGrouping != DateGrouping.None)
-            {
-                ReportFilter? dateFilter = BuildDateGroupFilter(dim, key);
-                if (dateFilter is not null)
-                    filters.Add(dateFilter);
-                continue;
-            }
-
-            // Sayı aralığı gruplama
-            if (dim.RangeSize is { } rangeSize)
-            {
-                if (key is IConvertible convertible)
-                {
-                    decimal rangeStart = System.Convert.ToDecimal(convertible, System.Globalization.CultureInfo.InvariantCulture);
-                    filters.Add(ReportFilter.Between(dim.Field, rangeStart, rangeStart + rangeSize));
-                    continue;
-                }
-            }
-
-            // İlk harf gruplama
-            if (dim.FirstLetter)
-            {
-                string letter = key.ToString() ?? string.Empty;
-                if (letter.Length > 0)
-                {
-                    filters.Add(new ReportFilter(dim.Field, FilterOperator.StartsWith, [letter]));
-                    continue;
-                }
-            }
-
-            // Normal eşitlik filtresi
-            filters.Add(new ReportFilter(dim.Field, FilterOperator.Equal, [key]));
-        }
-
+        Add(definition.Rows, request.RowKeys);
+        Add(definition.Columns, request.ColumnKeys);
         return filters;
+
+        void Add(IReadOnlyList<ReportDimension> dimensions, IReadOnlyList<object?>? keys)
+        {
+            if (keys is null)
+                return;
+            for (int i = 0; i < Math.Min(keys.Count, dimensions.Count); i++)
+            {
+                ReportDimension dimension = dimensions[i];
+                if (dimension.RangeSize is not null || dimension.FirstLetter)
+                    continue;
+                if (definition.CalculatedFields.Any(c => string.Equals(c.Name, dimension.Field, StringComparison.OrdinalIgnoreCase)))
+                    continue;
+
+                object? key = ReportValue.Normalize(keys[i]);
+                if (key is null)
+                {
+                    if (dimension.DateGrouping == DateGrouping.None)
+                        filters.Add(new ReportFilter(dimension.Field, FilterOperator.IsNull, []));
+                    continue;
+                }
+
+                if (dimension.DateGrouping == DateGrouping.None)
+                {
+                    filters.Add(new ReportFilter(dimension.Field, FilterOperator.Equal, [key]));
+                    continue;
+                }
+
+                (DateTime Start, DateTime End)? range = DateRange(dimension.DateGrouping, key);
+                if (range is { } r)
+                    filters.Add(ReportFilter.Between(dimension.Field, r.Start.AddDays(-1), r.End.AddDays(1)));
+            }
+        }
     }
 
-    /// <summary>Tarih gruplama anahtarından (yıl, çeyrek, ay vb.) aralık filtresi üretir.</summary>
-    private static ReportFilter? BuildDateGroupFilter(ReportDimension dimension, object? key)
+    private static (DateTime Start, DateTime End)? DateRange(DateGrouping grouping, object key)
     {
-        if (key is null)
-            return new ReportFilter(dimension.Field, FilterOperator.IsNull, []);
-
-        switch (dimension.DateGrouping)
+        try
         {
-            case DateGrouping.Date:
-            {
-                if (key is DateTime dt)
-                    return ReportFilter.Between(dimension.Field, dt, dt.AddDays(1).AddTicks(-1));
-                return new ReportFilter(dimension.Field, FilterOperator.Equal, [key]);
-            }
+            if (grouping == DateGrouping.Date)
+                return ReportValue.ToDate(key) is { Year: > 1 and < 9999 } day ? (day.Date, day.Date.AddDays(1)) : null;
+            if (ReportValue.ToDecimal(key) is not { } number || number != Math.Floor(number) || number < 1 || number > 999_912)
+                return null;
 
-            case DateGrouping.Year:
+            int code = (int)number;
+            switch (grouping)
             {
-                int year = System.Convert.ToInt32(key, System.Globalization.CultureInfo.InvariantCulture);
-                return ReportFilter.Between(dimension.Field, new DateTime(year, 1, 1), new DateTime(year, 12, 31, 23, 59, 59, 999));
+                case DateGrouping.Year when code is > 1 and < 9999:
+                    return (new DateTime(code, 1, 1), new DateTime(code, 1, 1).AddYears(1));
+                case DateGrouping.YearQuarter when code % 10 is >= 1 and <= 4 && code / 10 is > 1 and < 9999:
+                    var quarter = new DateTime(code / 10, (((code % 10) - 1) * 3) + 1, 1);
+                    return (quarter, quarter.AddMonths(3));
+                case DateGrouping.YearMonth when code % 100 is >= 1 and <= 12 && code / 100 is > 1 and < 9999:
+                    var month = new DateTime(code / 100, code % 100, 1);
+                    return (month, month.AddMonths(1));
+                default:
+                    return null;
             }
-
-            case DateGrouping.YearQuarter:
-            {
-                // Anahtar kodlaması: yıl * 10 + çeyrek (ör. 20241)
-                int encoded = System.Convert.ToInt32(key, System.Globalization.CultureInfo.InvariantCulture);
-                int year = encoded / 10;
-                int quarter = encoded % 10;
-                int startMonth = (quarter - 1) * 3 + 1;
-                var start = new DateTime(year, startMonth, 1);
-                var end = start.AddMonths(3).AddTicks(-1);
-                return ReportFilter.Between(dimension.Field, start, end);
-            }
-
-            case DateGrouping.YearMonth:
-            {
-                // Anahtar kodlaması: yıl * 100 + ay (ör. 202403)
-                int encoded = System.Convert.ToInt32(key, System.Globalization.CultureInfo.InvariantCulture);
-                int year = encoded / 100;
-                int month = encoded % 100;
-                var start = new DateTime(year, month, 1);
-                var end = start.AddMonths(1).AddTicks(-1);
-                return ReportFilter.Between(dimension.Field, start, end);
-            }
-
-            case DateGrouping.YearWeek:
-            {
-                // Hafta → aralık dönüşümü karmaşık; eşitlik filtresi kullan (bellekte zaten çalışır)
-                return new ReportFilter(dimension.Field, FilterOperator.Equal, [key]);
-            }
-
-            case DateGrouping.Quarter:
-            case DateGrouping.Month:
-            case DateGrouping.DayOfWeek:
-            case DateGrouping.Hour:
-            {
-                // Yıldan bağımsız periyodik gruplamalar: eşitlik filtresi
-                return new ReportFilter(dimension.Field, FilterOperator.Equal, [key]);
-            }
-
-            default:
-                return new ReportFilter(dimension.Field, FilterOperator.Equal, [key]);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
         }
     }
 
@@ -218,7 +175,7 @@ public sealed partial class ReportEngine
         private readonly List<(int Index, ReportExpression Expression)> _calculated = [];
         private readonly List<Func<object?[], bool>> _filters = [];
 
-        public DrillDownExecution(ReportDefinition definition, ReportDataSet data, ReportDrillDownRequest request, ReportEngineOptions options)
+        public DrillDownExecution(ReportDefinition definition, ReportDataSet data, ReportDrillDownRequest request, ReportEngineOptions options, bool applyFilters)
         {
             _definition = definition;
             _data = data;
@@ -241,21 +198,43 @@ public sealed partial class ReportEngine
                 types.Add(expression.ResultType);
             }
 
-            // Mevcut filtreler (tanımdaki)
-            foreach (ReportFilter filter in definition.Filters)
-                _filters.Add(CompileFilter(filter));
-
-            if (!string.IsNullOrWhiteSpace(definition.FilterExpression))
+            if (applyFilters)
             {
-                ReportExpression expression = ReportExpression.Parse(definition.FilterExpression, options.Scope(definition, _fields, types));
-                _filters.Add(row => ReportValue.IsTrue(expression.Evaluate(row, options.TimeProvider)));
+                foreach (ReportFilter filter in definition.Filters)
+                    _filters.Add(CompileFilter(filter));
+
+                if (!string.IsNullOrWhiteSpace(definition.FilterExpression))
+                {
+                    ReportExpression expression = ReportExpression.Parse(definition.FilterExpression, options.Scope(definition, _fields, types));
+                    _filters.Add(row => ReportValue.IsTrue(expression.Evaluate(row, options.TimeProvider)));
+                }
             }
 
-            // Boyut anahtarlarından ek filtreler
-            List<ReportFilter> dimensionFilters = BuildDimensionFilters(definition.Rows, request.RowKeys);
-            dimensionFilters.AddRange(BuildDimensionFilters(definition.Columns, request.ColumnKeys));
-            foreach (ReportFilter filter in dimensionFilters)
-                _filters.Add(CompileFilter(filter));
+            AddKeyFilters(definition.Rows, request.RowKeys, ReportText.Get("satır"));
+            AddKeyFilters(definition.Columns, request.ColumnKeys, ReportText.Get("sütun"));
+        }
+
+        /// <summary>Hücre anahtarları: her düzeyde satırın gruplama anahtarı istenen anahtara eşit olmalı.</summary>
+        private void AddKeyFilters(IReadOnlyList<ReportDimension> dimensions, IReadOnlyList<object?>? keys, string axis)
+        {
+            if (keys is null || keys.Count == 0)
+                return;
+            if (keys.Count > dimensions.Count)
+                throw new ReportDefinitionException(ReportText.Format("Ayrıntı isteğinde {0} anahtarı sayısı ({1}) boyut sayısından ({2}) fazla.", axis, keys.Count, dimensions.Count));
+
+            System.Globalization.CultureInfo culture = _options.Culture;
+            for (int i = 0; i < keys.Count; i++)
+            {
+                ReportDimension dimension = dimensions[i];
+                if (!_fieldIndex.TryGetValue(dimension.Field, out int index))
+                    throw new ReportDefinitionException(ReportText.Format("'{0}' alanı yok.", dimension.Field));
+
+                object? wanted = ReportValue.Normalize(keys[i]);
+                if (wanted is null)
+                    _filters.Add(row => Execution.GroupKey(dimension, row[index], culture) is null);
+                else
+                    _filters.Add(row => Execution.GroupKey(dimension, row[index], culture) is { } key && ReportValue.AreEqual(key, wanted));
+            }
         }
 
         public ReportDrillDownResult Execute()

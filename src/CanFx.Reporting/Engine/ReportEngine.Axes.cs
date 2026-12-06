@@ -7,6 +7,27 @@ public sealed partial class ReportEngine
 {
     private sealed partial class Execution
     {
+        /// <summary>Bir satır değerinin boyuttaki gruplama anahtarı (pivot ve ayrıntıya inme aynı kuralı kullanır).</summary>
+        internal static object? GroupKey(ReportDimension dimension, object? raw, CultureInfo culture)
+        {
+            object? value = ReportValue.Normalize(raw);
+            if (value is null)
+                return null;
+
+            if (dimension.DateGrouping == DateGrouping.Date)
+                return ReportValue.ToDate(value)?.Date;
+            if (dimension.DateGrouping != DateGrouping.None)
+                return ReportValue.ToDate(value) is { } date ? DimensionPlan.DateKey(date, dimension.DateGrouping) : null;
+
+            if (dimension.RangeSize is { } size)
+                return ReportValue.ToDecimal(value) is { } number ? Math.Floor(number / size) * size : null;
+
+            if (dimension.FirstLetter)
+                return value is string { Length: > 0 } text ? text[..1].ToUpper(culture) : null;
+
+            return value;
+        }
+
         // ------------------------------------------------------------ gruplama düzeyi
 
         private sealed class DimensionPlan
@@ -42,25 +63,7 @@ public sealed partial class ReportEngine
 
             public ReportResultDimension Describe() => new(Definition.Field, Caption, Definition.DateGrouping);
 
-            public object? KeyOf(object?[] row)
-            {
-                object? value = ReportValue.Normalize(row[_index]);
-                if (value is null)
-                    return null;
-
-                if (Definition.DateGrouping == DateGrouping.Date)
-                    return ReportValue.ToDate(value)?.Date;
-                if (Definition.DateGrouping != DateGrouping.None)
-                    return ReportValue.ToDate(value) is { } date ? DateKey(date, Definition.DateGrouping) : null;
-
-                if (Definition.RangeSize is { } size)
-                    return ReportValue.ToDecimal(value) is { } number ? Math.Floor(number / size) * size : null;
-
-                if (Definition.FirstLetter)
-                    return value is string { Length: > 0 } text ? text[..1].ToUpper(_owner._options.Culture) : null;
-
-                return value;
-            }
+            public object? KeyOf(object?[] row) => GroupKey(Definition, row[_index], _owner._options.Culture);
 
             public string Label(object? key)
             {
@@ -105,7 +108,7 @@ public sealed partial class ReportEngine
                 };
             }
 
-            private static int? DateKey(DateTime date, DateGrouping grouping) => grouping switch
+            internal static int? DateKey(DateTime date, DateGrouping grouping) => grouping switch
             {
                 DateGrouping.Year => date.Year,
                 DateGrouping.YearQuarter => (date.Year * 10) + ((date.Month + 2) / 3),

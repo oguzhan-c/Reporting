@@ -42,6 +42,55 @@ public class ReportingEndpointTests
 
     private static async Task<JsonElement> Json(HttpResponseMessage response) => await response.Content.ReadFromJsonAsync<JsonElement>();
 
+    private static object DrillDefinition(string source = "sales") => new
+    {
+        dataSource = source,
+        rows = new[] { new { field = "category" } },
+        columns = new[] { new { field = "orderDate", dateGrouping = "Year" } },
+        measures = new[] { new { field = "amount", aggregate = "Sum", name = "total" } },
+    };
+
+    [Fact]
+    public async Task Drill_down_returns_the_rows_behind_a_cell()
+    {
+        await using ReportingHost host = await ReportingHost.StartAsync();
+
+        HttpResponseMessage response = await host.Client.PostAsJsonAsync(
+            "/api/reporting/drilldown",
+            new { definition = DrillDefinition(), rowKeys = new object[] { "İçecek" }, columnKeys = new object[] { 2024 }, sortField = "amount", sortDescending = true },
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        JsonElement detail = await Json(response);
+
+        Assert.Equal(2, detail.GetProperty("totalCount").GetInt64());
+        int amount = detail.GetProperty("fields").EnumerateArray().Select((f, i) => (Name: f.GetProperty("name").GetString(), i)).Single(f => f.Name == "amount").i;
+        Assert.Equal([50m, 36m], detail.GetProperty("rows").EnumerateArray().Select(r => r[amount].GetDecimal()));
+
+        // Genel toplam hücresi (anahtar yok) ve sayfalama.
+        response = await host.Client.PostAsJsonAsync(
+            "/api/reporting/drilldown", new { definition = DrillDefinition(), limit = 3 }, cancellationToken: TestContext.Current.CancellationToken);
+        detail = await Json(response);
+        Assert.Equal(4, detail.GetProperty("totalCount").GetInt64());
+        Assert.Equal(3, detail.GetProperty("rows").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Drill_down_checks_permission_and_keys()
+    {
+        await using ReportingHost host = await ReportingHost.StartAsync();
+
+        HttpResponseMessage forbidden = await host.Client.PostAsJsonAsync(
+            "/api/reporting/drilldown", new { definition = DrillDefinition("payroll") }, cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+
+        HttpResponseMessage invalid = await host.Client.PostAsJsonAsync(
+            "/api/reporting/drilldown",
+            new { definition = DrillDefinition(), rowKeys = new object[] { "İçecek", "fazla" } },
+            cancellationToken: TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal("report.invalid", (await Json(invalid)).GetProperty("code").GetString());
+    }
+
     [Fact]
     public async Task Sources_are_filtered_by_permission_and_admin_sees_all()
     {

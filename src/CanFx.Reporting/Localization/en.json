@@ -517,5 +517,9 @@
   "'{0}' adlı şablon zaten kayıtlı.": "A template named '{0}' is already registered.",
   "Şablon deposu kayıtlı değil.": "The template store is not registered.",
   "Şablon adı en fazla {0} karakter olabilir.": "The template name can be at most {0} characters.",
-  "Şablon bulunamadı.": "Template not found."
+  "Şablon bulunamadı.": "Template not found.",
+  "Ayrıntı isteğinde {0} anahtarı sayısı ({1}) boyut sayısından ({2}) fazla.": "The detail request has more {0} keys ({1}) than dimensions ({2}).",
+  "satır": "row",
+  "sütun": "column",
+  "Ayrıntı isteği boş.": "The detail request is empty."
 }

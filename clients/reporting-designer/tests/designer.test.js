@@ -36,4 +36,23 @@ assert(page().width === 100 && page().height === 150 && !page().rollPaper, 'etik
 
 api.undo();
 assert(page().width === 300, 'geri al önceki kağıda döner');
+// kağıt küçülünce taşan öğeler orantılı sığdırılır; geri al eski haline döndürür
+{
+  const host3 = new Node('div');
+  const wide = { name: 'Dar', page: { size: 'A4' }, detail: { height: 10, items: [
+    { type: 'text', x: 0, y: 0, width: 90, height: 6, text: 'sol' }, { type: 'text', x: 90, y: 0, width: 90, height: 6, text: 'sağ' },
+    { type: 'table', x: 0, y: 6, width: 180, height: 6, columns: [60, 120], rows: [] }] },
+    pageHeader: { height: 8, items: [{ type: 'text', x: 0, y: 0, width: 40, height: 6, text: 'sığar' }] } };
+  const api3 = window.CanFxDesigner.mount(host3, { report: wide });
+  const root3 = host3.children[0];
+  root3.querySelectorAll('.cfx-ruler-corner')[0].fire('click');
+  const select3 = root3.querySelectorAll('.cfx-dialog')[0].querySelectorAll('select')[0];
+  select3.value = 'Receipt 80 mm'; select3.fire('change');
+  const after = JSON.parse(api3.getJson());
+  const items3 = after.detail.items;
+  assert(Math.abs(items3[1].x + items3[1].width - 74) < 0.01 && Math.abs(items3[0].width - 37) < 0.01, 'taşan bant 74 mm genişliğe oranlandı: ' + JSON.stringify(items3.map(i => [i.x, i.width])));
+  assert(Math.abs(items3[2].columns[0] + items3[2].columns[1] - 74) < 0.01, 'tablo sütunları da oranlandı: ' + JSON.stringify(items3[2].columns));
+  assert(after.pageHeader.items[0].width === 40, 'sığan banda dokunulmadı');
+  api3.undo && api3.undo();
+}
 console.log(process.exitCode ? 'BAŞARISIZ' : 'TAMAM');

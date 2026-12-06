@@ -114,6 +114,7 @@ birleştirilir; Holistic (ortanca, yüzdelik, farklı sayısı, ilk/son) bellekt
 |---|---|
 | `GET /sources`, `GET /sources/{name}` | Kullanıcının erişebildiği kaynaklar ve alanları (ad, başlık, tip, biçim) |
 | `POST /run` | `{ definition, parameters }` → `ReportResult` (başlıklar, değerler, `mode`: `database`/`memory`, `parameters`) |
+| `POST /drilldown` | `{ definition, parameters, rowKeys, columnKeys, offset, limit, sortField, sortDescending, fields }` → pivot hücresini oluşturan ham satırlar `{ fields, rows, totalCount, offset, limit }` (anahtarlar `ReportResult` başlıklarındaki `keys`) |
 | `POST /export` | `{ definition, parameters, format: Xlsx/Pdf/Csv, title, subtitle, pdfPageSize }` → dosya (alt başlık yoksa parametre değerleri) |
 | `POST /validate` | `ReportDefinition` → `{ valid, errors }` (tasarımcıda erken denetim) |
 | `POST /parameters/{name}/options` | `{ definition, parameters }` → seçenekler `[{ value, label }]` (kademeli) |

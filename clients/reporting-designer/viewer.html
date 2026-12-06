@@ -12,6 +12,7 @@
 <div id="viewer"></div>
 <script src="icons.js"></script>
 <script src="client.js"></script>
+<script src="i18n.js"></script>
 <script src="viewer.js"></script>
 <script src="sample.js"></script>
 <script>
@@ -19,6 +20,7 @@
   // Gerçek uygulamada: client: CanFxReporting.createClient({ baseUrl: '/api/reporting' })
   window.viewer = CanFxViewer.mount(document.getElementById('viewer'), {
     client: CanFxSample.client,
+    locale: new URLSearchParams(location.search).get('lang') || (navigator.language || 'en').slice(0, 2),   // arayüz dili: ?lang=tr | en (i18n.js)
     theme: new URLSearchParams(location.search).get('theme') || 'auto'
   });
 </script>

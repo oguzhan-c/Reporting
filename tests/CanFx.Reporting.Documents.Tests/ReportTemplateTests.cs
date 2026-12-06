@@ -34,7 +34,7 @@ public sealed class ReportTemplateTests
         string[] expected =
         [
             "Belge", "Bilanco", "Ekstre", "EpostaBildirim", "EpostaDuyuru", "EpostaFatura", "EpostaHosgeldin", "EpostaOdemeHatirlatma",
-            "EpostaSifreSifirlama", "EpostaSiparisOnayi", "EpostaStokUyarisi", "Fatura", "FiyatEtiketi", "GrupluListe", "KayitKarti",
+            "EpostaSifreSifirlama", "EpostaSiparisOnayi", "EpostaStokUyarisi", "Fatura", "Fis", "FiyatEtiketi", "GrupluListe", "KayitKarti",
             "KritikStok", "Liste", "Mektup", "Menu", "Rozet", "SatisAnalizi", "SayimListesi", "StokDurum", "StokHareket", "UrunKartlari",
             "Yaslandirma",
         ];

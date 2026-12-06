@@ -53,6 +53,7 @@ public sealed class PostgresSourceTests : IAsyncLifetime
 {
     private static readonly string? Server = Environment.GetEnvironmentVariable("CAN_TEST_POSTGRES");
 
+    private readonly List<string> _sql = [];
     private ServiceProvider? _services;
 
     private static bool Enabled => !string.IsNullOrWhiteSpace(Server);
@@ -64,7 +65,9 @@ public sealed class PostgresSourceTests : IAsyncLifetime
 
         var connection = new NpgsqlConnectionStringBuilder(Server) { Database = "canfx_test_" + Guid.NewGuid().ToString("N") };
         var services = new ServiceCollection();
-        services.AddDbContext<PgDbContext>(o => o.UseNpgsql(connection.ConnectionString));
+        services.AddDbContext<PgDbContext>(o => o
+            .UseNpgsql(connection.ConnectionString)
+            .LogTo(message => { lock (_sql) _sql.Add(message); }, [Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.CommandExecuted]));
         services.AddCanReporting().AddSource("sales", sp =>
         {
             PgDbContext db = sp.GetRequiredService<PgDbContext>();
@@ -102,6 +105,8 @@ public sealed class PostgresSourceTests : IAsyncLifetime
     private async Task<List<string?>> Products(ReportDefinition definition, IReadOnlyDictionary<string, object?>? parameters = null)
     {
         await using AsyncServiceScope scope = _services!.CreateAsyncScope();
+        lock (_sql)
+            _sql.Clear();
         ReportRows rows = await scope.ServiceProvider.GetRequiredService<IReportService>().ReadRowsAsync(definition, parameters, TestContext.Current.CancellationToken);
         int product = rows.Data.IndexOf("product");
         return rows.Data.Rows.Select(r => (string?)r[product]).Order(StringComparer.Ordinal).ToList();
@@ -113,6 +118,7 @@ public sealed class PostgresSourceTests : IAsyncLifetime
         Assert.SkipUnless(Enabled, "CAN_TEST_POSTGRES verilmedi.");
 
         Assert.Equal(["Kahve", "Lokum"], await Products(new ReportDefinition { DataSource = "sales", FilterExpression = "[amount] > 10" }));
+        AssertFilteredInDatabase();
     }
 
     [Fact]
@@ -144,5 +150,16 @@ public sealed class PostgresSourceTests : IAsyncLifetime
         List<string?> products = await Products(definition, new Dictionary<string, object?> { ["baslangic"] = from, ["bitis"] = to });
 
         Assert.Equal(["Kahve", "Çay"], products);
+        AssertFilteredInDatabase();
+    }
+
+    /// <summary>Satırları getiren son sorgu süzgeçli olmalı: süzme belleğe düşmedi.</summary>
+    private void AssertFilteredInDatabase()
+    {
+        lock (_sql)
+        {
+            string last = _sql.Last(s => s.Contains("SELECT", StringComparison.Ordinal));
+            Assert.Contains("WHERE", last, StringComparison.Ordinal);
+        }
     }
 }

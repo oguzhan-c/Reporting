@@ -115,6 +115,11 @@
       deleteSubscription: async function (id) { await request('/subscriptions/' + encodeURIComponent(id), { method: 'DELETE' }); },
       /** Pivot raporu çalıştırır: { rowDimensions, columnDimensions, measures, rows, columns, values, ... }. */
       run: function (definition, parameters, signal) { return json('/run', post({ definition: definition, parameters: parameters }, signal)); },
+      /**
+       * Pivot hücresini oluşturan ham satırlar: { fields, rows, totalCount, offset, limit }.
+       * request: { definition, parameters, rowKeys, columnKeys, offset, limit, sortField, sortDescending, fields }
+       */
+      drillDown: function (drillRequest, signal) { return json('/drilldown', post(drillRequest, signal)); },
       /** Pivot tanımını denetler: { valid, errors }. */
       validate: function (definition, signal) { return json('/validate', post(definition, signal)); },
       /** Pivot raporunu dışa aktarır: { blob, fileName, format }. request: { definition, parameters, format: 'Xlsx' | 'Pdf' | 'Csv', title, subtitle, pdfPageSize } */

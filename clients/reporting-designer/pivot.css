@@ -46,6 +46,13 @@
 .cfp-title-input { width: 200px; }
 .cfp-expression { flex: 1; min-width: 220px; }
 
+/* parametreler */
+.cfp-params { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 8px; border: 1px solid var(--lo); border-radius: 4px; background: var(--well); }
+.cfp-param { display: inline-flex; align-items: center; gap: 6px; }
+.cfp-param > span { font-weight: 600; color: var(--dim); }
+.cfp-param-list { display: flex; flex-direction: column; gap: 4px; }
+.cfp-param-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px minmax(0, 1fr) auto 22px; align-items: center; gap: 4px; }
+
 /* sonuç */
 .cfp-result { flex: 1; min-height: 120px; overflow: auto; }
 .cfp-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
@@ -86,7 +93,7 @@
 .cfp-swatch { width: 10px; height: 10px; border-radius: 2px; }
 
 /* pencere */
-.cfp-dialog { width: 460px; user-select: none; }
+.cfp-dialog { width: 520px; user-select: none; }
 .cfp-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }
 .cfp-form-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
 .cfp-form-row > input[type="checkbox"] { justify-self: start; }
@@ -109,3 +116,11 @@
   .cfp-board { grid-template-columns: minmax(0, 1fr); }
   .cfp-widget { grid-column: auto !important; }
 }
+
+/* ayrıntıya inme penceresi */
+.cfp-dialog.cfp-details { width: min(920px, calc(100vw - 32px)); user-select: text; }
+.cfp-details-body { max-height: min(60vh, 520px); overflow: auto; margin: 8px; border: 1px solid var(--lo2); background: var(--paper, #fff); }
+.cfp-details-table { width: 100%; border-collapse: collapse; }
+.cfp-details-table th { position: sticky; top: 0; white-space: nowrap; }
+.cfp-details-table td, .cfp-details-table th { padding: 3px 8px; }
+.cfp-details-status { padding-left: 4px; font-variant-numeric: tabular-nums; }

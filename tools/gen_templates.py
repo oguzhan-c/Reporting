@@ -91,6 +91,34 @@ save("Fatura", "Fatura", "Belge",
       "detail": band(6, value_cells([("urun", 0, 80, "Left"), ("miktar", 80, 25, "Right", "N0"), ("birimFiyat", 105, 35, "Right", "N2"), ("tutar", 140, 40, "Right", "N2")]), evenStyle="zebra"),
       "pageFooter": page_footer()})
 
+# ------------------------------------------------------------------ Fiş (80 mm rulo, fiş / termal yazıcı)
+RW = 74  # 80 mm rulo, 3 mm kenar boşluğu
+save("Fis", "Fiş (80 mm rulo)", "Belge",
+     "Fiş ve termal yazıcılar için 80 mm rulo kağıt: her belge ayrı fiş; kalemler, adet ve tutar, altta toplam. Sayfa içeriğe göre uzar.",
+     [slot("belgeNo", "Fiş numarası alanı", None, ["receiptno", "fisno", "invoiceno", "belgeno", "orderid", "fis", "belge", "number", "no", "id"]),
+      slot("tarih", "Tarih alanı", "Date", ["orderdate", "invoicedate", "date", "tarih"]),
+      slot("urun", "Ürün alanı", "String", ["productname", "product", "urun", "description", "aciklama", "name", "ad"]),
+      slot("miktar", "Adet alanı", "Number", ["quantity", "miktar", "adet", "qty"]),
+      slot("tutar", "Tutar alanı", "Number", ["linetotal", "tutar", "amount", "total"])],
+     {"page": {"size": "Custom", "width": 80, "height": 200, "orientation": "Portrait", "rollPaper": True,
+               "marginLeft": 3, "marginRight": 3, "marginTop": 3, "marginBottom": 3},
+      "groups": [{"expression": "[$belgeNo]", "pageBreakBefore": True,
+                  "header": band(24, [text(0, 0, RW, 7, "[$$title]", fontSize=13, bold=True, align="Center"),
+                                      text(0, 8, 40, 5, "[$belgeNo.caption]: {[$belgeNo]}", fontSize=8),
+                                      text(40, 8, RW - 40, 5, "{[$tarih]}", fontSize=8, align="Right", format="g"),
+                                      line(0, 14.5, RW, "#000000", 0.3),
+                                      text(0, 16, 42, 5, "[$urun.caption]", fontSize=8, bold=True),
+                                      text(42, 16, 10, 5, "[$miktar.caption]", fontSize=8, bold=True, align="Right"),
+                                      text(52, 16, RW - 52, 5, "[$tutar.caption]", fontSize=8, bold=True, align="Right"),
+                                      line(0, 22.5, RW, "#000000", 0.3)]),
+                  "footer": band(22, [line(0, 1, RW, "#000000", 0.3),
+                                      text(0, 3, 34, 7, "TOPLAM", bold=True, fontSize=12),
+                                      text(34, 3, RW - 34, 7, "{Sum([$tutar])}", align="Right", bold=True, fontSize=12, format="N2"),
+                                      text(0, 13, RW, 5, "Teşekkür ederiz", fontSize=8, align="Center")])}],
+      "detail": band(5, [text(0, 0, 42, 5, "{[$urun]}", fontSize=8, canGrow=True),
+                         text(42, 0, 10, 5, "{[$miktar]}", fontSize=8, align="Right", format="N0"),
+                         text(52, 0, RW - 52, 5, "{[$tutar]}", fontSize=8, align="Right", format="N2")])})
+
 # ------------------------------------------------------------------ Ürün listesi (2 sütunlu kartlar)
 save("UrunKartlari", "Ürün kartları", "Katalog",
      "İki sütunlu katalog: her ürün bir kart (ad, kategori, açıklama ve fiyat).",

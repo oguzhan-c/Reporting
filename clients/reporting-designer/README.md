@@ -19,10 +19,29 @@ Denemek için dosyaları tarayıcıda aç:
 | `designer.js`, `designer.css` | Tasarımcı |
 | `templates.js` | Hazır rapor şablonları (`window.CanFxTemplates`); `python3 tools/gen_templates.py` üretir |
 | `viewer.js`, `viewer.css` | Görüntüleyici |
+| `i18n.js` | Tasarımcı ve görüntüleyicinin arayüz çevirileri (Türkçe); isteğe bağlı, bkz. *Arayüz dili* |
 | `pivot.js`, `pivot.css` | Pivot raporları: tasarımcı, tablo, grafik, gösterge paneli |
 | `pivot.html`, `pivot-sample.js` | Pivot deneme sayfası ve sahte sunucu |
-| `tests/pivot.test.js`, `tests/designer.test.js` | Duman testleri (sahte DOM, `tests/fake-dom.js`): `node tests/pivot.test.js`, `node tests/designer.test.js` |
+| `tests/pivot.test.js`, `tests/designer.test.js`, `tests/i18n.test.js` | Duman testleri (sahte DOM, `tests/fake-dom.js`): `node tests/pivot.test.js` ... |
 | `index.html`, `viewer.html`, `sample.js` | Deneme sayfaları, örnek rapor ve sahte sunucu |
+
+## Arayüz dili
+
+Tasarımcı ve görüntüleyicinin metinleri İngilizcedir; `i18n.js` yüklenip `locale` verilirse çevrilir (Türkçe hazır gelir):
+
+```html
+<script src="i18n.js"></script>            <!-- designer.js / viewer.js'ten önce -->
+<script>
+  CanFxDesigner.mount(el, { locale: 'tr', ... });
+  CanFxViewer.mount(el, { locale: 'tr', culture: 'tr-TR', ... });   // locale: arayüz, culture: raporun dili ve sayı biçimi
+</script>
+```
+
+Yalnızca arayüz çevrilir: raporun içeriği, alan adları ve `.cfxreport` dosyasına yazılan değerler değişmez. Başka dil:
+`CanFxI18n.add('de', { 'Save': 'Speichern', 'Remove column ': 'Spalte entfernen: ', ... })` (anahtar İngilizce metnin
+kendisidir; sonu boşlukla biten anahtar önektir, `{0}` içeren anahtar biçim dizesidir) ya da doğrudan
+`locale: { 'Save': 'Speichern' }`. Çevirisi olmayan metin İngilizce kalır. Deneme sayfalarında `?lang=tr` / `?lang=en`.
+Sayfadaki bütün tasarımcılar aynı dili kullanır. Pivot arayüzünün çevirileri kendi içindedir (`CanFxPivot.labels`).
 
 ## Görüntüleyici
 
@@ -158,5 +177,13 @@ host.appendChild(CanFxPivot.chart(result, { type: 'bar', measure: 0, culture: 't
 CanFxPivot.dashboard(document.getElementById('panel'), { client, name: 'ozet', locale: 'tr', culture: 'tr-TR', refreshSeconds: 60 });
 ```
 
-Gösterge paneli sunucuda `AddDashboard` ile tanımlanır; bileşenler sayı (KPI), grafik ya da tablodur. Pivot tanımındaki
-parametreler için form yoktur: değerleri `parameters` seçeneğiyle ver.
+Gösterge paneli sunucuda `AddDashboard` ile tanımlanır; bileşenler sayı (KPI), grafik ya da tablodur.
+
+**Parametreler**: seçenekler satırındaki *Parametreler…* düğmesi tanımları açar (ad, tip, başlık, isteğe bağlı). Filtre
+penceresinde değer yerine bir parametre seçilebilir (`Ülke eşittir ?ulke`); tanımlı parametreler tablonun üstünde form olarak
+görünür ve rapor girilen değerlerle çalışır. Başlangıç değerleri `parameters` seçeneğiyle verilir.
+
+**Ayrıntıya inme**: tablodaki bir hücreye tıklayınca o hücreyi oluşturan ham satırlar bir pencerede açılır
+(`client.drillDown` → `POST /drilldown`). Sütun başlığına tıklamak sıralar, satırlar 50'şer sayfalanır; sıralama ve
+sayfalama sunucuda yapılır. İstemcide `drillDown` yoksa hücreler tıklanmaz.
+

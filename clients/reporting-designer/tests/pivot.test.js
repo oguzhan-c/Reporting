@@ -82,6 +82,49 @@ const assert = (c,m)=>{ if(!c){ console.error('FAIL: '+m); process.exitCode=1; }
   assert(find('.cfp-dialog').length===1, 'filtre penceresi açıldı');
   find('.cfp-dialog')[0].querySelectorAll('button').filter(b=>b.textContent==='Uygula')[0].fire('click'); await wait(300);
   assert(api.getDefinition().filters[0].values[0] === 10, 'filtre değeri korundu');
+  // parametreler: tanımla, filtreye bağla, değer gir
+  find('button').filter(b=>b.textContent.startsWith('Parametreler'))[0].fire('click');
+  find('.cfp-dialog')[0].querySelectorAll('button').filter(b=>b.textContent==='+ Parametre')[0].fire('click');
+  const pin = find('.cfp-dialog')[0].querySelectorAll('input')[0]; pin.value='ulke'; pin.fire('input');
+  find('.cfp-dialog')[0].querySelectorAll('button').filter(b=>b.textContent==='Uygula')[0].fire('click'); await wait(300);
+  assert(api.getDefinition().parameters.length===1 && api.getDefinition().parameters[0].name==='ulke', 'parametre tanımlandı');
+  assert(find('.cfp-param').length===1, 'parametre formu göründü');
+  api.setDefinition({ parameters: api.getDefinition().parameters, rows:[{field:'country'}], measures:[{field:null,aggregate:'Count',name:'m1'}], filters:[{field:'country',operator:'Equal',values:[],parameter:'ulke'}] }, 'sales'); await wait(400);
+  assert(find('.cfp-chip-label')[0].textContent.includes('?ulke'), 'filtre özeti parametreyi gösterir: ' + find('.cfp-chip-label')[0].textContent);
+  find('button').filter(b=>b.textContent==='Tablo')[0].fire('click');
+  const before = find('tbody')[0].children.length;
+  const pv = find('.cfp-param')[0].querySelectorAll('input')[0]; pv.value='TR'; pv.fire('change'); await wait(300);
+  const after = find('tbody')[0].children.length;
+  assert(before===5 && after===2, 'parametre değeri sonucu süzdü: ' + before + ' → ' + after + ' satır');
+  find('.cfp-chip-label')[0].fire('click');
+  assert(find('.cfp-dialog')[0].querySelectorAll('select').length===2, 'filtre penceresinde parametre seçimi var');
+  find('.cfp-dialog')[0].querySelectorAll('button').filter(b=>b.textContent==='Vazgeç')[0].fire('click');
+  // ayrıntıya inme: hücreye tıkla, satırlar gelsin, sırala, sayfala
+  api.setDefinition({ rows:[{field:'category'}], columns:[{field:'country'}], measures:[{field:null,aggregate:'Count',name:'m1'}] }, 'sales'); await wait(300);
+  find('button').filter(b=>b.textContent==='Tablo')[0].fire('click');
+  const cellEl = find('tbody')[0].children[0].children[1];
+  const cellCount = Number(cellEl.textContent.replace(/\D/g,''));
+  cellEl.fire('click'); await wait(200);
+  assert(find('.cfp-details').length===1, 'ayrıntı penceresi açıldı');
+  const dt = () => find('.cfp-details')[0];
+  assert(dt().querySelectorAll('thead')[0].children[0].children.length===7, 'yedi alan başlığı');
+  assert(dt().querySelectorAll('tbody')[0].children.length===Math.min(50, cellCount), 'ilk sayfa: ' + dt().querySelectorAll('tbody')[0].children.length + ' / ' + cellCount);
+  assert(find('.cfp-details-status')[0].textContent.includes(String(cellCount)), 'toplam satır sayısı hücreyle aynı: ' + find('.cfp-details-status')[0].textContent);
+  const amountHead = dt().querySelectorAll('th').filter(h=>h.textContent.startsWith('Tutar'))[0];
+  amountHead.fire('click'); await wait(200); dt().querySelectorAll('th').filter(h=>h.textContent.startsWith('Tutar'))[0].fire('click'); await wait(200);
+  const amounts = dt().querySelectorAll('tbody')[0].children.map(tr=>tr.children[5].textContent);
+  assert(dt().querySelectorAll('th').filter(h=>h.textContent.startsWith('Tutar'))[0].textContent.includes('▾'), 'azalan sıralama işareti');
+  const maxAmount = Math.max.apply(null, S.rows.filter(x=>x.category===S.rows.map(y=>y.category).sort()[0] && x.country==='DE').map(x=>x.amount));
+  assert(amounts[0]===P.formatValue(maxAmount,'N2',{culture:'tr-TR'}), 'en büyük tutar başta: ' + amounts[0] + ' / ' + maxAmount);
+  dt().querySelectorAll('button').filter(b=>b.textContent==='Kapat')[0].fire('click');
+  assert(find('.cfp-details').length===0, 'ayrıntı penceresi kapandı');
+  // genel toplam hücresi: tüm satırlar, sayfalama
+  const lastRow = find('tbody')[0].children[find('tbody')[0].children.length-1];
+  lastRow.children[lastRow.children.length-1].fire('click'); await wait(200);
+  assert(find('.cfp-details-status')[0].textContent.includes('400'), 'genel toplam: 400 satır: ' + find('.cfp-details-status')[0].textContent);
+  dt().querySelectorAll('button').filter(b=>b.textContent.startsWith('Sonraki'))[0].fire('click'); await wait(200);
+  assert(find('.cfp-details-status')[0].textContent.startsWith('51'), 'ikinci sayfa: ' + find('.cfp-details-status')[0].textContent);
+  dt().querySelectorAll('button').filter(b=>b.textContent==='Kapat')[0].fire('click');
   // gösterge paneli
   const host2 = new Node('div'); P.dashboard(host2, { client: S.client, name: 'ozet', locale: 'tr', culture: 'tr-TR' }); await wait(300);
   const board = host2.children[0];
