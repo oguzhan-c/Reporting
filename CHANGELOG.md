@@ -25,6 +25,9 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 
 ### Düzeltildi
 
+- Pivot raporda tarih filtresi PostgreSQL'de (`timestamp with time zone`) gruplamayı belleğe düşürüyordu: gruplayan sorgu da
+  tarih sabitleri UTC sayılarak yeniden denenir, özet veritabanında kalır (`mode: database`).
+
 - `ReportEngine.DrillDown`: yıldan bağımsız tarih gruplamalarında (çeyrek, ay, haftanın günü, ayın günü, saat, yıl-hafta) ve
   aralık / ilk harf gruplamalarında hücrenin satırları bulunamıyordu. Artık her satırın anahtarı pivotla aynı kuralla
   hesaplanıp karşılaştırılır; boyut sayısından fazla anahtar verilirse hata döner.
@@ -38,6 +41,8 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 - Web tasarımcı: sayfa daralınca (kağıt, yön ya da kenar boşluğu) taşan bantların öğeleri yeni genişliğe orantılı sığdırılır
   (tablo sütunları ve panel içindekiler dahil); sığan bantlara dokunulmaz, geri al eski haline döndürür.
 - Hazır şablon: **Fiş (80 mm rulo)** (`Fis`): fiş ve termal yazıcılar için; her belge ayrı fiş, kalemler ve toplam.
+- Görüntüleyicinin duman testi (`tests/viewer.test.js`); CI'da PostgreSQL servisi: `CanFx.Reporting.Postgres.Tests` her derlemede
+  gerçek sunucuya karşı çalışır.
 - Belge tasarımcısı ve görüntüleyici Türkçe: `CanFxDesigner.mount(el, { locale: 'tr' })`, `CanFxViewer.mount(el, { locale: 'tr' })`.
   Çeviriler `i18n.js` dosyasındadır (yüklenmezse ya da dil verilmezse arayüz İngilizce kalır); yeni dil
   `CanFxI18n.add('de', { ... })` ile eklenir. Yalnızca arayüz çevrilir: raporun içeriği, alan adları ve dosyaya yazılan

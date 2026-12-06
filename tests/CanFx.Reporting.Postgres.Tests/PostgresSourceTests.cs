@@ -153,6 +153,35 @@ public sealed class PostgresSourceTests : IAsyncLifetime
         AssertFilteredInDatabase();
     }
 
+    [Theory]
+    [InlineData("2025-06-01", "2025-08-31")]
+    [InlineData("2025-06-01T00:00:00Z", "2025-08-31T23:59:59Z")]
+    public async Task Pivot_with_a_date_range_is_grouped_in_the_database(string from, string to)
+    {
+        Assert.SkipUnless(Enabled, "CAN_TEST_POSTGRES verilmedi.");
+        var definition = new ReportDefinition
+        {
+            DataSource = "sales",
+            Parameters = [new ReportParameter("baslangic", ReportDataType.Date), new ReportParameter("bitis", ReportDataType.Date)],
+            FilterExpression = "[soldAt] >= ?baslangic and [soldAt] <= ?bitis",
+            Rows = { new ReportDimension("product") },
+            Measures = { new ReportMeasure("amount", ReportAggregate.Sum) { Name = "total" } },
+            ShowRowGrandTotal = false,
+        };
+
+        await using AsyncServiceScope scope = _services!.CreateAsyncScope();
+        lock (_sql)
+            _sql.Clear();
+        ReportResult result = await scope.ServiceProvider.GetRequiredService<IReportService>()
+            .RunAsync(definition, new Dictionary<string, object?> { ["baslangic"] = from, ["bitis"] = to }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Kahve", "Çay"], result.Rows.Select(r => r.Label).Order(StringComparer.Ordinal));
+        Assert.Equal(25m, result.Rows.Select((_, r) => Convert.ToDecimal(result.Value(r, 0, 0), System.Globalization.CultureInfo.InvariantCulture)).Sum());
+        Assert.True(result.Mode == "database", "Gruplama veritabanında yapılmalıydı: " + result.ModeReason?.Message);
+        lock (_sql)
+            Assert.Contains("GROUP BY", _sql[^1], StringComparison.OrdinalIgnoreCase);
+    }
+
     /// <summary>Satırları getiren son sorgu süzgeçli olmalı: süzme belleğe düşmedi.</summary>
     private void AssertFilteredInDatabase()
     {

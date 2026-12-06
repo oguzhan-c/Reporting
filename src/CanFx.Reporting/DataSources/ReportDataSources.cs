@@ -282,6 +282,12 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
     private static bool IsProviderFailure(Exception ex) => ex is not (OperationCanceledException or ReportDefinitionException);
 
     /// <summary>Türü belirsiz (<see cref="DateTimeKind.Unspecified"/>) tarih sabitlerini UTC yapar.</summary>
+    /// <summary>Sorgu parametresi olarak gönderilecek tarih (yakalanmış değişken taklidi).</summary>
+    private sealed class DateBox(DateTime value)
+    {
+        public DateTime Value { get; } = value;
+    }
+
     private sealed class UtcDateConstants : ExpressionVisitor
     {
         public bool Changed { get; private set; }
@@ -291,7 +297,12 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
             if (node.Value is DateTime { Kind: DateTimeKind.Unspecified } date)
             {
                 Changed = true;
-                return Expression.Constant(DateTime.SpecifyKind(date, DateTimeKind.Utc), node.Type);
+                // Sabit yerine, elle yazılmış LINQ'teki yakalanmış değişken gibi bir üye erişimi konur: EF Core bunu sorgu
+                // parametresine çevirir. Böylece (1) değer SQL'e sabit olarak gömülmez, (2) ağaç ilk denemeninkinden farklı olur:
+                // EF derlenmiş sorguyu ağaca göre önbelleğe alır ve tarihleri türüne bakmadan eşit saydığından, yalnızca türü
+                // değişen bir sabit ilk (başarısız) sorguyu yeniden bulurdu.
+                Expression value = Expression.Property(Expression.Constant(new DateBox(DateTime.SpecifyKind(date, DateTimeKind.Utc))), nameof(DateBox.Value));
+                return node.Type == typeof(DateTime) ? value : Expression.Convert(value, node.Type);
             }
 
             return base.VisitConstant(node);
@@ -769,11 +780,34 @@ public sealed class QueryableReportSource<T> : IReportDataSource, IReportRowSour
                 grouped,
                 Expression.Quote(_resultSelector));
 
-            IQueryable results = source.Provider.CreateQuery(selected);
-            List<ReportSlots> rows = await (Task<List<ReportSlots>>)typeof(DatabasePlan)
+            Task<List<ReportSlots>> Read(Expression expression) => (Task<List<ReportSlots>>)typeof(DatabasePlan)
                 .GetMethod(nameof(ReadAsync), BindingFlags.NonPublic | BindingFlags.Static)!
                 .MakeGenericMethod(_resultType)
-                .Invoke(null, [results, cancellationToken])!;
+                .Invoke(null, [source.Provider.CreateQuery(expression), cancellationToken])!;
+
+            List<ReportSlots> rows;
+            try
+            {
+                rows = await Read(selected).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (_where is not null && IsProviderFailure(ex))
+            {
+                // Sağlayıcı süzgeçteki türü belirsiz tarihi kabul etmeyebilir (Npgsql, timestamptz): tarih sabitleri UTC sayılarak
+                // bir kez daha denenir; böylece gruplama veritabanında kalır. Sorun bu değilse ilk hata olduğu gibi yükselir.
+                var utc = new UtcDateConstants();
+                Expression rewritten = utc.Visit(selected);
+                if (!utc.Changed)
+                    throw;
+                try
+                {
+                    rows = await Read(rewritten).ConfigureAwait(false);
+                }
+                catch (Exception retry) when (IsProviderFailure(retry))
+                {
+                    // İki denemenin hatası birlikte bildirilir: neden belleğe düşüldüğü rapor sonucundaki ModeReason'da okunur.
+                    throw new InvalidOperationException(ReportText.Format("{0} (UTC tarihle yeniden deneme: {1})", ex.Message, retry.Message), ex);
+                }
+            }
 
             var groups = new List<AggregatedGroup>(rows.Count);
             long total = 0;

@@ -22,8 +22,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    # Gerçek PostgreSQL'e karşı testler (tests/CanFx.Reporting.Postgres.Tests): yalnızca bu iş için açılan, kalıcı olmayan sunucu.
+    # Testler kendi veritabanını (canfx_test_*) oluşturup siler. Yerelde aynısı: build/test-postgres.sh
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: canfx-test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
     env:
       NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+      CAN_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres;Password=canfx-test
 
     steps:
       - uses: actions/checkout@v4

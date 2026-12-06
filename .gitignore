@@ -15,3 +15,4 @@ artifacts/
 dotnet-install.sh
 *.log
 *.DotSettings.user
+test-sonuc.txt

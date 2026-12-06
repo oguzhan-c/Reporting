@@ -521,5 +521,6 @@
   "Ayrıntı isteğinde {0} anahtarı sayısı ({1}) boyut sayısından ({2}) fazla.": "The detail request has more {0} keys ({1}) than dimensions ({2}).",
   "satır": "row",
   "sütun": "column",
+  "{0} (UTC tarihle yeniden deneme: {1})": "{0} (retry with UTC dates: {1})",
   "Ayrıntı isteği boş.": "The detail request is empty."
 }

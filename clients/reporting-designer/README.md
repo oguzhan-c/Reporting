@@ -22,7 +22,7 @@ Denemek için dosyaları tarayıcıda aç:
 | `i18n.js` | Tasarımcı ve görüntüleyicinin arayüz çevirileri (Türkçe); isteğe bağlı, bkz. *Arayüz dili* |
 | `pivot.js`, `pivot.css` | Pivot raporları: tasarımcı, tablo, grafik, gösterge paneli |
 | `pivot.html`, `pivot-sample.js` | Pivot deneme sayfası ve sahte sunucu |
-| `tests/pivot.test.js`, `tests/designer.test.js`, `tests/i18n.test.js` | Duman testleri (sahte DOM, `tests/fake-dom.js`): `node tests/pivot.test.js` ... |
+| `tests/pivot.test.js`, `tests/designer.test.js`, `tests/viewer.test.js`, `tests/i18n.test.js` | Duman testleri (sahte DOM, `tests/fake-dom.js`): `node tests/pivot.test.js` ... |
 | `index.html`, `viewer.html`, `sample.js` | Deneme sayfaları, örnek rapor ve sahte sunucu |
 
 ## Arayüz dili

@@ -108,6 +108,7 @@ client() {
   node clients/reporting-designer/tests/pivot.test.js
   node clients/reporting-designer/tests/designer.test.js
   node clients/reporting-designer/tests/i18n.test.js
+  node clients/reporting-designer/tests/viewer.test.js
 }
 
 case "${1:-all}" in
