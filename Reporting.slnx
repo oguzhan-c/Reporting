@@ -13,6 +13,7 @@
     <Project Path="tests/CanFx.Reporting.Documents.Tests/CanFx.Reporting.Documents.Tests.csproj" />
     <Project Path="tests/CanFx.Reporting.Jobs.Tests/CanFx.Reporting.Jobs.Tests.csproj" />
     <Project Path="tests/CanFx.Reporting.Skia.Tests/CanFx.Reporting.Skia.Tests.csproj" />
+    <Project Path="tests/CanFx.Reporting.Postgres.Tests/CanFx.Reporting.Postgres.Tests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path="Directory.Build.props" />
