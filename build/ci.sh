@@ -100,8 +100,13 @@ publish() {
 }
 
 client() {
-  log "reporting-react tip denetimi"
-  (cd clients/reporting-react && npm install --no-audit --no-fund && npm run typecheck)
+  log "reporting-designer sözdizimi denetimi"
+  for file in clients/reporting-designer/*.js clients/reporting-designer/tests/*.js; do
+    node --check "$file"
+  done
+  log "web arayüzü duman testleri"
+  node clients/reporting-designer/tests/pivot.test.js
+  node clients/reporting-designer/tests/designer.test.js
 }
 
 case "${1:-all}" in

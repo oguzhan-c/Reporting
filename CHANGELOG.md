@@ -18,7 +18,25 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 
 - İlk sayfada rapor başlığı artık sayfa başlığının üstünde basılır (önce başlık, sonra sütun başlıkları; DevExpress'teki sıra).
 
+### Kaldırıldı
+
+- `@canfx/reporting-react` (`clients/reporting-react`): React istemcisi kaldırıldı. Belge raporlarının tasarımcısı ve
+  görüntüleyicisi ile pivot arayüzü `clients/reporting-designer` içindedir (yalnızca HTML, CSS ve JavaScript); uçlar aynıdır.
+
+### Düzeltildi
+
+- EF Core kaynağında veritabanı sağlayıcısı süzgeçli sorguyu çalıştıramazsa (ör. Npgsql: `timestamp with time zone`
+  sütununun türü belirsiz tarihle karşılaştırılması) rapor artık hata vermez: satırlar okunur, süzme bellekte yapılır.
+
 ### Eklendi
+- Web tasarımcı: **Page setup** penceresi (cetvelin köşesindeki kağıt adına tıkla): 34 hazır kağıt (ISO A / B, Kuzey Amerika,
+  zarflar, etiket ve kartlar, fiş ruloları), elle genişlik / yükseklik, yön, kenar boşlukları ve **rulo kağıt** (fiş ve termal
+  yazıcılar: sayfa içeriğe göre uzar). Küçük kağıt seçilince kenar boşlukları 3 mm'ye iner. `tests/designer.test.js`.
+- Pivot arayüzü (`pivot.js`, `pivot.css`): sürükle-bırak tasarımcı (alanlar, Filtreler / Sütunlar / Satırlar / Değerler,
+  boyut / değer / filtre ayarları, hesaplanmış alan), ara toplamlı ve açılır kapanır tablo, sütun / çizgi / pasta grafik,
+  kaydet / aç / sil, Excel / PDF / CSV, gösterge paneli (`CanFxPivot.dashboard`); Türkçe ve İngilizce arayüz (`locale`).
+  `client.js`: `run`, `validate`, `exportReport`, kayıtlı raporlar ve gösterge paneli yöntemleri. Deneme: `pivot.html`.
+- `tests/CanFx.Reporting.Postgres.Tests`: gerçek PostgreSQL'e karşı testler (`CAN_TEST_POSTGRES` verilirse çalışır).
 - Web tasarımcı: koşullu biçimlendirme kuralları ve stiller, veri kaynağı / parametre / filtre pencereleri, tablo / grafik / matris
   düzenleyicileri, çoklu seçim (Shift + tık, lastik bant, Cmd + A) ve *Arrange* menüsü (hizala, aynı boyut, dağıt), araç çubuğunda
   kağıt ve yön seçimi (hazır özel ölçülerle), katlanır yan paneller.

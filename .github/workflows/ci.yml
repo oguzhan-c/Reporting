@@ -72,7 +72,7 @@ jobs:
           if-no-files-found: ignore
 
   client:
-    name: Arayüz paketi (TypeScript)
+    name: Web arayüzü (JavaScript)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

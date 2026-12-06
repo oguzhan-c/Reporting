@@ -19,6 +19,9 @@ Denemek için dosyaları tarayıcıda aç:
 | `designer.js`, `designer.css` | Tasarımcı |
 | `templates.js` | Hazır rapor şablonları (`window.CanFxTemplates`); `python3 tools/gen_templates.py` üretir |
 | `viewer.js`, `viewer.css` | Görüntüleyici |
+| `pivot.js`, `pivot.css` | Pivot raporları: tasarımcı, tablo, grafik, gösterge paneli |
+| `pivot.html`, `pivot-sample.js` | Pivot deneme sayfası ve sahte sunucu |
+| `tests/pivot.test.js`, `tests/designer.test.js` | Duman testleri (sahte DOM, `tests/fake-dom.js`): `node tests/pivot.test.js`, `node tests/designer.test.js` |
 | `index.html`, `viewer.html`, `sample.js` | Deneme sayfaları, örnek rapor ve sahte sunucu |
 
 ## Görüntüleyici
@@ -93,7 +96,7 @@ Henüz olmayanlar: düzenlenebilir alanlar, sayfa yapısını görüntüleyicide
 
 **Kaydetmeden önizleme / dışa aktarma:** istemci tanımı istekle yollar (`definition`); sunucu saklı raporu değil tasarımcıdaki son hali basar (tasarım yetkisi ister).
 
-**Kağıt:** araç çubuğundan A4, A3, A5, Letter, Legal ve hazır özel ölçüler (A6, B5, zarf, etiket, fiş); yan paneller ok düğmeleriyle katlanır.
+**Kağıt:** araç çubuğundaki listeden ya da cetvelin köşesindeki kağıt adına tıklayınca açılan **Page setup** penceresinden: A4, A3, A5, Letter, Legal ve 29 hazır ölçü (A0-A7, B3-B6, zarflar, etiket ve kartlar, 57 / 58 / 76 / 80 / 110 mm fiş ruloları), elle genişlik ve yükseklik, yön, kenar boşlukları. **Rulo kağıt** (fiş ve termal yazıcı) işaretliyse sayfa içeriğe göre uzar; yalnızca genişlik önemlidir. Yan paneller ok düğmeleriyle katlanır.
 
 ### Şu an yapabildikleri
 
@@ -108,3 +111,52 @@ Henüz olmayanlar: düzenlenebilir alanlar, sayfa yapısını görüntüleyicide
 ### Henüz olmayanlar
 
 Çeviriler, sıralama, hesaplanan alanlar, parametre seçenek listeleri ve arama kaynakları (bunlar için dosya elle ya da Classic Designer ile düzenlenir), panel içindeki öğelerin düzenlenmesi, detay raporu bantlarının kaldırılması.
+
+## Pivot
+
+Son kullanıcının kendi özet raporunu kurduğu ekran (Excel PivotTable / DevExpress PivotGrid benzeri). Hesabı sunucu yapar
+(`POST /run`); burada tanım kurulur ve sonuç çizilir. Denemek için `pivot.html` dosyasını aç.
+
+```html
+<link rel="stylesheet" href="canfx.css">
+<link rel="stylesheet" href="pivot.css">
+<div id="pivot" style="height: 100vh"></div>
+<script src="icons.js"></script>
+<script src="client.js"></script>
+<script src="pivot.js"></script>
+<script>
+  const client = CanFxReporting.createClient({ baseUrl: '/api/reporting' });
+  const pivot = CanFxPivot.mount(document.getElementById('pivot'), {
+    client,
+    source: 'sales',                   // verilmezse kullanıcı listeden seçer
+    report: null,                      // kayıtlı raporun kimliği verilirse o açılır
+    locale: 'tr',                      // arayüz dili: 'tr' | 'en' | kendi metinlerin (CanFxPivot.labels.tr'yi örnek al)
+    culture: 'tr-TR', currency: 'TRY', // sayı ve tarih biçimi
+    theme: 'auto',
+    onNotify(message, kind) {},        // "Rapor kaydedildi." gibi bildirimler
+    onChange(definition) {},
+  });
+</script>
+```
+
+- **Alanlar** solda: bölgeye sürükle ya da çift tıkla (sayı Değerler'e, diğerleri Satırlar'a). Bölgeler arasında sürükle;
+  bölgenin dışına bırakılan alan kaldırılır.
+- **Çipe tıkla**: ayarlar. Boyutta başlık, tarih aralığı (yıl, ay, çeyrek ...), aralık genişliği, sıralama (ada ya da değere
+  göre), İlk N ve "Diğer". Değerde özet (toplam, ortalama, ortanca, yüzdelik ...), gösterim (satır / sütun / genel toplama
+  oranı, kümülatif, öncekinden fark, sıra) ve biçim. Filtrede koşul ve değerler.
+- **Hesaplanmış alan**: ifade sunucuda denetlenir (`[amount] / [quantity]`); listede yanındaki ƒ düğmesi düzenler.
+- **Tablo**: ara toplamlar, açılır kapanır gruplar, sabit başlık ve ilk sütun. **Grafik**: sütun, çizgi, pasta (SVG).
+- **Kaydet / Aç / Farklı kaydet / Sil** (sunucuda depo varsa), **dışa aktarma**: Excel, PDF, CSV.
+
+Parçalar tek başına da kullanılır (ör. kayıtlı bir raporun sonucunu sayfaya koymak):
+
+```js
+const result = await client.runSavedReport(id);
+host.replaceChildren(CanFxPivot.table(result, { culture: 'tr-TR', totalLabel: 'Toplam' }));
+host.appendChild(CanFxPivot.chart(result, { type: 'bar', measure: 0, culture: 'tr-TR' }));   // kapsayıcıya "cfx cfp" sınıflarını ver (renkler)
+
+CanFxPivot.dashboard(document.getElementById('panel'), { client, name: 'ozet', locale: 'tr', culture: 'tr-TR', refreshSeconds: 60 });
+```
+
+Gösterge paneli sunucuda `AddDashboard` ile tanımlanır; bileşenler sayı (KPI), grafik ya da tablodur. Pivot tanımındaki
+parametreler için form yoktur: değerleri `parameters` seçeneğiyle ver.

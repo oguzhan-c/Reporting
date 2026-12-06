@@ -2,7 +2,7 @@
 
 CanFx için raporlama paketleri: son kullanıcının kurduğu pivot raporlar ve sayfalı belge raporları (`.cfxreport`;
 fatura, liste, etiket, form), HTML / PDF / Excel / Word / RTF / CSV / PNG dışa aktarma, kuyruklu dışa aktarma ve
-zamanlanmış gönderim, React görüntüleyici ve tasarımcı.
+zamanlanmış gönderim, tarayıcıda çalışan (yalnızca HTML, CSS ve JavaScript) tasarımcı ve görüntüleyici.
 
 [CanFx (Core)](https://github.com/oguzhan-c/Core) paketlerini kullanır; proje şablonu (`--Reporting true`) ve rapor
 tasarımcısı (`canfxgen report`, Rider eklentisi) [CanFx Generator](https://github.com/oguzhan-c/Generator) reposundadır.
@@ -21,13 +21,13 @@ dotnet add package CanFx.Reporting.EntityFrameworkCore
 | `CanFx.Reporting.Documents` | Reporting | Sayfalı belge raporları (fatura, liste, ekstre): bantlar, gruplar, toplamlar, tablo, pivot, alt rapor, grafik, biçimlendirme kuralları, çeviriler; tanım `.cfxreport` (JSON), çıktı HTML, PDF (TrueType gömme), Excel, CSV; önbellek, veritabanında saklama |
 | `CanFx.Reporting.Jobs` | Documents, BackgroundJobs, Mailing | Kuyruklu dışa aktarma ve zamanlanmış e-posta gönderimi (cron); işler isteyen kullanıcının adına (yetki ve satır süzgeçleri korunur) |
 | `CanFx.Reporting.Skia` | Documents, SkiaSharp | Belge raporlarını PNG / JPEG olarak dışa aktarma: `AddSkiaImageExport()`; sayfa başına görüntü (ZIP) ya da tek görüntü, çözünürlük, JPEG kalitesi, saydam arka plan |
-| `@canfx/reporting-react` | React | Pivot tasarımcısı, belge görüntüleyici (parametre formu, arama, belge haritası, dışa aktarma), gösterge panelleri (`clients/reporting-react`) |
+| `clients/reporting-designer` | yok | Web arayüzü (yalnızca HTML, CSS, JavaScript): belge raporları için tasarımcı ve görüntüleyici (sihirbaz ve 26 şablon, ifade düzenleyici, önizleme, dışa aktarma, zamanlama), pivot tasarımcısı, tablo, grafik ve gösterge paneli |
 
 ## Kullanım
 
 Son kullanıcının kendi raporunu kurduğu pivot raporlama (DevExpress PivotGrid / Excel PivotTable benzeri). Üç .NET
-paketi ve bir React paketi: motor (`CanFx.Reporting`), kaydedilmiş raporlar (`.EntityFrameworkCore`), HTTP uçları
-(`.AspNetCore`) ve arayüz (`clients/reporting-react`, npm adı `@canfx/reporting-react`). Dış paket yok: Excel
+paketi: motor (`CanFx.Reporting`), kaydedilmiş raporlar (`.EntityFrameworkCore`) ve HTTP uçları (`.AspNetCore`).
+Dış paket yok: Excel
 (OpenXML) ve PDF dosyaları elle yazılır.
 
 ```csharp
@@ -166,22 +166,47 @@ builder.Services.AddScoped<IReportAccessPolicy>(sp => new DelegateReportAccessPo
     source.Permission is null || sp.GetRequiredService<ICurrentUser>().HasPermission(source.Permission)));
 ```
 
-**Arayüz.** `clients/reporting-react` her React projesinde kullanılır; bağımlılığı yalnızca React:
+**Arayüz.** `clients/reporting-designer/pivot.js` (yalnızca HTML, CSS ve JavaScript): sürükle-bırak pivot tasarımcısı
+(alan listesi, dört bölge, öğe ayarları, hesaplanmış alan), ara toplamlı ve açılır kapanır tablo, SVG grafikler (sütun,
+çizgi, pasta), Excel / PDF / CSV, kaydet / paylaş ve gösterge paneli. Tablo ve grafik tek başına da kullanılır.
 
-```tsx
-import { createReportingClient, ReportDesigner } from "@canfx/reporting-react";
-import "@canfx/reporting-react/styles.css";
-
-const client = createReportingClient({ baseUrl: "/api/reporting" }); // bileşen dışında bir kez
-<ReportDesigner client={client} locale="tr-TR" onNotify={(m, kind) => toast[kind](m)} />
+```html
+<link rel="stylesheet" href="canfx.css"><link rel="stylesheet" href="pivot.css">
+<div id="pivot" style="height: 100vh"></div>
+<script src="icons.js"></script><script src="client.js"></script><script src="pivot.js"></script>
+<script>
+  CanFxPivot.mount(document.getElementById('pivot'), { client: CanFxReporting.createClient({ baseUrl: '/api/reporting' }), locale: 'tr', culture: 'tr-TR' });
+</script>
 ```
 
-Sürükle-bırak tasarımcı (alan listesi, dört bölge, öğe ayarları, hesaplanmış alan), ara toplamlı ve daraltılabilir
-tablo, SVG grafikler (sütun, çizgi, pasta), Excel/PDF/CSV, kaydet/paylaş. `PivotTable` ve `ReportChart` tek başına da
-kullanılır (ör. panoda kayıtlı bir raporun sonucu). Metinler `labels` ile çevrilir; renkler `--cr-*` CSS
-değişkenleriyle uygulamanın temasına bağlanır. Kurulum: uygulamanın `package.json`'ına
-`"@canfx/reporting-react": "file:<yol>/clients/reporting-react"` ve `.npmrc`'ye `install-links=true` (paket kopya
-olarak kurulur, React tek kopya kalır). Paket değişince `npm install @canfx/reporting-react`.
+### Web tasarımcı ve görüntüleyici
+
+`clients/reporting-designer`: `.cfxreport` raporları için tarayıcıda çalışan tasarımcı ve görüntüleyici. Yalnızca HTML,
+CSS ve JavaScript; bağımlılık, paket yöneticisi ve derleme adımı yok. Dosyaları uygulamanın statik klasörüne kopyala:
+
+```html
+<link rel="stylesheet" href="canfx.css">
+<link rel="stylesheet" href="viewer.css">
+<div id="viewer" style="height: 100vh"></div>
+<script src="icons.js"></script>
+<script src="client.js"></script>
+<script src="viewer.js"></script>
+<script>
+  const client = CanFxReporting.createClient({ baseUrl: '/api/reporting' });
+  CanFxViewer.mount(document.getElementById('viewer'), { client, report: 'Fatura', parameters: { invoiceId: 42 } });
+</script>
+```
+
+- **Görüntüleyici** (`viewer.js`): rapor listesi, parametre formu, sayfalar, arama, dışa aktarma (PDF, Excel, Word, HTML
+  ...), zamanlanmış e-posta gönderimi (Schedule…).
+- **Tasarımcı** (`designer.js`): bantlar ve öğeler sürükle-bırak, çoklu seçim ve hizalama, ifade düzenleyici, koşullu
+  biçimlendirme, tablo / matris / grafik pencereleri, veri kaynağı / parametre / süzgeç / stil pencereleri, kâğıt
+  boyutları, açılır kapanır paneller, açık ve koyu tema; Preview sekmesi kaydedilmemiş raporu sunucuda basar.
+- **Rapor sihirbazı**: otomatik yerleşim ya da 26 hazır şablondan biri (liste, fatura, etiket, stok hareketi, yaşlandırma,
+  e-posta ...); şablonun alanları kaynağın alanlarıyla kendiliğinden eşleşir.
+- Aynı tasarımcı Rider eklentisinin içinde de çalışır ([CanFx Generator](https://github.com/oguzhan-c/Generator)).
+
+Ayrıntı ve bütün seçenekler: [`clients/reporting-designer/README.md`](clients/reporting-designer/README.md).
 
 ### Belge raporları
 
@@ -278,7 +303,7 @@ Linux / Docker imajında fontconfig ve bir yazı tipi paketi gerekir (ör. `font
 dotnet build Reporting.slnx
 dotnet test --solution Reporting.slnx
 build/pack-local.sh                    # yerel sürümle paketler → artifacts/packages
-./build/ci.sh client                   # reporting-react tip denetimi
+./build/ci.sh client                   # reporting-designer sözdizimi denetimi (node --check)
 ```
 
 ## Sürümler
