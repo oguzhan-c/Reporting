@@ -1,0 +1,16 @@
+/* ui.css: hazır sayfaların (MapCanReportingUi) iskeleti. Satır içi stil kullanılmaz (sıkı CSP ile uyumlu). */
+html, body { height: 100%; margin: 0; }
+#canfx-reporting { height: 100vh; }
+#canfx-reporting[data-page="home"] { height: auto; min-height: 100vh; display: flex; justify-content: center; background: #e8eef9; font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.cfu-home { width: min(560px, calc(100vw - 32px)); padding: 48px 0; background: transparent; }
+.cfu-home h1 { margin: 0 0 16px; font-size: 22px; color: #1f3a6b; }
+.cfu-card { display: block; margin: 0 0 10px; padding: 14px 16px; border: 1px solid #9db3dc; border-radius: 8px; background: #fff; color: #1f3a6b; text-decoration: none; box-shadow: 2px 2px 0 #9db3dc; }
+.cfu-card:hover, .cfu-card:focus-visible { border-color: #2563eb; box-shadow: 2px 2px 0 #2563eb; outline: none; }
+.cfu-card strong { display: block; font-size: 15px; }
+.cfu-card span { color: #4b5b78; }
+@media (prefers-color-scheme: dark) {
+  #canfx-reporting[data-page="home"] { background: #111827; }
+  .cfu-home h1 { color: #dbe6fa; }
+  .cfu-card { background: #1f2937; border-color: #3b4c6b; color: #dbe6fa; box-shadow: 2px 2px 0 #3b4c6b; }
+  .cfu-card span { color: #9fb0cf; }
+}

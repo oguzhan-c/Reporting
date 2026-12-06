@@ -112,6 +112,7 @@ internal sealed class ReportingHost : IAsyncDisposable
         app.UseAuthentication();
         app.UseAuthorization();
         app.MapCanReporting("/api/reporting", configure);
+        app.MapCanReportingUi("/reporting", o => o.Currency = "TRY");
         await app.StartAsync();
         return new ReportingHost(app, identity);
     }

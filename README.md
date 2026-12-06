@@ -182,8 +182,27 @@ builder.Services.AddScoped<IReportAccessPolicy>(sp => new DelegateReportAccessPo
 
 ### Web tasarımcı ve görüntüleyici
 
-`clients/reporting-designer`: `.cfxreport` raporları için tarayıcıda çalışan tasarımcı ve görüntüleyici. Yalnızca HTML,
-CSS ve JavaScript; bağımlılık, paket yöneticisi ve derleme adımı yok. Dosyaları uygulamanın statik klasörüne kopyala:
+Tasarımcı, görüntüleyici ve pivot arayüzü `CanFx.Reporting.AspNetCore` paketine gömülüdür; tek satırla hazır sayfalar olarak gelir:
+
+```csharp
+app.MapCanReporting("/api/reporting");
+app.MapCanReportingUi("/reporting");      // o => { o.Currency = "TRY"; o.Designer = false; o.Locale = "tr"; }
+```
+
+| Sayfa | Ne açar |
+|---|---|
+| `/reporting` | Giriş sayfası (bağlantılar) |
+| `/reporting/viewer?report=Fatura` | Görüntüleyici |
+| `/reporting/designer?report=Fatura` | Belge tasarımcısı (adsız açılırsa boş rapor) |
+| `/reporting/pivot?source=sales` | Pivot tasarımcı (`?report={kimlik}`: kayıtlı rapor) |
+| `/reporting/dashboard?name=ozet` | Gösterge paneli |
+
+Sayfalar giriş ister (`RequireAuthorization`, kapatılabilir); veriyi ve yetkiyi `MapCanReporting` uçları denetler. Arayüz dili
+isteğin dilidir (`UseRequestLocalization`; adreste `?lang=tr` / `?lang=en`), tema `?theme=light|dark`. Sayfalarda satır içi
+betik ve stil yoktur, sıkı Content-Security-Policy ile çalışır. Dosyalar `/reporting/assets/...` altından ETag ile sunulur.
+
+Arayüzü kendi sayfana gömmek istersen dosyalar `clients/reporting-designer` klasöründedir (yalnızca HTML, CSS ve JavaScript;
+bağımlılık ve derleme adımı yok) ya da aynı dosyaları `/reporting/assets/` altından yükleyebilirsin:
 
 ```html
 <link rel="stylesheet" href="canfx.css">

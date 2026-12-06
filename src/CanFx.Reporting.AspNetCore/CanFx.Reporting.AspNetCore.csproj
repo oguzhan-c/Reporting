@@ -20,6 +20,13 @@
     <PackageReference Include="CanFx.Application.Abstractions" />
   </ItemGroup>
 
+  <!-- Web arayüzü (tasarımcı, görüntüleyici, pivot): pakete gömülür, MapCanReportingUi() sunar. Deneme sayfaları ve sahte sunucular gömülmez. -->
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\clients\reporting-designer\*.js;..\..\clients\reporting-designer\*.css"
+                      Exclude="..\..\clients\reporting-designer\sample.js;..\..\clients\reporting-designer\pivot-sample.js"
+                      LogicalName="CanFx.Reporting.Ui/%(Filename)%(Extension)" Link="Ui\%(Filename)%(Extension)" />
+  </ItemGroup>
+
   <ItemGroup>
     <InternalsVisibleTo Include="CanFx.Reporting.AspNetCore.Tests" />
   </ItemGroup>

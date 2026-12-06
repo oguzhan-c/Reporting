@@ -19,6 +19,7 @@ Denemek için dosyaları tarayıcıda aç:
 | `designer.js`, `designer.css` | Tasarımcı |
 | `templates.js` | Hazır rapor şablonları (`window.CanFxTemplates`); `python3 tools/gen_templates.py` üretir |
 | `viewer.js`, `viewer.css` | Görüntüleyici |
+| `boot.js`, `ui.css` | Hazır sayfaların açılışı (`app.MapCanReportingUi()`): ayarları `data-*` özelliklerinden ve adresten okur |
 | `i18n.js` | Tasarımcı ve görüntüleyicinin arayüz çevirileri (Türkçe); isteğe bağlı, bkz. *Arayüz dili* |
 | `pivot.js`, `pivot.css` | Pivot raporları: tasarımcı, tablo, grafik, gösterge paneli |
 | `pivot.html`, `pivot-sample.js` | Pivot deneme sayfası ve sahte sunucu |

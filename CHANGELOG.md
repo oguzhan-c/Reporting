@@ -43,6 +43,9 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 - Hazır şablon: **Fiş (80 mm rulo)** (`Fis`): fiş ve termal yazıcılar için; her belge ayrı fiş, kalemler ve toplam.
 - Görüntüleyicinin duman testi (`tests/viewer.test.js`); CI'da PostgreSQL servisi: `CanFx.Reporting.Postgres.Tests` her derlemede
   gerçek sunucuya karşı çalışır.
+- Web arayüzü pakete gömüldü: `app.MapCanReportingUi("/reporting")` (CanFx.Reporting.AspNetCore) tasarımcıyı, görüntüleyiciyi,
+  pivotu ve gösterge panelini hazır sayfalar olarak sunar (`/reporting/viewer`, `/designer`, `/pivot`, `/dashboard`); dosyaları
+  kopyalamak gerekmez. Giriş ister, isteğin dilinde açılır, satır içi betik yoktur (sıkı CSP ile çalışır).
 - Belge tasarımcısı ve görüntüleyici Türkçe: `CanFxDesigner.mount(el, { locale: 'tr' })`, `CanFxViewer.mount(el, { locale: 'tr' })`.
   Çeviriler `i18n.js` dosyasındadır (yüklenmezse ya da dil verilmezse arayüz İngilizce kalır); yeni dil
   `CanFxI18n.add('de', { ... })` ile eklenir. Yalnızca arayüz çevrilir: raporun içeriği, alan adları ve dosyaya yazılan
