@@ -113,6 +113,27 @@
       createSubscription: function (subscription) { return json('/subscriptions', post(subscription)); },
       updateSubscription: function (id, subscription) { return json('/subscriptions/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(subscription) }); },
       deleteSubscription: async function (id) { await request('/subscriptions/' + encodeURIComponent(id), { method: 'DELETE' }); },
+      /** Pivot raporu çalıştırır: { rowDimensions, columnDimensions, measures, rows, columns, values, ... }. */
+      run: function (definition, parameters, signal) { return json('/run', post({ definition: definition, parameters: parameters }, signal)); },
+      /** Pivot tanımını denetler: { valid, errors }. */
+      validate: function (definition, signal) { return json('/validate', post(definition, signal)); },
+      /** Pivot raporunu dışa aktarır: { blob, fileName, format }. request: { definition, parameters, format: 'Xlsx' | 'Pdf' | 'Csv', title, subtitle, pdfPageSize } */
+      exportReport: async function (exportRequest, signal) {
+        const response = await request('/export', post(exportRequest, signal));
+        const extension = exportRequest.format === 'Xlsx' ? '.xlsx' : exportRequest.format === 'Pdf' ? '.pdf' : '.csv';
+        return { blob: await response.blob(), fileName: fileNameFrom(response.headers.get('Content-Disposition'), (exportRequest.title || 'rapor') + extension), format: exportRequest.format };
+      },
+      /** Kayıtlı pivot raporları: liste, tek rapor, ekle, güncelle, sil, çalıştır. request: { name, description, isShared, definition } */
+      savedReports: function (signal) { return json('/saved', { signal: signal }); },
+      savedReport: function (id, signal) { return json('/saved/' + encodeURIComponent(id), { signal: signal }); },
+      createReport: function (saveRequest) { return json('/saved', post(saveRequest)); },
+      updateReport: function (id, saveRequest) { return json('/saved/' + encodeURIComponent(id), { method: 'PUT', body: JSON.stringify(saveRequest) }); },
+      deleteReport: async function (id) { await request('/saved/' + encodeURIComponent(id), { method: 'DELETE' }); },
+      runSavedReport: function (id, parameters, signal) { return json('/saved/' + encodeURIComponent(id) + '/run', post({ parameters: parameters }, signal)); },
+      /** Gösterge panelleri: liste, tanım, çalıştır ({ name, title, widgets: [{ kind, chart, width, height, measure, result, error }] }). */
+      dashboards: function (signal) { return json('/dashboards', { signal: signal }); },
+      dashboard: function (name, signal) { return json('/dashboards/' + encodeURIComponent(name), { signal: signal }); },
+      runDashboard: function (name, parameters, signal) { return json('/dashboards/' + encodeURIComponent(name) + '/run', post({ parameters: parameters }, signal)); },
       /** Veri kaynakları: [{ name, caption }]; source(ad) alanlarıyla döner ({ name, caption, fields }). */
       sources: function (signal) { return json('/sources', { signal: signal }); },
       source: function (name, signal) { return json('/sources/' + encodeURIComponent(name), { signal: signal }); },

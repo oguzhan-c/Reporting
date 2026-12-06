@@ -1,0 +1,111 @@
+/* pivot.css: pivot tasarımcısı, tablosu, grafiği ve gösterge paneli. canfx.css ile birlikte yüklenir; sınıflar .cfp- ile başlar. */
+
+.cfp {
+  --cfp-c1: #2563eb; --cfp-c2: #0891b2; --cfp-c3: #7c3aed; --cfp-c4: #059669;
+  --cfp-c5: #d97706; --cfp-c6: #db2777; --cfp-c7: #475569; --cfp-c8: #65a30d;
+  user-select: text;
+}
+.cfp.cfx-dark {
+  --cfp-c1: #6aa5ff; --cfp-c2: #4fd1e6; --cfp-c3: #b196ff; --cfp-c4: #4ade80;
+  --cfp-c5: #fbbf24; --cfp-c6: #f58cc0; --cfp-c7: #a9bbdc; --cfp-c8: #a3e635;
+}
+
+/* yerleşim */
+.cfp-body { flex: 1; min-height: 0; display: flex; gap: 6px; padding: 4px 6px; }
+.cfp-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.cfp-check { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; white-space: nowrap; }
+.cfp [hidden] { display: none !important; }
+
+/* alan listesi */
+.cfp-fields { width: 220px; flex: none; min-height: 0; display: flex; flex-direction: column; gap: 4px; padding: 2px; user-select: none; }
+.cfp-search { margin: 2px; }
+.cfp-field-list { flex: 1; min-height: 0; overflow: auto; }
+.cfp-field-row { display: flex; align-items: center; }
+.cfp-field { flex: 1; min-width: 0; cursor: grab; touch-action: none; }
+.cfp-field-name { overflow: hidden; text-overflow: ellipsis; }
+.cfp-type { width: 16px; flex: none; text-align: center; font-weight: 700; color: var(--acc); }
+.cfp-add-calculated { margin: 2px; }
+
+/* bölgeler */
+.cfp-zones { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; user-select: none; }
+.cfp-zone { min-height: 64px; padding: 4px 6px; display: flex; flex-direction: column; gap: 4px; }
+.cfp-zone.cfp-over { outline: 2px solid var(--acc); outline-offset: -2px; background: var(--hover); }
+.cfp-zone-title { font-weight: 700; color: var(--dim); }
+.cfp-chips { display: flex; flex-wrap: wrap; gap: 4px; align-content: flex-start; min-height: 26px; }
+.cfp-drop { padding: 4px 2px; }
+.cfp-chip { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--lo2); border-radius: 6px; background: var(--face); box-shadow: 1px 1px 0 var(--lo2); cursor: grab; touch-action: none; }
+.cfp-chip.cfp-incomplete { border-style: dashed; }
+.cfp-chip-label { min-width: 0; height: 24px; padding: 0 4px 0 8px; border: 0; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cfp-x { width: 22px; height: 24px; flex: none; padding: 0; border: 0; border-radius: 4px; background: transparent; color: var(--dim); font-weight: 700; }
+.cfp-x:hover { background: var(--bar); color: #ffffff; }
+.cfp-add-count { align-self: flex-start; padding: 0 2px; border: 0; background: transparent; color: var(--acc); }
+.cfp-add-count:hover { text-decoration: underline; }
+
+/* seçenekler */
+.cfp-options { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.cfp-title-input { width: 200px; }
+.cfp-expression { flex: 1; min-width: 220px; }
+
+/* sonuç */
+.cfp-result { flex: 1; min-height: 120px; overflow: auto; }
+.cfp-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center; }
+
+/* tablo */
+.cfp-table-wrap { min-width: 100%; }
+.cfp-table { border-collapse: separate; border-spacing: 0; font-variant-numeric: tabular-nums; }
+.cfp-table th, .cfp-table td { padding: 4px 10px; border-right: 1px solid var(--lo); border-bottom: 1px solid var(--lo); white-space: nowrap; }
+.cfp-table thead th { position: sticky; top: 0; z-index: 2; background: var(--face); font-weight: 600; text-align: center; }
+.cfp-table thead tr:nth-child(2) th { top: 26px; }
+.cfp-table thead tr:nth-child(3) th { top: 52px; }
+.cfp-table .cfp-corner { left: 0; z-index: 3; text-align: left; vertical-align: bottom; }
+.cfp-row-header { position: sticky; left: 0; z-index: 1; background: var(--well); font-weight: 400; text-align: left; }
+.cfp-num { text-align: right; }
+.cfp-negative { color: var(--err); }
+.cfp-clickable { cursor: pointer; }
+.cfp-clickable:hover { background: var(--hover); }
+.cfp-col-total, .cfp-total { background: var(--face); font-weight: 600; }
+.cfp-row-group th, .cfp-row-group td { font-weight: 600; background: var(--hover); }
+.cfp-row-total th, .cfp-row-total td { font-weight: 700; background: var(--face); border-top: 2px solid var(--lo2); }
+.cfp-row-others th, .cfp-row-others td { font-style: italic; }
+.cfp-toggle { padding: 0; border: 0; background: transparent; font-weight: inherit; text-align: left; }
+.cfp-truncated { margin: 6px 10px; }
+
+/* grafik */
+.cfp-chart { padding: 8px; }
+.cfp-chart-empty { padding: 40px; text-align: center; }
+.cfp-svg { display: block; width: 100%; max-width: 1000px; height: auto; }
+.cfp-axis { stroke: var(--lo2); stroke-width: 1; }
+.cfp-grid { stroke: var(--lo); stroke-width: 1; }
+.cfp-axis-text { fill: var(--dim); font-size: 11px; }
+.cfp-line { fill: none; stroke-width: 2; }
+.cfp-slice { stroke: var(--well); stroke-width: 1; }
+.cfp-legend { display: flex; flex-wrap: wrap; gap: 2px 10px; padding: 0 0 6px; }
+.cfp-legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 2px 4px; border: 0; border-radius: 4px; background: transparent; }
+.cfp-legend-item:hover { background: var(--hover); }
+.cfp-legend-item.cfp-off { opacity: .45; text-decoration: line-through; }
+.cfp-swatch { width: 10px; height: 10px; border-radius: 2px; }
+
+/* pencere */
+.cfp-dialog { width: 460px; user-select: none; }
+.cfp-form { display: flex; flex-direction: column; gap: 6px; padding: 8px; overflow: auto; }
+.cfp-form-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: center; gap: 4px 8px; }
+.cfp-form-row > input[type="checkbox"] { justify-self: start; }
+.cfp-form-hint { grid-column: 2; }
+.cfp-area { height: auto; padding: 4px 6px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.cfp-dialog-buttons { display: flex; align-items: center; gap: 6px; padding: 4px 8px 8px; }
+
+/* gösterge paneli */
+.cfp-dashboard { overflow: auto; }
+.cfp-board { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; padding: 6px; }
+.cfp-widget { min-width: 0; display: flex; flex-direction: column; }
+.cfp-widget-body { flex: 1; min-height: 0; overflow: auto; }
+.cfp-kpi { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 12px; }
+.cfp-kpi-value { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 900px) {
+  .cfp-body { flex-direction: column; }
+  .cfp-fields { width: auto; max-height: 180px; }
+  .cfp-zones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .cfp-board { grid-template-columns: minmax(0, 1fr); }
+  .cfp-widget { grid-column: auto !important; }
+}

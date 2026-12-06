@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CanFx Pivot</title>
+  <link rel="stylesheet" href="canfx.css">
+  <link rel="stylesheet" href="pivot.css">
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; }
+    nav { display: flex; gap: 6px; padding: 6px; font: 12px system-ui, sans-serif; }
+    #host { flex: 1; min-height: 0; }
+  </style>
+</head>
+<body>
+  <nav>
+    <button type="button" id="show-designer">Pivot tasarımcısı</button>
+    <button type="button" id="show-dashboard">Gösterge paneli</button>
+    <span>Sahte sunucuyla çalışır (pivot-sample.js); gerçek veri için <code>CanFxReporting.createClient</code> ver.</span>
+  </nav>
+  <div id="host"></div>
+  <script src="icons.js"></script>
+  <script src="client.js"></script>
+  <script src="pivot.js"></script>
+  <script src="pivot-sample.js"></script>
+  <script>
+    const host = document.getElementById('host');
+    const sample = window.CanFxPivotSample;
+    function designer() {
+      CanFxPivot.mount(host, { client: sample.client, source: 'sales', definition: sample.definition, locale: 'tr', culture: 'tr-TR', currency: 'TRY' });
+    }
+    document.getElementById('show-designer').addEventListener('click', designer);
+    document.getElementById('show-dashboard').addEventListener('click', function () {
+      CanFxPivot.dashboard(host, { client: sample.client, name: 'ozet', locale: 'tr', culture: 'tr-TR', currency: 'TRY' });
+    });
+    designer();
+  </script>
+</body>
+</html>
