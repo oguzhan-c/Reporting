@@ -14,6 +14,8 @@ sonraki sürüme al, commit'le ve `vx.y.z` etiketini push et. CI paketleri derle
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-06
+
 ### Değişti
 
 - İlk sayfada rapor başlığı artık sayfa başlığının üstünde basılır (önce başlık, sonra sütun başlıkları; DevExpress'teki sıra).
